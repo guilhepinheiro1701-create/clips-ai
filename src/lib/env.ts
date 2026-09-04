@@ -1,0 +1,109 @@
+/**
+ * Centralised, validated environment access.
+ *
+ * Every secret is read here and here only, on the server. Nothing in this file
+ * may be imported from a client component — the `server-only` guard below turns
+ * such an import into a build error.
+ */
+import 'server-only';
+import { z } from 'zod';
+
+const bool = (def: boolean) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v === '' ? def : v === 'true' || v === '1'));
+
+const num = (def: number) =>
+  z
+    .string()
+    .optional()
+    .transform((v) => {
+      if (v === undefined || v === '') return def;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : def;
+    });
+
+const str = (def = '') =>
+  z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined ? def : v));
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  AUTH_SECRET: z
+    .string()
+    .min(32, 'AUTH_SECRET must be at least 32 characters — generate one with `openssl rand -base64 48`'),
+  APP_URL: str('http://localhost:3000'),
+
+  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  STORAGE_LOCAL_DIR: str('./storage'),
+  S3_ENDPOINT: str(),
+  S3_REGION: str('us-east-1'),
+  S3_BUCKET: str(),
+  S3_ACCESS_KEY_ID: str(),
+  S3_SECRET_ACCESS_KEY: str(),
+  S3_FORCE_PATH_STYLE: bool(true),
+  S3_PUBLIC_URL: str(),
+
+  FFMPEG_PATH: str('ffmpeg'),
+  FFPROBE_PATH: str('ffprobe'),
+  MAX_UPLOAD_BYTES: num(2 * 1024 * 1024 * 1024),
+  MAX_VIDEO_DURATION_SEC: num(4 * 60 * 60),
+  RENDER_CONCURRENCY: num(2),
+
+  WORKER_MODE: z.enum(['inline', 'external', 'off']).default('inline'),
+  WORKER_POLL_MS: num(1000),
+  WORKER_CONCURRENCY: num(2),
+  JOB_STALE_MS: num(120_000),
+
+  AI_PROVIDER: z.enum(['auto', 'openai', 'anthropic', 'heuristic']).default('auto'),
+  OPENAI_API_KEY: str(),
+  OPENAI_BASE_URL: str('https://api.openai.com/v1'),
+  OPENAI_TEXT_MODEL: str('gpt-4o-mini'),
+  ANTHROPIC_API_KEY: str(),
+  ANTHROPIC_BASE_URL: str('https://api.anthropic.com'),
+  ANTHROPIC_TEXT_MODEL: str('claude-sonnet-5'),
+
+  TRANSCRIPTION_PROVIDER: z.enum(['auto', 'openai', 'deepgram', 'local', 'demo']).default('auto'),
+  OPENAI_TRANSCRIBE_MODEL: str('whisper-1'),
+  DEEPGRAM_API_KEY: str(),
+  DEEPGRAM_MODEL: str('nova-2'),
+  LOCAL_WHISPER_PATH: str(),
+  LOCAL_WHISPER_MODEL: str(),
+
+  REDIS_URL: str(),
+  RATE_LIMIT_ENABLED: bool(true),
+  FORCE_DEMO_MODE: bool(false),
+});
+
+export type Env = z.infer<typeof schema>;
+
+let cached: Env | null = null;
+
+function load(): Env {
+  const parsed = schema.safeParse(process.env);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `  - ${i.path.join('.')}: ${i.message}`).join('\n');
+    throw new Error(
+      `Invalid environment configuration:\n${issues}\n\nCopy .env.example to .env and fill in the required values.`,
+    );
+  }
+  return parsed.data;
+}
+
+export function getEnv(): Env {
+  if (!cached) cached = load();
+  return cached;
+}
+
+/** Test hook: forget the memoised env so a changed process.env is re-read. */
+export function resetEnvCache() {
+  cached = null;
+}
+
+export const env = new Proxy({} as Env, {
+  get: (_t, key: string) => getEnv()[key as keyof Env],
+});

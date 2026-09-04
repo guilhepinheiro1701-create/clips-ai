@@ -1,0 +1,222 @@
+/**
+ * Prompts and response parsing shared by every LLM-backed provider.
+ *
+ * Parsing is defensive on purpose: a malformed field falls back to the
+ * heuristic value rather than failing the whole pipeline run.
+ */
+import type { ScoreFactor } from '@/types';
+import { SCORE_FACTORS } from '@/types';
+import { clamp } from '@/lib/utils';
+import { generateMetadata } from '../metadata';
+import {
+  ProviderError,
+  type AnalysisSegmentOutput,
+  type AnalyzeRequest,
+  type MetadataRequest,
+  type MetadataResponse,
+} from './types';
+
+export const ANALYZE_SYSTEM_PROMPT = (factors: string[]) => `You analyse transcript excerpts from a long-form video and judge how well each would work as a standalone short-form clip (TikTok / Reels / Shorts).
+
+For every excerpt you receive, return a rating between 0 and 1 for each of these factors:
+${factors.join(', ')}
+
+Guidance on the factors:
+- hook: how strongly the first sentence grabs attention
+- clarity: how easy the excerpt is to follow with no prior context
+- context: whether the excerpt supplies its own setup
+- emotion: emotional charge
+- surprise: counter-intuitive or unexpected content
+- information: density of concrete, specific information
+- storytelling: presence of narrative structure
+- topicShift: whether it starts cleanly at a new topic
+- speechIntensity: energy and pace of delivery
+- retention: likelihood a viewer watches to the end
+- payoff: whether it resolves or lands a point
+- selfContained: whether it works with nothing before or after it
+- cleanliness: absence of filler, stumbles and unintelligible speech
+
+Also write a short viral title (max 10 words), a one-line hook, a two-sentence description, up to 6 hashtags and up to 6 keywords.
+
+Respond with JSON only, in this exact shape:
+{"segments":[{"id":"<id>","factors":{"hook":0.0,...},"title":"...","hook":"...","description":"...","hashtags":["#a"],"keywords":["a"],"reason":"..."}]}`;
+
+export const METADATA_SYSTEM_PROMPT = `You write metadata for short-form video clips. Given a transcript, produce a scroll-stopping title (max 10 words, no clickbait lies), a one-line hook, a two-sentence description, up to 6 hashtags and up to 6 keywords. Match the language of the transcript.
+
+Respond with JSON only: {"title":"...","hook":"...","description":"...","hashtags":["#a"],"keywords":["a"]}`;
+
+export function buildAnalyzeUserPrompt(req: AnalyzeRequest): string {
+  const header = [
+    `Language: ${req.language}`,
+    `Content focus: ${req.focus}`,
+    req.videoSummary ? `Video context: ${req.videoSummary.slice(0, 800)}` : null,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const body = req.segments
+    .map((s) => `--- id: ${s.id} (${s.start.toFixed(1)}s → ${s.end.toFixed(1)}s)\n${s.text.slice(0, 2200)}`)
+    .join('\n\n');
+
+  return `${header}\n\nExcerpts:\n\n${body}`;
+}
+
+export function buildMetadataUserPrompt(req: MetadataRequest): string {
+  const variation = req.variation
+    ? `\n\nThis is regeneration #${req.variation}. Take a noticeably different angle from an obvious first attempt.`
+    : '';
+  return `Language: ${req.language}\nContent focus: ${req.focus}\n\nTranscript:\n${req.transcript.slice(0, 6000)}${variation}`;
+}
+
+/** Pull the first balanced JSON object out of a possibly chatty reply. */
+export function extractJson(raw: string): unknown {
+  const trimmed = raw.trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '');
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    // Fall through to brace scanning.
+  }
+  const start = trimmed.indexOf('{');
+  if (start === -1) throw new SyntaxError('No JSON object found in model response');
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (escaped) {
+      escaped = false;
+      continue;
+    }
+    if (ch === '\\') {
+      escaped = true;
+      continue;
+    }
+    if (ch === '"') inString = !inString;
+    if (inString) continue;
+    if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return JSON.parse(trimmed.slice(start, i + 1));
+    }
+  }
+  throw new SyntaxError('Unbalanced JSON object in model response');
+}
+
+function asStringArray(value: unknown, limit: number, prefix = ''): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out = value
+    .filter((v): v is string => typeof v === 'string')
+    .map((v) => v.trim())
+    .filter(Boolean)
+    .map((v) => (prefix && !v.startsWith(prefix) ? `${prefix}${v.replace(/^#/, '')}` : v))
+    .slice(0, limit);
+  return out.length ? out : undefined;
+}
+
+function asString(value: unknown, maxLen: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const v = value.trim();
+  return v ? v.slice(0, maxLen) : undefined;
+}
+
+export function parseAnalyzeResponse(
+  raw: string,
+  req: AnalyzeRequest,
+  providerId: string,
+): AnalysisSegmentOutput[] {
+  let parsed: unknown;
+  try {
+    parsed = extractJson(raw);
+  } catch (err) {
+    throw new ProviderError(
+      `Could not parse ${providerId} analysis response: ${(err as Error).message}`,
+      providerId,
+      'parse_error',
+    );
+  }
+
+  const list = (parsed as { segments?: unknown }).segments;
+  if (!Array.isArray(list)) {
+    throw new ProviderError(`${providerId} response has no "segments" array`, providerId, 'parse_error');
+  }
+
+  const byId = new Map(req.segments.map((s) => [s.id, s]));
+  const out: AnalysisSegmentOutput[] = [];
+
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    const id = typeof row.id === 'string' ? row.id : null;
+    if (!id || !byId.has(id)) continue;
+
+    let factors: Partial<Record<ScoreFactor, number>> | undefined;
+    if (row.factors && typeof row.factors === 'object') {
+      factors = {};
+      for (const f of SCORE_FACTORS) {
+        const v = (row.factors as Record<string, unknown>)[f];
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          factors[f] = clamp(v, 0, 1);
+        }
+      }
+      if (!Object.keys(factors).length) factors = undefined;
+    }
+
+    out.push({
+      id,
+      factors,
+      title: asString(row.title, 120),
+      description: asString(row.description, 600),
+      hook: asString(row.hook, 200),
+      reason: asString(row.reason, 400),
+      hashtags: asStringArray(row.hashtags, 8, '#'),
+      keywords: asStringArray(row.keywords, 10),
+    });
+  }
+
+  if (!out.length) {
+    throw new ProviderError(`${providerId} returned no usable segments`, providerId, 'empty_response');
+  }
+  return out;
+}
+
+export function parseMetadataResponse(raw: string, providerId: string): MetadataResponse {
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = extractJson(raw) as Record<string, unknown>;
+  } catch (err) {
+    throw new ProviderError(
+      `Could not parse ${providerId} metadata response: ${(err as Error).message}`,
+      providerId,
+      'parse_error',
+    );
+  }
+
+  const title = asString(parsed.title, 120);
+  if (!title) {
+    throw new ProviderError(`${providerId} metadata response has no title`, providerId, 'parse_error');
+  }
+
+  return {
+    title,
+    hook: asString(parsed.hook, 200) ?? '',
+    description: asString(parsed.description, 800) ?? '',
+    hashtags: asStringArray(parsed.hashtags, 8, '#') ?? [],
+    keywords: asStringArray(parsed.keywords, 10) ?? [],
+  };
+}
+
+/** Merge LLM output over heuristic output, keeping heuristics for gaps. */
+export function mergeMetadata(
+  llm: Partial<MetadataResponse> | undefined,
+  transcript: string,
+  focus: MetadataRequest['focus'],
+): MetadataResponse {
+  const base = generateMetadata(transcript, focus);
+  return {
+    title: llm?.title || base.title,
+    description: llm?.description || base.description,
+    hook: llm?.hook || base.hook,
+    hashtags: llm?.hashtags?.length ? llm.hashtags : base.hashtags,
+    keywords: llm?.keywords?.length ? llm.keywords : base.keywords,
+  };
+}

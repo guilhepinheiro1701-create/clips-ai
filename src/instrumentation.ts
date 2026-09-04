@@ -1,0 +1,41 @@
+/**
+ * Next.js server bootstrap.
+ *
+ * Runs once per server process. Starts the inline worker (so `npm run dev` is
+ * genuinely all you need) and recovers any job left RUNNING by a previous
+ * process — without that, a crash mid-render leaves a clip stuck on
+ * "Rendering…" forever.
+ */
+export async function register() {
+  if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+
+  const { env } = await import('@/lib/env');
+
+  // Install the shipped caption presets so a fresh database is usable at once.
+  try {
+    const { ensureSystemCaptionStyles } = await import('@/services/onboarding');
+    await ensureSystemCaptionStyles();
+  } catch (err) {
+    console.warn('[startup] could not seed caption presets:', (err as Error).message);
+  }
+
+  try {
+    const { recoverStaleJobs, startWorker } = await import('@/workers/runner');
+    await recoverStaleJobs();
+
+    if (env.WORKER_MODE === 'inline') {
+      const worker = startWorker();
+
+      const shutdown = async () => {
+        await worker.stop();
+      };
+      process.once('SIGTERM', () => void shutdown());
+      process.once('SIGINT', () => void shutdown());
+    } else if (env.WORKER_MODE === 'external') {
+      console.log('[startup] WORKER_MODE=external — run `npm run worker` in a separate process.');
+    }
+  } catch (err) {
+    // The web tier must still serve pages even if the queue cannot start.
+    console.error('[startup] worker failed to start:', (err as Error).message);
+  }
+}

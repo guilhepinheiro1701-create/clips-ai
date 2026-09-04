@@ -1,0 +1,408 @@
+'use client';
+
+/**
+ * The create-project flow.
+ *
+ * Three steps, each of which cannot be skipped: pick a source, configure the
+ * run, then start it. The project row is created *before* the upload so a
+ * failed upload leaves a recoverable draft rather than an orphaned file.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { AlertCircle, ArrowLeft, ArrowRight, Check, FileVideo, Link2, Loader2, Sparkles, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Input, Textarea } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Progress } from '@/components/ui/progress';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { PageHeader } from '@/components/common/page-header';
+import { InlineError } from '@/components/common/error-state';
+import { Dropzone } from '@/features/upload/dropzone';
+import { ProcessingOptionsForm } from './processing-options-form';
+import { api, ApiError, describeError, uploadFile } from '@/lib/client/api';
+import { useAsync } from '@/hooks/use-async';
+import { cn, formatBytes } from '@/lib/utils';
+import { DEFAULT_PROCESSING_OPTIONS, type ProcessingOptions } from '@/types';
+
+type Step = 'source' | 'configure';
+
+interface Limits {
+  maxUploadBytes: number;
+  maxVideoDurationSec: number;
+}
+
+export function CreateProjectView() {
+  const router = useRouter();
+  const [step, setStep] = useState<Step>('source');
+  const [limits, setLimits] = useState<Limits>({ maxUploadBytes: 2 * 1024 ** 3, maxVideoDurationSec: 14400 });
+
+  const [file, setFile] = useState<File | null>(null);
+  const [importUrl, setImportUrl] = useState('');
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [options, setOptions] = useState<ProcessingOptions>(DEFAULT_PROCESSING_OPTIONS);
+
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadState, setUploadState] = useState<'idle' | 'creating' | 'uploading' | 'starting'>('idle');
+  const [failure, setFailure] = useState<{ title: string; message: string; action?: string } | null>(null);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const projectIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    void api
+      .get<{ limits: Limits; capabilities: { demoMode: boolean } }>('/api/capabilities')
+      .then((data) => setLimits(data.limits))
+      .catch(() => {
+        // Defaults are already sensible; a failed probe should not block upload.
+      });
+  }, []);
+
+  // Load the user's saved defaults so the form starts where they left it.
+  useEffect(() => {
+    void api
+      .get<{ settings: { defaultLanguage: string; defaultAspect: string; defaultClipCount: string; defaultDuration: string; autoApplyBrandKit: boolean } }>('/api/settings')
+      .then(({ settings }) => {
+        setOptions((prev) => ({
+          ...prev,
+          language: settings.defaultLanguage,
+          aspectRatio: settings.defaultAspect as ProcessingOptions['aspectRatio'],
+          clipCount: settings.defaultClipCount as ProcessingOptions['clipCount'],
+          durationPreset: settings.defaultDuration as ProcessingOptions['durationPreset'],
+          applyBrandKit: settings.autoApplyBrandKit,
+        }));
+      })
+      .catch(() => {});
+  }, []);
+
+  // Warn before navigating away mid-upload.
+  useEffect(() => {
+    if (uploadState !== 'uploading') return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [uploadState]);
+
+  const pickFile = useCallback((picked: File) => {
+    setFile(picked);
+    setImportUrl('');
+    setFailure(null);
+    // Seed the project name from the filename — it is almost always right.
+    setName((current) => current || picked.name.replace(/\.[^.]+$/, '').slice(0, 120));
+    setStep('configure');
+  }, []);
+
+  const useUrl = useCallback(() => {
+    const trimmed = importUrl.trim();
+    if (!trimmed) return;
+    try {
+      const parsed = new URL(trimmed);
+      if (!/^https?:$/.test(parsed.protocol)) throw new Error('protocol');
+      setFile(null);
+      setFailure(null);
+      setName((current) => current || decodeURIComponent(parsed.pathname.split('/').pop() ?? '').replace(/\.[^.]+$/, '').slice(0, 120) || 'Imported video');
+      setStep('configure');
+    } catch {
+      setFailure({ title: 'Invalid URL', message: 'Enter a full http or https link to a video file.' });
+    }
+  }, [importUrl]);
+
+  const cancelUpload = useCallback(() => {
+    abortRef.current?.abort();
+    setUploadState('idle');
+    setUploadProgress(0);
+  }, []);
+
+  const submit = useAsync(
+    async () => {
+      setFailure(null);
+
+      // 1. Create the project row.
+      setUploadState('creating');
+      const created = await api.post<{ project: { id: string } }>('/api/projects', {
+        name: name.trim() || 'Untitled project',
+        description: description.trim() || undefined,
+        options: {
+          language: options.language,
+          clipCount: options.clipCount,
+          durationPreset: options.durationPreset,
+          aspectRatio: options.aspectRatio,
+          captionPreset: options.captionPreset,
+          intensity: options.intensity,
+          focus: options.focus,
+          weights: options.weights,
+          applyBrandKit: options.applyBrandKit,
+        },
+      });
+      const projectId = created.project.id;
+      projectIdRef.current = projectId;
+
+      // 2. Attach the media.
+      setUploadState('uploading');
+      setUploadProgress(0);
+      const controller = new AbortController();
+      abortRef.current = controller;
+
+      if (file) {
+        await uploadFile(`/api/projects/${projectId}/upload`, file, {
+          signal: controller.signal,
+          onProgress: (fraction) => setUploadProgress(fraction * 100),
+        });
+      } else {
+        await api.post(
+          `/api/projects/${projectId}/import`,
+          { url: importUrl.trim() },
+          { signal: controller.signal, timeoutMs: 10 * 60_000 },
+        );
+        setUploadProgress(100);
+      }
+
+      // 3. Queue the pipeline.
+      setUploadState('starting');
+      await api.post(`/api/projects/${projectId}/process`);
+
+      return projectId;
+    },
+    {
+      toastOnError: false,
+      onSuccess: (projectId) => {
+        toast.success('Analysis started', { description: 'You can follow every step from the project page.' });
+        router.push(`/projects/${projectId as string}`);
+      },
+      onError: (err) => {
+        setUploadState('idle');
+        setUploadProgress(0);
+        if (err instanceof ApiError && err.code === 'cancelled') {
+          toast.info('Upload cancelled.');
+          return;
+        }
+        setFailure(describeError(err));
+      },
+    },
+  );
+
+  const busy = uploadState !== 'idle';
+  const hasSource = Boolean(file) || importUrl.trim().length > 0;
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-8">
+      <PageHeader
+        title="Transform your long videos into viral clips"
+        description="Upload a file or paste a direct link, choose how you want it analysed, and ClipForge takes it from there."
+      />
+
+      <Stepper step={step} hasSource={hasSource} />
+
+      {step === 'source' ? (
+        <Card>
+          <CardContent className="p-5">
+            <Tabs defaultValue="upload">
+              <TabsList className="grid w-full grid-cols-2 sm:w-auto sm:inline-grid">
+                <TabsTrigger value="upload">
+                  <FileVideo className="size-4" />
+                  Upload file
+                </TabsTrigger>
+                <TabsTrigger value="url">
+                  <Link2 className="size-4" />
+                  From URL
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="upload">
+                <Dropzone onFile={pickFile} maxBytes={limits.maxUploadBytes} />
+              </TabsContent>
+
+              <TabsContent value="url" className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="import-url">Direct video URL</Label>
+                  <div className="flex gap-2">
+                    <Input
+                      id="import-url"
+                      value={importUrl}
+                      onChange={(e) => setImportUrl(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && useUrl()}
+                      placeholder="https://example.com/talk.mp4"
+                      inputMode="url"
+                    />
+                    <Button onClick={useUrl} disabled={!importUrl.trim()}>
+                      Continue
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="flex gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+                  <p>
+                    The link must point straight at a video file. YouTube, TikTok, Instagram and similar
+                    platforms do not serve direct files, and downloading from them would breach their terms —
+                    download the video yourself and upload it instead.
+                  </p>
+                </div>
+
+                {failure && <InlineError message={failure.message} />}
+              </TabsContent>
+            </Tabs>
+          </CardContent>
+        </Card>
+      ) : (
+        <div className="space-y-6">
+          {/* Chosen source */}
+          <Card>
+            <CardContent className="flex items-center gap-3 p-4">
+              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                {file ? <FileVideo className="size-4" /> : <Link2 className="size-4" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{file ? file.name : importUrl}</p>
+                <p className="text-xs text-muted-foreground">
+                  {file ? formatBytes(file.size) : 'Will be downloaded by the server'}
+                </p>
+              </div>
+              {!busy && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => {
+                    setFile(null);
+                    setImportUrl('');
+                    setStep('source');
+                  }}
+                  aria-label="Choose a different source"
+                >
+                  <X className="size-4" />
+                </Button>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Details */}
+          <Card>
+            <CardContent className="space-y-4 p-5">
+              <div className="space-y-1.5">
+                <Label htmlFor="project-name">Project name</Label>
+                <Input
+                  id="project-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Episode 42 — the pricing conversation"
+                  maxLength={120}
+                  disabled={busy}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="project-description">Description (optional)</Label>
+                <Textarea
+                  id="project-description"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Anything that helps you find this later."
+                  maxLength={1000}
+                  rows={2}
+                  disabled={busy}
+                />
+              </div>
+            </CardContent>
+          </Card>
+
+          <ProcessingOptionsForm value={options} onChange={setOptions} disabled={busy} />
+
+          {failure && (
+            <div className="rounded-lg border border-destructive/25 bg-destructive/10 p-4">
+              <p className="text-sm font-medium text-destructive">{failure.title}</p>
+              <p className="mt-1 text-sm text-muted-foreground">{failure.message}</p>
+              {failure.action && <p className="mt-1 text-sm text-muted-foreground">{failure.action}</p>}
+            </div>
+          )}
+
+          {busy && (
+            <Card>
+              <CardContent className="space-y-3 p-5">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="inline-flex items-center gap-2 font-medium">
+                    <Loader2 className="size-3.5 animate-spin text-primary" />
+                    {uploadState === 'creating' && 'Creating project…'}
+                    {uploadState === 'uploading' && (file ? 'Uploading video…' : 'Downloading from URL…')}
+                    {uploadState === 'starting' && 'Queueing analysis…'}
+                  </span>
+                  {uploadState === 'uploading' && file && (
+                    <span className="tabular text-muted-foreground">{Math.round(uploadProgress)}%</span>
+                  )}
+                </div>
+                <Progress
+                  value={uploadProgress}
+                  indeterminate={uploadState !== 'uploading' || !file}
+                />
+                {uploadState === 'uploading' && (
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs text-muted-foreground">Keep this tab open until the upload finishes.</p>
+                    <Button variant="ghost" size="sm" onClick={cancelUpload}>
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+
+          <div className="flex items-center justify-between gap-3">
+            <Button variant="ghost" onClick={() => setStep('source')} disabled={busy}>
+              <ArrowLeft className="size-4" />
+              Back
+            </Button>
+            <Button
+              variant="gradient"
+              size="lg"
+              onClick={() => void submit.run()}
+              loading={busy}
+              disabled={!hasSource}
+            >
+              <Sparkles className="size-4" />
+              Start analysis
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Stepper({ step, hasSource }: { step: Step; hasSource: boolean }) {
+  const steps = [
+    { key: 'source', label: 'Choose source', done: hasSource },
+    { key: 'configure', label: 'Configure', done: false },
+  ];
+
+  return (
+    <ol className="flex items-center gap-3" aria-label="Progress">
+      {steps.map((s, i) => {
+        const active = s.key === step;
+        return (
+          <li key={s.key} className="flex flex-1 items-center gap-3">
+            <span
+              className={cn(
+                'grid size-7 shrink-0 place-items-center rounded-full border text-xs font-semibold transition-colors',
+                active
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : s.done
+                    ? 'border-success/40 bg-success/15 text-success'
+                    : 'border-border text-muted-foreground',
+              )}
+              aria-current={active ? 'step' : undefined}
+            >
+              {s.done && !active ? <Check className="size-3.5" /> : i + 1}
+            </span>
+            <span className={cn('text-sm font-medium', active ? 'text-foreground' : 'text-muted-foreground')}>
+              {s.label}
+            </span>
+            {i < steps.length - 1 && <span className="h-px flex-1 bg-border" aria-hidden />}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}

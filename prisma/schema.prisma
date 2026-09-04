@@ -1,0 +1,531 @@
+// ClipForge — Prisma schema
+// Provider: PostgreSQL. All heavy binary data lives in object storage; the
+// database only ever holds metadata, structured analysis results and job state.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+enum Plan {
+  FREE
+  PRO
+  BUSINESS
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum ProjectStatus {
+  DRAFT
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum VideoStatus {
+  PENDING
+  UPLOADING
+  UPLOADED
+  VALIDATING
+  READY
+  FAILED
+}
+
+enum VideoSource {
+  UPLOAD
+  URL
+  SAMPLE
+}
+
+enum JobType {
+  VIDEO_PROCESSING
+  RENDER
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum JobStepStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+enum ClipStatus {
+  DRAFT
+  READY
+  RENDERING
+  RENDERED
+  FAILED
+}
+
+enum ExportStatus {
+  PENDING
+  READY
+  FAILED
+}
+
+enum NotificationLevel {
+  INFO
+  SUCCESS
+  WARNING
+  ERROR
+}
+
+// ---------------------------------------------------------------------------
+// Identity
+// ---------------------------------------------------------------------------
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  role         UserRole @default(USER)
+  plan         Plan     @default(FREE)
+  avatarColor  String   @default("#7c5cff")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions      Session[]
+  projects      Project[]
+  brandKits     BrandKit[]
+  captionStyles CaptionStyle[]
+  usage         Usage[]
+  notifications Notification[]
+  exports       Export[]
+  settings      UserSettings?
+
+  @@index([email])
+}
+
+model UserSettings {
+  id                 String  @id @default(cuid())
+  userId             String  @unique
+  user               User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme              String  @default("dark")
+  defaultLanguage    String  @default("auto")
+  defaultAspect      String  @default("9:16")
+  defaultClipCount   String  @default("auto")
+  defaultDuration    String  @default("30-60")
+  emailNotifications Boolean @default(true)
+  autoApplyBrandKit  Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  userAgent String?
+  ipHash    String?
+  expiresAt DateTime
+  createdAt DateTime  @default(now())
+  revokedAt DateTime?
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// Projects & media
+// ---------------------------------------------------------------------------
+
+model Project {
+  id           String        @id @default(cuid())
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name         String
+  description  String?
+  status       ProjectStatus @default(DRAFT)
+  errorMessage String?
+  /// Snapshot of the ProcessingOptions the user picked at creation time.
+  options      Json
+  brandKitId   String?
+  brandKit     BrandKit?     @relation(fields: [brandKitId], references: [id], onDelete: SetNull)
+  demoMode     Boolean       @default(false)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  video Video?
+  clips Clip[]
+  jobs  Job[]
+
+  @@index([userId, createdAt])
+  @@index([status])
+}
+
+model Video {
+  id           String      @id @default(cuid())
+  projectId    String      @unique
+  project      Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status       VideoStatus @default(PENDING)
+  source       VideoSource @default(UPLOAD)
+  sourceUrl    String?
+  originalName String
+  mimeType     String
+  /// Object-storage key. Never the file bytes.
+  storageKey   String?
+  audioKey     String?
+  posterKey    String?
+  sizeBytes    BigInt      @default(0)
+  durationSec  Float       @default(0)
+  width        Int         @default(0)
+  height       Int         @default(0)
+  fps          Float       @default(0)
+  videoCodec   String?
+  audioCodec   String?
+  hasAudio     Boolean     @default(true)
+  errorMessage String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  transcript Transcript?
+
+  @@index([status])
+}
+
+model Transcript {
+  id          String   @id @default(cuid())
+  videoId     String   @unique
+  video       Video    @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  language    String   @default("en")
+  provider    String
+  model       String?
+  confidence  Float    @default(0)
+  fullText    String   @default("")
+  durationSec Float    @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  segments TranscriptSegment[]
+  speakers Speaker[]
+}
+
+model Speaker {
+  id               String     @id @default(cuid())
+  transcriptId     String
+  transcript       Transcript @relation(fields: [transcriptId], references: [id], onDelete: Cascade)
+  /// Stable key inside the transcript, e.g. "speaker_1".
+  key              String
+  label            String
+  color            String     @default("#7c5cff")
+  totalSpeakingSec Float      @default(0)
+
+  segments TranscriptSegment[]
+
+  @@unique([transcriptId, key])
+}
+
+model TranscriptSegment {
+  id           String     @id @default(cuid())
+  transcriptId String
+  transcript   Transcript @relation(fields: [transcriptId], references: [id], onDelete: Cascade)
+  speakerId    String?
+  speaker      Speaker?   @relation(fields: [speakerId], references: [id], onDelete: SetNull)
+  index        Int
+  start        Float
+  end          Float
+  text         String
+  confidence   Float      @default(0)
+  /// Word-level timings: [{ w, s, e, c }]. Enables karaoke captions.
+  words        Json?
+
+  @@unique([transcriptId, index])
+  @@index([transcriptId, start])
+}
+
+// ---------------------------------------------------------------------------
+// Clips
+// ---------------------------------------------------------------------------
+
+model Clip {
+  id               String        @id @default(cuid())
+  projectId        String
+  project          Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status           ClipStatus    @default(DRAFT)
+  index            Int
+  start            Float
+  end              Float
+  title            String
+  description      String        @default("")
+  hook             String        @default("")
+  reason           String        @default("")
+  transcript       String        @default("")
+  hashtags         String[]      @default([])
+  keywords         String[]      @default([])
+  aspectRatio      String        @default("9:16")
+  /// Reframe keyframes: [{ t, x, y, w, h }] in source pixel space.
+  reframe          Json?
+  /// Per-clip caption cue overrides: [{ start, end, text, words? }]
+  captions         Json?
+  captionStyleId   String?
+  captionStyle     CaptionStyle? @relation(fields: [captionStyleId], references: [id], onDelete: SetNull)
+  /// Style overrides layered on top of captionStyle.
+  captionOverrides Json?
+  thumbnailKey     String?
+  thumbnailTime    Float         @default(0)
+  /// Free-form editor state (zoom, trims, text overlays).
+  editorState      Json?
+  selected         Boolean       @default(true)
+  errorMessage     String?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  score      ClipScore?
+  renderJobs RenderJob[]
+  exports    Export[]
+
+  @@index([projectId, index])
+  @@index([status])
+}
+
+model ClipScore {
+  id         String   @id @default(cuid())
+  clipId     String   @unique
+  clip       Clip     @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  /// 0-100 headline number shown in the UI.
+  total      Float
+  /// Raw 0-1 factor scores keyed by factor id.
+  factors    Json
+  /// Human-readable bullet points explaining the score.
+  highlights String[] @default([])
+  /// Weights used at the time of scoring, for reproducibility.
+  weights    Json
+  version    String   @default("v1")
+
+  createdAt DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// Styling & branding
+// ---------------------------------------------------------------------------
+
+model CaptionStyle {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Preset key for the built-ins ("viral", "karaoke", ...). Null for user copies.
+  presetKey String?
+  name      String
+  isSystem  Boolean  @default(false)
+  /// Full CaptionStyleConfig payload.
+  config    Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  clips     Clip[]
+  brandKits BrandKit[]
+
+  @@index([userId])
+}
+
+model BrandKit {
+  id                String        @id @default(cuid())
+  userId            String
+  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name              String
+  isDefault         Boolean       @default(false)
+  primaryColor      String        @default("#7c5cff")
+  secondaryColor    String        @default("#22d3ee")
+  textColor         String        @default("#ffffff")
+  fontFamily        String        @default("Inter")
+  logoKey           String?
+  watermarkEnabled  Boolean       @default(false)
+  watermarkPosition String        @default("bottom-right")
+  watermarkOpacity  Float         @default(0.8)
+  watermarkScale    Float         @default(0.12)
+  captionStyleId    String?
+  captionStyle      CaptionStyle? @relation(fields: [captionStyleId], references: [id], onDelete: SetNull)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  projects Project[]
+
+  @@index([userId])
+}
+
+// ---------------------------------------------------------------------------
+// Jobs
+// ---------------------------------------------------------------------------
+
+model Job {
+  id              String    @id @default(cuid())
+  projectId       String
+  project         Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  type            JobType   @default(VIDEO_PROCESSING)
+  status          JobStatus @default(PENDING)
+  /// Coarse state machine label surfaced in the UI (TRANSCRIBING, ...).
+  stage           String    @default("PENDING")
+  progress        Float     @default(0)
+  attempts        Int       @default(0)
+  maxAttempts     Int       @default(3)
+  errorMessage    String?
+  errorCode       String?
+  /// Set by the API when the user asks to cancel; workers poll it.
+  cancelRequested Boolean   @default(false)
+  /// Guards against duplicate jobs for the same project + type.
+  dedupeKey       String?   @unique
+  /// Heartbeat so a crashed worker's job can be reclaimed.
+  lockedBy        String?
+  lockedAt        DateTime?
+  heartbeatAt     DateTime?
+  payload         Json?
+  result          Json?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  steps JobStep[]
+  logs  JobLog[]
+
+  @@index([status, createdAt])
+  @@index([projectId])
+}
+
+model JobStep {
+  id           String        @id @default(cuid())
+  jobId        String
+  job          Job           @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  key          String
+  label        String
+  index        Int
+  status       JobStepStatus @default(PENDING)
+  progress     Float         @default(0)
+  weight       Float         @default(1)
+  attempts     Int           @default(0)
+  errorMessage String?
+  startedAt    DateTime?
+  finishedAt   DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@unique([jobId, key])
+  @@index([jobId, index])
+}
+
+model JobLog {
+  id        String   @id @default(cuid())
+  jobId     String
+  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  level     String   @default("info")
+  stepKey   String?
+  message   String
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([jobId, createdAt])
+}
+
+model RenderJob {
+  id              String    @id @default(cuid())
+  clipId          String
+  clip            Clip      @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  status          JobStatus @default(PENDING)
+  progress        Float     @default(0)
+  aspectRatio     String    @default("9:16")
+  /// Frozen render spec (captions, reframe, style) so re-renders are reproducible.
+  spec            Json
+  outputKey       String?
+  posterKey       String?
+  sizeBytes       BigInt    @default(0)
+  durationSec     Float     @default(0)
+  errorMessage    String?
+  cancelRequested Boolean   @default(false)
+  dedupeKey       String?   @unique
+  attempts        Int       @default(0)
+  maxAttempts     Int       @default(2)
+  lockedBy        String?
+  lockedAt        DateTime?
+  heartbeatAt     DateTime?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  exports Export[]
+
+  @@index([status, createdAt])
+  @@index([clipId])
+}
+
+model Export {
+  id            String       @id @default(cuid())
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clipId        String
+  clip          Clip         @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  renderJobId   String?
+  renderJob     RenderJob?   @relation(fields: [renderJobId], references: [id], onDelete: SetNull)
+  status        ExportStatus @default(PENDING)
+  format        String       @default("mp4")
+  aspectRatio   String       @default("9:16")
+  storageKey    String
+  sizeBytes     BigInt       @default(0)
+  downloadCount Int          @default(0)
+  errorMessage  String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([clipId])
+}
+
+// ---------------------------------------------------------------------------
+// Usage & notifications
+// ---------------------------------------------------------------------------
+
+model Usage {
+  id               String   @id @default(cuid())
+  userId           String
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "YYYY-MM" bucket.
+  period           String
+  videosProcessed  Int      @default(0)
+  clipsGenerated   Int      @default(0)
+  clipsExported    Int      @default(0)
+  minutesProcessed Float    @default(0)
+  renderSeconds    Float    @default(0)
+  storageBytes     BigInt   @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([userId, period])
+}
+
+model Notification {
+  id        String            @id @default(cuid())
+  userId    String
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  level     NotificationLevel @default(INFO)
+  title     String
+  body      String            @default("")
+  href      String?
+  readAt    DateTime?
+  createdAt DateTime          @default(now())
+
+  @@index([userId, createdAt])
+}

@@ -1,0 +1,362 @@
+/**
+ * The worker loop.
+ *
+ * Polls both queues, claims work with `FOR UPDATE SKIP LOCKED`, and runs it
+ * with a heartbeat so a crashed worker's job is reclaimed rather than stuck.
+ *
+ * It runs inside the Next.js server process by default (WORKER_MODE=inline),
+ * which makes the app work with a single `npm run dev`. Setting
+ * WORKER_MODE=external and running `npm run worker` moves it to its own
+ * process — the same code, just a different host.
+ */
+import { randomUUID } from 'node:crypto';
+import { ClipStatus, JobStatus, NotificationLevel, ProjectStatus } from '@prisma/client';
+import { prisma } from '@/lib/db';
+import { env } from '@/lib/env';
+import { AppError, toAppError } from '@/lib/errors';
+import {
+  cancelJob,
+  claimNextJob,
+  claimNextRenderJob,
+  completeJob,
+  failJob,
+  heartbeat,
+  logJob,
+  pruneJobLogs,
+} from '@/services/jobs';
+import { renderingService } from '@/services/rendering';
+import { notificationService } from '@/services/notifications';
+import { usageService } from '@/services/usage';
+import { videoService } from '@/services/video';
+import { JobCancelledError, runPipeline } from './pipeline';
+import { CommandCancelledError } from '@/video/process';
+import { sleep } from '@/lib/utils';
+
+const HEARTBEAT_INTERVAL_MS = 15_000;
+
+export interface WorkerHandle {
+  id: string;
+  stop: () => Promise<void>;
+  running: () => boolean;
+}
+
+/**
+ * Keep a job's heartbeat fresh while it runs, and abort it the moment the
+ * user requests cancellation. Returns a stop function.
+ */
+function startHeartbeat(
+  jobId: string,
+  type: 'job' | 'render',
+  controller: AbortController,
+): () => void {
+  const timer = setInterval(async () => {
+    try {
+      const alive = await heartbeat(jobId, type);
+      if (!alive && !controller.signal.aborted) controller.abort();
+    } catch {
+      // A transient database error must not kill the running job; the next
+      // tick retries, and the staleness window is far longer than the interval.
+    }
+  }, HEARTBEAT_INTERVAL_MS);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
+
+async function runProcessingJob(jobId: string): Promise<void> {
+  const job = await prisma.job.findUnique({ where: { id: jobId } });
+  if (!job) return;
+
+  const controller = new AbortController();
+  const stopHeartbeat = startHeartbeat(jobId, 'job', controller);
+
+  const checkCancelled = async () => {
+    if (controller.signal.aborted) throw new JobCancelledError();
+    const row = await prisma.job.findUnique({ where: { id: jobId }, select: { cancelRequested: true } });
+    if (row?.cancelRequested) {
+      controller.abort();
+      throw new JobCancelledError();
+    }
+  };
+
+  try {
+    await logJob(jobId, 'info', `Worker picked up the job (attempt ${job.attempts}).`);
+
+    const result = await runPipeline({
+      jobId,
+      projectId: job.projectId,
+      signal: controller.signal,
+      checkCancelled,
+    });
+
+    await completeJob(jobId, result as unknown as object);
+    await logJob(jobId, 'info', `Pipeline completed: ${result.clipsCreated} clips generated.`);
+  } catch (err) {
+    if (err instanceof JobCancelledError || err instanceof CommandCancelledError) {
+      await cancelJob(jobId);
+      await prisma.project
+        .update({ where: { id: job.projectId }, data: { status: ProjectStatus.DRAFT } })
+        .catch(() => {});
+      await logJob(jobId, 'warn', 'Job cancelled by the user.');
+      return;
+    }
+
+    const appError = toAppError(err);
+    const finalAttempt = job.attempts >= job.maxAttempts || !appError.retryable;
+
+    await failJob(jobId, appError, finalAttempt);
+    await logJob(
+      jobId,
+      'error',
+      finalAttempt
+        ? `Job failed permanently: ${appError.message}`
+        : `Attempt ${job.attempts} failed (${appError.message}). Retrying.`,
+    );
+
+    if (finalAttempt) {
+      const project = await prisma.project.findUnique({
+        where: { id: job.projectId },
+        include: { video: true },
+      });
+
+      await prisma.project
+        .update({
+          where: { id: job.projectId },
+          data: { status: ProjectStatus.FAILED, errorMessage: appError.message.slice(0, 1000) },
+        })
+        .catch(() => {});
+
+      if (project?.video && ['invalid_format', 'no_audio', 'video_too_long'].includes(appError.code)) {
+        await videoService.markFailed(project.video.id, appError.message);
+      }
+
+      if (project) {
+        await notificationService.notify({
+          userId: project.userId,
+          level: NotificationLevel.ERROR,
+          title: 'Processing failed',
+          body: `"${project.name}": ${appError.message}`,
+          href: `/projects/${project.id}`,
+        });
+      }
+    }
+  } finally {
+    stopHeartbeat();
+    await pruneJobLogs(jobId).catch(() => {});
+  }
+}
+
+async function runRenderJob(renderJobId: string): Promise<void> {
+  const job = await prisma.renderJob.findUnique({
+    where: { id: renderJobId },
+    include: { clip: { include: { project: true } } },
+  });
+  if (!job) return;
+
+  const controller = new AbortController();
+  const stopHeartbeat = startHeartbeat(renderJobId, 'render', controller);
+  let lastProgressWrite = 0;
+
+  try {
+    const result = await renderingService.execute(renderJobId, {
+      signal: controller.signal,
+      onProgress: async (fraction) => {
+        const now = Date.now();
+        if (now - lastProgressWrite < 900 && fraction < 1) return;
+        lastProgressWrite = now;
+        await prisma.renderJob
+          .update({ where: { id: renderJobId }, data: { progress: Math.min(1, fraction) * 100 } })
+          .catch(() => {});
+      },
+    });
+
+    await prisma.$transaction([
+      prisma.renderJob.update({
+        where: { id: renderJobId },
+        data: {
+          status: JobStatus.COMPLETED,
+          progress: 100,
+          outputKey: result.outputKey,
+          posterKey: result.posterKey,
+          sizeBytes: BigInt(Math.round(result.sizeBytes)),
+          durationSec: result.durationSec,
+          finishedAt: new Date(),
+          errorMessage: null,
+          dedupeKey: null,
+        },
+      }),
+      prisma.clip.update({
+        where: { id: job.clipId },
+        data: {
+          status: ClipStatus.RENDERED,
+          errorMessage: null,
+          ...(result.posterKey ? { thumbnailKey: result.posterKey } : {}),
+        },
+      }),
+    ]);
+
+    await usageService.record(job.clip.project.userId, { renderSeconds: result.durationSec });
+    await usageService.refreshStorage(job.clip.project.userId).catch(() => 0);
+
+    await notificationService.notify({
+      userId: job.clip.project.userId,
+      level: NotificationLevel.SUCCESS,
+      title: 'Render complete',
+      body: `"${job.clip.title}" is ready to export.`,
+      href: `/projects/${job.clip.projectId}`,
+    });
+  } catch (err) {
+    if (err instanceof CommandCancelledError || controller.signal.aborted) {
+      await prisma.$transaction([
+        prisma.renderJob.update({
+          where: { id: renderJobId },
+          data: { status: JobStatus.CANCELLED, finishedAt: new Date(), dedupeKey: null },
+        }),
+        prisma.clip.update({ where: { id: job.clipId }, data: { status: ClipStatus.READY } }),
+      ]).catch(() => {});
+      return;
+    }
+
+    const appError = toAppError(err);
+    const finalAttempt = job.attempts >= job.maxAttempts || !appError.retryable;
+
+    await prisma.renderJob
+      .update({
+        where: { id: renderJobId },
+        data: {
+          status: finalAttempt ? JobStatus.FAILED : JobStatus.PENDING,
+          errorMessage: appError.message.slice(0, 1000),
+          finishedAt: finalAttempt ? new Date() : null,
+          lockedBy: null,
+          heartbeatAt: null,
+          dedupeKey: finalAttempt ? null : undefined,
+        },
+      })
+      .catch(() => {});
+
+    if (finalAttempt) {
+      await prisma.clip
+        .update({
+          where: { id: job.clipId },
+          data: { status: ClipStatus.FAILED, errorMessage: appError.message.slice(0, 1000) },
+        })
+        .catch(() => {});
+
+      await notificationService.notify({
+        userId: job.clip.project.userId,
+        level: NotificationLevel.ERROR,
+        title: 'Render failed',
+        body: `"${job.clip.title}": ${appError.message}`,
+        href: `/projects/${job.clip.projectId}`,
+      });
+    }
+  } finally {
+    stopHeartbeat();
+  }
+}
+
+/**
+ * Start the worker. Concurrency is per-queue: `WORKER_CONCURRENCY` pipeline
+ * slots and `RENDER_CONCURRENCY` ffmpeg slots, so a burst of renders cannot
+ * starve analysis (and vice versa).
+ */
+export function startWorker(): WorkerHandle {
+  const id = `worker-${process.pid}-${randomUUID().slice(0, 8)}`;
+  let stopped = false;
+  let activePipelines = 0;
+  let activeRenders = 0;
+  const inFlight = new Set<Promise<void>>();
+
+  const track = (promise: Promise<void>) => {
+    inFlight.add(promise);
+    promise.finally(() => inFlight.delete(promise));
+  };
+
+  const loop = async () => {
+    while (!stopped) {
+      let didWork = false;
+
+      try {
+        if (activePipelines < env.WORKER_CONCURRENCY) {
+          const jobId = await claimNextJob(id);
+          if (jobId) {
+            didWork = true;
+            activePipelines++;
+            track(
+              runProcessingJob(jobId)
+                .catch((err) => console.error('[worker] pipeline crashed', err))
+                .finally(() => {
+                  activePipelines--;
+                }),
+            );
+          }
+        }
+
+        if (activeRenders < env.RENDER_CONCURRENCY) {
+          const renderId = await claimNextRenderJob(id);
+          if (renderId) {
+            didWork = true;
+            activeRenders++;
+            track(
+              runRenderJob(renderId)
+                .catch((err) => console.error('[worker] render crashed', err))
+                .finally(() => {
+                  activeRenders--;
+                }),
+            );
+          }
+        }
+      } catch (err) {
+        // A database blip must not kill the loop.
+        console.error('[worker] poll failed', (err as Error).message);
+        await sleep(3000);
+      }
+
+      // Poll fast while there is work, slowly when idle.
+      await sleep(didWork ? 50 : env.WORKER_POLL_MS);
+    }
+  };
+
+  void loop();
+  console.log(`[worker] ${id} started (pipelines: ${env.WORKER_CONCURRENCY}, renders: ${env.RENDER_CONCURRENCY})`);
+
+  return {
+    id,
+    running: () => !stopped,
+    stop: async () => {
+      stopped = true;
+      await Promise.allSettled([...inFlight]);
+      console.log(`[worker] ${id} stopped`);
+    },
+  };
+}
+
+/**
+ * Reclaim work that was RUNNING when the process died.
+ * Called once at startup: without it, a crash during a render leaves the clip
+ * stuck on "Rendering" forever.
+ */
+export async function recoverStaleJobs(): Promise<{ jobs: number; renders: number }> {
+  const staleBefore = new Date(Date.now() - env.JOB_STALE_MS);
+
+  const jobs = await prisma.job.updateMany({
+    where: {
+      status: JobStatus.RUNNING,
+      OR: [{ heartbeatAt: null }, { heartbeatAt: { lt: staleBefore } }],
+    },
+    data: { status: JobStatus.PENDING, lockedBy: null, lockedAt: null, heartbeatAt: null },
+  });
+
+  const renders = await prisma.renderJob.updateMany({
+    where: {
+      status: JobStatus.RUNNING,
+      OR: [{ heartbeatAt: null }, { heartbeatAt: { lt: staleBefore } }],
+    },
+    data: { status: JobStatus.PENDING, lockedBy: null, lockedAt: null, heartbeatAt: null },
+  });
+
+  if (jobs.count || renders.count) {
+    console.log(`[worker] recovered ${jobs.count} job(s) and ${renders.count} render(s) from a previous run`);
+  }
+
+  return { jobs: jobs.count, renders: renders.count };
+}

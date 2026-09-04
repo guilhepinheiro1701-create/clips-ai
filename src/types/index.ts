@@ -1,0 +1,414 @@
+/**
+ * Shared domain types.
+ *
+ * These are deliberately framework-free: the same shapes travel from the AI
+ * adapters through the worker, into Postgres (as JSON columns) and out to the
+ * browser. Keeping them in one place is what makes providers swappable.
+ */
+
+// ---------------------------------------------------------------------------
+// Media
+// ---------------------------------------------------------------------------
+
+export type AspectRatio = '9:16' | '1:1' | '16:9';
+
+export const ASPECT_RATIOS: AspectRatio[] = ['9:16', '1:1', '16:9'];
+
+export const ASPECT_DIMENSIONS: Record<AspectRatio, { width: number; height: number }> = {
+  '9:16': { width: 1080, height: 1920 },
+  '1:1': { width: 1080, height: 1080 },
+  '16:9': { width: 1920, height: 1080 },
+};
+
+export interface MediaProbe {
+  durationSec: number;
+  width: number;
+  height: number;
+  fps: number;
+  videoCodec: string | null;
+  audioCodec: string | null;
+  hasAudio: boolean;
+  bitrate: number;
+  sizeBytes: number;
+}
+
+// ---------------------------------------------------------------------------
+// Transcription
+// ---------------------------------------------------------------------------
+
+export interface TranscriptWord {
+  /** Word text, without surrounding whitespace. */
+  w: string;
+  /** Start time in seconds, relative to the start of the source video. */
+  s: number;
+  /** End time in seconds. */
+  e: number;
+  /** Confidence 0-1. */
+  c?: number;
+}
+
+export interface TranscriptSegmentData {
+  index: number;
+  start: number;
+  end: number;
+  text: string;
+  speaker: string | null;
+  confidence: number;
+  words?: TranscriptWord[];
+}
+
+export interface SpeakerData {
+  key: string;
+  label: string;
+  totalSpeakingSec: number;
+}
+
+export interface TranscriptResult {
+  language: string;
+  provider: string;
+  model: string | null;
+  confidence: number;
+  durationSec: number;
+  fullText: string;
+  segments: TranscriptSegmentData[];
+  speakers: SpeakerData[];
+}
+
+// ---------------------------------------------------------------------------
+// Scenes & scoring
+// ---------------------------------------------------------------------------
+
+export interface Scene {
+  start: number;
+  end: number;
+  /** 0-1 confidence that this is a real scene boundary. */
+  score: number;
+}
+
+/** The individual signals that make up a virality score. */
+export const SCORE_FACTORS = [
+  'hook',
+  'clarity',
+  'context',
+  'emotion',
+  'surprise',
+  'information',
+  'storytelling',
+  'topicShift',
+  'speechIntensity',
+  'retention',
+  'payoff',
+  'selfContained',
+  'cleanliness',
+] as const;
+
+export type ScoreFactor = (typeof SCORE_FACTORS)[number];
+
+export type ScoreWeights = Record<ScoreFactor, number>;
+
+export const DEFAULT_SCORE_WEIGHTS: ScoreWeights = {
+  hook: 1.6,
+  clarity: 1.0,
+  context: 1.1,
+  emotion: 1.3,
+  surprise: 1.2,
+  information: 1.1,
+  storytelling: 1.0,
+  topicShift: 0.6,
+  speechIntensity: 0.8,
+  retention: 1.4,
+  payoff: 1.3,
+  selfContained: 1.5,
+  cleanliness: 0.9,
+};
+
+export const SCORE_FACTOR_LABELS: Record<ScoreFactor, string> = {
+  hook: 'Opening hook',
+  clarity: 'Clarity',
+  context: 'Context',
+  emotion: 'Emotional intensity',
+  surprise: 'Surprise',
+  information: 'Information density',
+  storytelling: 'Storytelling',
+  topicShift: 'Topic change',
+  speechIntensity: 'Speech intensity',
+  retention: 'Retention potential',
+  payoff: 'Payoff',
+  selfContained: 'Self-contained',
+  cleanliness: 'Clean audio/speech',
+};
+
+export interface ScoreBreakdown {
+  /** 0-100. */
+  total: number;
+  /** Raw 0-1 value per factor. */
+  factors: Record<ScoreFactor, number>;
+  /** Short human-readable strengths, e.g. "Strong hook". */
+  highlights: string[];
+  weights: ScoreWeights;
+  version: string;
+}
+
+// ---------------------------------------------------------------------------
+// Clip candidates
+// ---------------------------------------------------------------------------
+
+export interface ClipCandidate {
+  start: number;
+  end: number;
+  title: string;
+  description: string;
+  hook: string;
+  reason: string;
+  transcript: string;
+  hashtags: string[];
+  keywords: string[];
+  score: ScoreBreakdown;
+  /** Indices into the transcript segment array that this candidate covers. */
+  segmentIndices: number[];
+  thumbnailTime: number;
+}
+
+// ---------------------------------------------------------------------------
+// Reframing
+// ---------------------------------------------------------------------------
+
+/** A crop window in source-pixel space at a point in time. */
+export interface ReframeKeyframe {
+  /** Time in seconds, relative to the start of the source video. */
+  t: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface ReframePlan {
+  aspectRatio: AspectRatio;
+  sourceWidth: number;
+  sourceHeight: number;
+  keyframes: ReframeKeyframe[];
+  /** How the plan was produced, surfaced in the UI. */
+  strategy: 'face-tracking' | 'speaker-tracking' | 'motion' | 'center' | 'manual';
+}
+
+export interface DetectedFace {
+  t: number;
+  /** Normalised 0-1 box in source space. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  confidence: number;
+  speaking?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Captions
+// ---------------------------------------------------------------------------
+
+export interface CaptionCue {
+  start: number;
+  end: number;
+  text: string;
+  words?: TranscriptWord[];
+  /** Word indices (into `words`) that should be emphasised. */
+  emphasis?: number[];
+}
+
+export type CaptionAnimation = 'none' | 'fade' | 'pop' | 'slide-up' | 'karaoke' | 'word-by-word';
+export type CaptionPosition = 'top' | 'center' | 'bottom';
+export type CaptionCase = 'none' | 'upper' | 'lower';
+
+export interface CaptionStyleConfig {
+  fontFamily: string;
+  fontSize: number;
+  fontWeight: number;
+  color: string;
+  highlightColor: string;
+  /** Background behind the text block. Empty string = transparent. */
+  backgroundColor: string;
+  backgroundOpacity: number;
+  backgroundRadius: number;
+  strokeColor: string;
+  strokeWidth: number;
+  shadowColor: string;
+  shadowBlur: number;
+  shadowOffset: number;
+  position: CaptionPosition;
+  /** Distance from the chosen edge, as a fraction of frame height. */
+  marginY: number;
+  maxLines: number;
+  maxCharsPerLine: number;
+  lineHeight: number;
+  letterSpacing: number;
+  textCase: CaptionCase;
+  animation: CaptionAnimation;
+  /** Emphasise keywords with `highlightColor`. */
+  highlightKeywords: boolean;
+  uppercaseKeywords: boolean;
+  /** Show at most this many words at a time (0 = whole cue). */
+  wordsPerCue: number;
+}
+
+export interface CaptionPreset {
+  key: string;
+  name: string;
+  description: string;
+  config: CaptionStyleConfig;
+}
+
+// ---------------------------------------------------------------------------
+// Processing options
+// ---------------------------------------------------------------------------
+
+export type ClipCountOption = 'auto' | '3' | '5' | '10';
+export type DurationPreset = '15-30' | '30-60' | '60-90';
+export type SelectionIntensity = 'balanced' | 'strict' | 'broad';
+export type ContentFocus =
+  | 'auto'
+  | 'education'
+  | 'entertainment'
+  | 'interview'
+  | 'podcast'
+  | 'motivation'
+  | 'product';
+
+export interface ProcessingOptions {
+  language: string;
+  clipCount: ClipCountOption;
+  durationPreset: DurationPreset;
+  minDurationSec: number;
+  maxDurationSec: number;
+  aspectRatio: AspectRatio;
+  captionPreset: string;
+  intensity: SelectionIntensity;
+  focus: ContentFocus;
+  weights: ScoreWeights;
+  applyBrandKit: boolean;
+}
+
+export const DEFAULT_PROCESSING_OPTIONS: ProcessingOptions = {
+  language: 'auto',
+  clipCount: 'auto',
+  durationPreset: '30-60',
+  minDurationSec: 30,
+  maxDurationSec: 60,
+  aspectRatio: '9:16',
+  captionPreset: 'viral',
+  intensity: 'balanced',
+  focus: 'auto',
+  weights: DEFAULT_SCORE_WEIGHTS,
+  applyBrandKit: true,
+};
+
+export const DURATION_PRESETS: Record<DurationPreset, { min: number; max: number; label: string }> = {
+  '15-30': { min: 15, max: 30, label: '15–30s' },
+  '30-60': { min: 30, max: 60, label: '30–60s' },
+  '60-90': { min: 60, max: 90, label: '60–90s' },
+};
+
+// ---------------------------------------------------------------------------
+// Jobs
+// ---------------------------------------------------------------------------
+
+export const PIPELINE_STEPS = [
+  { key: 'validate', label: 'Media validation', weight: 1 },
+  { key: 'audio', label: 'Audio extraction', weight: 2 },
+  { key: 'transcribe', label: 'Transcription', weight: 6 },
+  { key: 'speakers', label: 'Speaker detection', weight: 1 },
+  { key: 'scenes', label: 'Scene detection', weight: 3 },
+  { key: 'analyze', label: 'Content analysis', weight: 3 },
+  { key: 'score', label: 'Virality scoring', weight: 2 },
+  { key: 'highlights', label: 'Highlight detection', weight: 1 },
+  { key: 'clips', label: 'Clip generation', weight: 2 },
+  { key: 'reframe', label: 'Auto reframing', weight: 3 },
+  { key: 'captions', label: 'Caption generation', weight: 1 },
+  { key: 'styling', label: 'Caption styling', weight: 1 },
+  { key: 'thumbnails', label: 'Thumbnails', weight: 2 },
+] as const;
+
+export type PipelineStepKey = (typeof PIPELINE_STEPS)[number]['key'];
+
+export type JobStage =
+  | 'PENDING'
+  | 'UPLOADING'
+  | 'VALIDATING'
+  | 'TRANSCRIBING'
+  | 'ANALYZING'
+  | 'GENERATING_CLIPS'
+  | 'REFRAMING'
+  | 'RENDERING'
+  | 'COMPLETED'
+  | 'FAILED'
+  | 'CANCELLED';
+
+/** Which coarse stage each fine-grained pipeline step maps to. */
+export const STEP_STAGE: Record<PipelineStepKey, JobStage> = {
+  validate: 'VALIDATING',
+  audio: 'VALIDATING',
+  transcribe: 'TRANSCRIBING',
+  speakers: 'TRANSCRIBING',
+  scenes: 'ANALYZING',
+  analyze: 'ANALYZING',
+  score: 'ANALYZING',
+  highlights: 'ANALYZING',
+  clips: 'GENERATING_CLIPS',
+  reframe: 'REFRAMING',
+  captions: 'GENERATING_CLIPS',
+  styling: 'GENERATING_CLIPS',
+  thumbnails: 'GENERATING_CLIPS',
+};
+
+// ---------------------------------------------------------------------------
+// Render
+// ---------------------------------------------------------------------------
+
+export interface TextOverlay {
+  id: string;
+  text: string;
+  start: number;
+  end: number;
+  /** Normalised 0-1 position of the text centre within the output frame. */
+  x: number;
+  y: number;
+  fontSize: number;
+  color: string;
+  backgroundColor: string;
+  fontWeight: number;
+}
+
+export interface RenderSpec {
+  clipId: string;
+  sourceKey: string;
+  start: number;
+  end: number;
+  aspectRatio: AspectRatio;
+  reframe: ReframePlan | null;
+  captions: CaptionCue[];
+  captionStyle: CaptionStyleConfig;
+  overlays: TextOverlay[];
+  watermark: {
+    key: string;
+    position: string;
+    opacity: number;
+    scale: number;
+  } | null;
+  zoom: number;
+}
+
+// ---------------------------------------------------------------------------
+// Capability reporting (drives DEMO MODE banners in the UI)
+// ---------------------------------------------------------------------------
+
+export interface Capabilities {
+  ffmpeg: boolean;
+  ffmpegVersion: string | null;
+  storage: 'local' | 's3';
+  aiProvider: string;
+  aiConfigured: boolean;
+  transcriptionProvider: string;
+  transcriptionConfigured: boolean;
+  demoMode: boolean;
+  reasons: string[];
+}

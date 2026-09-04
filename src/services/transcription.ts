@@ -1,0 +1,182 @@
+/**
+ * TranscriptionService — speech to timed text, plus speaker attribution.
+ */
+import 'server-only';
+import { prisma } from '@/lib/db';
+import { AppError } from '@/lib/errors';
+import { getStorage } from '@/storage';
+import { resolveTranscriptionProvider } from '@/ai/registry';
+import { ProviderError } from '@/ai/providers/types';
+import type { SpeakerData, TranscriptResult, TranscriptSegmentData } from '@/types';
+import { round } from '@/lib/utils';
+import { fromJson, toJsonOrUndefined } from '@/lib/json';
+
+export interface TranscribeOptions {
+  language: string;
+  signal?: AbortSignal;
+  onProgress?: (fraction: number) => void;
+  /** Emitted when the primary provider fails and the demo fallback is used. */
+  onFallback?: (reason: string) => void;
+}
+
+export class TranscriptionService {
+  /**
+   * Transcribe a video's audio.
+   *
+   * If the configured provider fails, we fall back to the demo provider rather
+   * than failing the whole pipeline — but the caller is told, and the UI shows
+   * which provider actually produced the transcript.
+   */
+  async transcribeVideo(videoId: string, options: TranscribeOptions): Promise<TranscriptResult> {
+    const video = await prisma.video.findUnique({ where: { id: videoId } });
+    if (!video?.audioKey) {
+      throw new AppError('analysis_failed', 'Audio has not been extracted yet.');
+    }
+
+    const storage = getStorage();
+    const { path: audioPath, cleanup } = await storage.toLocalPath(video.audioKey);
+
+    try {
+      const { provider, fallback } = resolveTranscriptionProvider();
+      const request = {
+        audioPath,
+        language: options.language,
+        durationSec: video.durationSec,
+        onProgress: options.onProgress,
+        signal: options.signal,
+      };
+
+      try {
+        return await provider.transcribe(request);
+      } catch (err) {
+        if (options.signal?.aborted) throw err;
+        if (provider.id === fallback.id) throw err;
+
+        const reason =
+          err instanceof ProviderError
+            ? `${provider.label} failed (${err.code}): ${err.message}`
+            : `${provider.label} failed: ${(err as Error).message}`;
+        options.onFallback?.(reason);
+
+        return await fallback.transcribe(request);
+      }
+    } finally {
+      await cleanup();
+    }
+  }
+
+  /** Persist a transcript, replacing any previous one for the video. */
+  async save(videoId: string, result: TranscriptResult) {
+    const speakers = result.speakers.length ? result.speakers : deriveSpeakers(result.segments);
+
+    return prisma.$transaction(async (tx) => {
+      await tx.transcript.deleteMany({ where: { videoId } });
+
+      const transcript = await tx.transcript.create({
+        data: {
+          videoId,
+          language: result.language,
+          provider: result.provider,
+          model: result.model,
+          confidence: result.confidence,
+          fullText: result.fullText.slice(0, 1_000_000),
+          durationSec: result.durationSec,
+        },
+      });
+
+      const speakerRows = await Promise.all(
+        speakers.map((s, i) =>
+          tx.speaker.create({
+            data: {
+              transcriptId: transcript.id,
+              key: s.key,
+              label: s.label,
+              color: SPEAKER_COLORS[i % SPEAKER_COLORS.length],
+              totalSpeakingSec: s.totalSpeakingSec,
+            },
+          }),
+        ),
+      );
+      const speakerIdByKey = new Map(speakerRows.map((s) => [s.key, s.id]));
+
+      // createMany is one round trip regardless of segment count.
+      await tx.transcriptSegment.createMany({
+        data: result.segments.map((seg) => ({
+          transcriptId: transcript.id,
+          speakerId: seg.speaker ? speakerIdByKey.get(seg.speaker) ?? null : null,
+          index: seg.index,
+          start: seg.start,
+          end: seg.end,
+          text: seg.text,
+          confidence: seg.confidence,
+          words: toJsonOrUndefined(seg.words),
+        })),
+      });
+
+      return transcript;
+    });
+  }
+
+  async load(videoId: string): Promise<TranscriptSegmentData[]> {
+    const transcript = await prisma.transcript.findUnique({
+      where: { videoId },
+      include: {
+        segments: { orderBy: { index: 'asc' }, include: { speaker: true } },
+      },
+    });
+    if (!transcript) return [];
+
+    return transcript.segments.map((s) => ({
+      index: s.index,
+      start: s.start,
+      end: s.end,
+      text: s.text,
+      speaker: s.speaker?.key ?? null,
+      confidence: s.confidence,
+      words: fromJson<TranscriptSegmentData['words']>(s.words),
+    }));
+  }
+}
+
+const SPEAKER_COLORS = ['#7c5cff', '#22d3ee', '#f472b6', '#facc15', '#4ade80', '#fb923c'];
+
+/**
+ * Speaker attribution when the provider does not diarise.
+ *
+ * We cannot do real voice-print clustering without an embedding model, so we
+ * use the signal we *do* have: a long pause is where the speaker changes in
+ * conversational video. Every segment keeps its label, and the UI presents
+ * these as inferred turns rather than claiming identified voices.
+ */
+export function inferSpeakerTurns(
+  segments: TranscriptSegmentData[],
+  options: { pauseThresholdSec?: number; maxSpeakers?: number } = {},
+): TranscriptSegmentData[] {
+  const { pauseThresholdSec = 1.1, maxSpeakers = 2 } = options;
+  if (!segments.length) return segments;
+  if (segments.every((s) => s.speaker)) return segments;
+
+  let current = 1;
+  return segments.map((seg, i) => {
+    if (i > 0) {
+      const gap = seg.start - segments[i - 1].end;
+      if (gap >= pauseThresholdSec) {
+        current = (current % maxSpeakers) + 1;
+      }
+    }
+    return { ...seg, speaker: seg.speaker ?? `speaker_${current}` };
+  });
+}
+
+export function deriveSpeakers(segments: TranscriptSegmentData[]): SpeakerData[] {
+  const totals = new Map<string, number>();
+  for (const seg of segments) {
+    if (!seg.speaker) continue;
+    totals.set(seg.speaker, (totals.get(seg.speaker) ?? 0) + (seg.end - seg.start));
+  }
+  return [...totals.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([key, total], i) => ({ key, label: `Speaker ${i + 1}`, totalSpeakingSec: round(total, 2) }));
+}
+
+export const transcriptionService = new TranscriptionService();

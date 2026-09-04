@@ -1,0 +1,67 @@
+import { cn } from '@/lib/utils';
+
+/**
+ * The virality score, drawn as a ring.
+ * Colour is derived from the score itself, so a weak clip never looks strong.
+ */
+export function ScoreRing({
+  score,
+  size = 44,
+  strokeWidth = 4,
+  className,
+  showLabel = true,
+}: {
+  score: number;
+  size?: number;
+  strokeWidth?: number;
+  className?: string;
+  showLabel?: boolean;
+}) {
+  const clamped = Math.max(0, Math.min(100, score));
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (clamped / 100) * circumference;
+
+  const color =
+    clamped >= 80 ? 'hsl(var(--success))' : clamped >= 60 ? 'hsl(var(--primary))' : clamped >= 40 ? 'hsl(var(--warning))' : 'hsl(var(--muted-foreground))';
+
+  return (
+    <div
+      className={cn('relative shrink-0', className)}
+      style={{ width: size, height: size }}
+      role="img"
+      aria-label={`Virality score ${Math.round(clamped)} out of 100`}
+    >
+      <svg width={size} height={size} className="-rotate-90" aria-hidden>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="hsl(var(--muted))"
+          strokeWidth={strokeWidth}
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={color}
+          strokeWidth={strokeWidth}
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          strokeLinecap="round"
+          className="transition-[stroke-dashoffset] duration-700 ease-out"
+        />
+      </svg>
+      {showLabel && (
+        <span
+          className="absolute inset-0 grid place-items-center text-[11px] font-bold tabular"
+          style={{ color }}
+        >
+          {Math.round(clamped)}
+        </span>
+      )}
+    </div>
+  );
+}

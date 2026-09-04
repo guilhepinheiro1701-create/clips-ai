@@ -1,0 +1,209 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * ClipForge design tokens.
+ *
+ * Dark is the primary theme — this is a video tool, and a bright chrome around
+ * a video preview washes it out. Light is fully supported, not an afterthought:
+ * every token below is defined in both.
+ */
+@layer base {
+  :root {
+    --background: 240 20% 99%;
+    --foreground: 240 20% 8%;
+
+    --surface: 240 20% 100%;
+    --surface-foreground: 240 20% 8%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 240 20% 8%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 240 20% 8%;
+
+    --primary: 255 86% 62%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 240 16% 95%;
+    --secondary-foreground: 240 20% 12%;
+
+    --muted: 240 16% 95%;
+    --muted-foreground: 240 8% 44%;
+
+    --accent: 240 16% 94%;
+    --accent-foreground: 240 20% 12%;
+
+    --destructive: 0 78% 56%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 152 62% 40%;
+    --success-foreground: 0 0% 100%;
+
+    --warning: 38 92% 48%;
+    --warning-foreground: 30 40% 12%;
+
+    --border: 240 14% 90%;
+    --input: 240 14% 90%;
+    --ring: 255 86% 62%;
+
+    --radius: 0.75rem;
+
+    --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, monospace;
+  }
+
+  .dark {
+    --background: 244 30% 6%;
+    --foreground: 240 20% 96%;
+
+    --surface: 244 26% 9%;
+    --surface-foreground: 240 20% 96%;
+
+    --card: 244 26% 10%;
+    --card-foreground: 240 20% 96%;
+
+    --popover: 244 28% 8%;
+    --popover-foreground: 240 20% 96%;
+
+    --primary: 255 92% 71%;
+    --primary-foreground: 244 40% 8%;
+
+    --secondary: 244 20% 16%;
+    --secondary-foreground: 240 20% 94%;
+
+    --muted: 244 20% 15%;
+    --muted-foreground: 240 10% 62%;
+
+    --accent: 244 22% 18%;
+    --accent-foreground: 240 20% 94%;
+
+    --destructive: 0 72% 60%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 152 58% 48%;
+    --success-foreground: 150 40% 6%;
+
+    --warning: 38 92% 58%;
+    --warning-foreground: 30 40% 10%;
+
+    --border: 244 18% 19%;
+    --input: 244 18% 20%;
+    --ring: 255 92% 71%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    @apply antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: 'cv11', 'ss01';
+    font-variation-settings: 'opsz' 32;
+  }
+
+  /* Focus rings only for keyboard users — a mouse click should not ring. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+
+  ::selection {
+    @apply bg-primary/25;
+  }
+
+  /* Scrollbars that match the theme instead of punching a hole in it. */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-border;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    @apply bg-muted-foreground/40;
+    background-clip: content-box;
+  }
+
+  /* Respect a user's reduced-motion preference across the whole app. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /* The signature gradient — used sparingly, on primary surfaces only. */
+  .bg-brand-gradient {
+    background-image: linear-gradient(135deg, hsl(255 86% 62%) 0%, hsl(268 84% 58%) 45%, hsl(190 90% 50%) 100%);
+  }
+
+  .text-brand-gradient {
+    background-image: linear-gradient(120deg, hsl(255 92% 74%), hsl(190 95% 62%));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .bg-grid {
+    background-image:
+      linear-gradient(to right, hsl(var(--border) / 0.5) 1px, transparent 1px),
+      linear-gradient(to bottom, hsl(var(--border) / 0.5) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+
+  /* Skeleton shimmer that reads as "loading", not as "broken". */
+  .skeleton {
+    @apply relative overflow-hidden rounded-md bg-muted;
+  }
+  .skeleton::after {
+    @apply absolute inset-0 -translate-x-full;
+    content: '';
+    background-image: linear-gradient(
+      90deg,
+      transparent,
+      hsl(var(--foreground) / 0.06),
+      transparent
+    );
+    animation: shimmer 1.8s infinite;
+  }
+
+  .card-hover {
+    @apply transition-all duration-200 hover:border-primary/40 hover:shadow-lg hover:shadow-primary/5;
+  }
+
+  /* A scroll area that fades at its edges rather than cutting content dead. */
+  .fade-edges-x {
+    mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent);
+  }
+}
+
+@layer utilities {
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}

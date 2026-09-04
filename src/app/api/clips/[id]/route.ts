@@ -1,0 +1,96 @@
+import { ClipStatus, JobStatus } from '@prisma/client';
+import { prisma } from '@/lib/db';
+import { json, parseBody, route } from '@/lib/api';
+import { errors } from '@/lib/errors';
+import { updateClipSchema } from '@/lib/validation';
+import { clipSelect, toClipDto } from '@/services/clips';
+import { requireOwnedClip } from '@/services/projects';
+import { toJson } from '@/lib/json';
+import { getStorage, storageKeys } from '@/storage';
+import { Prisma } from '@prisma/client';
+
+export const runtime = 'nodejs';
+
+export const GET = route<{ id: string }>(async ({ user, params }) => {
+  const clip = await prisma.clip.findFirst({
+    where: { id: params.id, project: { userId: user.id } },
+    select: clipSelect,
+  });
+  if (!clip) throw errors.notFound('Clip');
+  return json({ clip: toClipDto(clip) });
+});
+
+export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
+  const existing = await requireOwnedClip(params.id, user.id);
+  const body = await parseBody(req, updateClipSchema);
+
+  // Trim edits must stay inside the source video and keep a positive length.
+  const start = body.start ?? existing.start;
+  const end = body.end ?? existing.end;
+  const sourceDuration = existing.project.video?.durationSec ?? Number.POSITIVE_INFINITY;
+
+  if (end <= start) {
+    throw errors.validation('The clip end must come after its start.');
+  }
+  if (end - start < 0.5) {
+    throw errors.validation('A clip must be at least half a second long.');
+  }
+  if (start < 0 || end > sourceDuration + 0.05) {
+    throw errors.validation(
+      `The clip must stay inside the source video (0–${sourceDuration.toFixed(1)}s).`,
+    );
+  }
+
+  const timingChanged = start !== existing.start || end !== existing.end;
+
+  const updated = await prisma.clip.update({
+    where: { id: params.id },
+    data: {
+      title: body.title,
+      description: body.description,
+      hook: body.hook,
+      start,
+      end,
+      aspectRatio: body.aspectRatio,
+      hashtags: body.hashtags,
+      keywords: body.keywords,
+      thumbnailTime: body.thumbnailTime,
+      selected: body.selected,
+      ...(body.captions !== undefined ? { captions: toJson(body.captions) } : {}),
+      ...(body.captionOverrides !== undefined
+        ? { captionOverrides: body.captionOverrides === null ? Prisma.JsonNull : toJson(body.captionOverrides) }
+        : {}),
+      ...(body.reframe !== undefined
+        ? { reframe: body.reframe === null ? Prisma.JsonNull : toJson(body.reframe) }
+        : {}),
+      ...(body.editorState !== undefined ? { editorState: toJson(body.editorState) } : {}),
+      // Any edit invalidates a completed render: the file no longer matches.
+      ...(existing.status === ClipStatus.RENDERED ? { status: ClipStatus.READY } : {}),
+      // Re-deriving captions after a trim is handled by clearing manual cues.
+      ...(timingChanged && body.captions === undefined ? { captions: Prisma.JsonNull } : {}),
+      errorMessage: null,
+    },
+    select: clipSelect,
+  });
+
+  return json({ clip: toClipDto(updated) });
+});
+
+export const DELETE = route<{ id: string }>(async ({ user, params }) => {
+  const clip = await requireOwnedClip(params.id, user.id);
+
+  const rendering = await prisma.renderJob.findFirst({
+    where: { clipId: clip.id, status: { in: [JobStatus.PENDING, JobStatus.RUNNING] } },
+    select: { id: true },
+  });
+  if (rendering) {
+    throw errors.conflict('This clip is rendering. Cancel the render before deleting it.');
+  }
+
+  await getStorage()
+    .deletePrefix(storageKeys.clip(user.id, clip.projectId, clip.id, ''))
+    .catch(() => 0);
+
+  await prisma.clip.delete({ where: { id: clip.id } });
+  return json({ ok: true });
+});

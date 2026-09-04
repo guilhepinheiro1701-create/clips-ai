@@ -1,0 +1,412 @@
+/**
+ * ffmpeg / ffprobe wrappers.
+ *
+ * All video work in the app happens here. Nothing in this file blocks the
+ * event loop — every call is an async child process — and every long-running
+ * call reports progress and honours an AbortSignal so the user's "Cancel"
+ * button actually stops work rather than just hiding it.
+ */
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import { env } from '@/lib/env';
+import type { MediaProbe, Scene } from '@/types';
+import { round } from '@/lib/utils';
+import { CommandError, commandExists, runCommand, type RunOptions } from './process';
+
+export interface FfmpegProgress {
+  /** Seconds of output produced so far. */
+  outTimeSec: number;
+  fraction: number;
+  speed: number | null;
+}
+
+let ffmpegVersionCache: string | null | undefined;
+
+export async function getFfmpegVersion(): Promise<string | null> {
+  if (ffmpegVersionCache !== undefined) return ffmpegVersionCache;
+  ffmpegVersionCache = await commandExists(env.FFMPEG_PATH);
+  return ffmpegVersionCache;
+}
+
+export function resetFfmpegVersionCache() {
+  ffmpegVersionCache = undefined;
+}
+
+export async function hasFfmpeg(): Promise<boolean> {
+  return (await getFfmpegVersion()) !== null;
+}
+
+// ---------------------------------------------------------------------------
+// Probing
+// ---------------------------------------------------------------------------
+
+interface FfprobeStream {
+  codec_type?: string;
+  codec_name?: string;
+  width?: number;
+  height?: number;
+  r_frame_rate?: string;
+  avg_frame_rate?: string;
+  duration?: string;
+}
+
+interface FfprobeOutput {
+  streams?: FfprobeStream[];
+  format?: { duration?: string; size?: string; bit_rate?: string; format_name?: string };
+}
+
+function parseFrameRate(value: string | undefined): number {
+  if (!value) return 0;
+  const [num, den] = value.split('/').map(Number);
+  if (!Number.isFinite(num)) return 0;
+  if (!den) return num;
+  return den === 0 ? 0 : round(num / den, 3);
+}
+
+export async function probeMedia(filePath: string, options: RunOptions = {}): Promise<MediaProbe> {
+  const { stdout } = await runCommand(
+    env.FFPROBE_PATH,
+    ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', filePath],
+    { timeoutMs: 120_000, ...options },
+  );
+
+  let parsed: FfprobeOutput;
+  try {
+    parsed = JSON.parse(stdout) as FfprobeOutput;
+  } catch {
+    throw new CommandError('ffprobe returned unparseable output', env.FFPROBE_PATH, 0, stdout.slice(0, 500));
+  }
+
+  const video = parsed.streams?.find((s) => s.codec_type === 'video');
+  const audio = parsed.streams?.find((s) => s.codec_type === 'audio');
+
+  const duration = Number(parsed.format?.duration ?? video?.duration ?? 0);
+
+  return {
+    durationSec: Number.isFinite(duration) ? round(duration, 3) : 0,
+    width: video?.width ?? 0,
+    height: video?.height ?? 0,
+    fps: parseFrameRate(video?.avg_frame_rate) || parseFrameRate(video?.r_frame_rate),
+    videoCodec: video?.codec_name ?? null,
+    audioCodec: audio?.codec_name ?? null,
+    hasAudio: Boolean(audio),
+    bitrate: Number(parsed.format?.bit_rate ?? 0) || 0,
+    sizeBytes: Number(parsed.format?.size ?? 0) || 0,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Progress parsing
+// ---------------------------------------------------------------------------
+
+/** Parse `-progress pipe:2` key=value output into a progress callback. */
+export function createProgressParser(
+  totalDurationSec: number,
+  onProgress?: (p: FfmpegProgress) => void,
+): (chunk: string) => void {
+  if (!onProgress) return () => {};
+  let buffer = '';
+  let speed: number | null = null;
+
+  return (chunk: string) => {
+    buffer += chunk;
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith('speed=')) {
+        const v = parseFloat(trimmed.slice(6));
+        speed = Number.isFinite(v) ? v : null;
+      } else if (trimmed.startsWith('out_time_ms=') || trimmed.startsWith('out_time_us=')) {
+        const micros = Number(trimmed.split('=')[1]);
+        if (Number.isFinite(micros) && micros >= 0) {
+          const outTimeSec = micros / 1_000_000;
+          onProgress({
+            outTimeSec,
+            fraction: totalDurationSec > 0 ? Math.min(0.999, outTimeSec / totalDurationSec) : 0,
+            speed,
+          });
+        }
+      } else if (trimmed === 'progress=end') {
+        onProgress({ outTimeSec: totalDurationSec, fraction: 1, speed });
+      }
+    }
+  };
+}
+
+/** Run ffmpeg with machine-readable progress on stderr. */
+export async function runFfmpeg(
+  args: string[],
+  options: RunOptions & { totalDurationSec?: number; onProgress?: (p: FfmpegProgress) => void } = {},
+): Promise<void> {
+  const { totalDurationSec = 0, onProgress, ...rest } = options;
+  const parser = createProgressParser(totalDurationSec, onProgress);
+  await runCommand(
+    env.FFMPEG_PATH,
+    ['-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:2', '-y', ...args],
+    { ...rest, onStderr: (chunk) => { parser(chunk); rest.onStderr?.(chunk); } },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Audio
+// ---------------------------------------------------------------------------
+
+/** Extract 16 kHz mono PCM — what every speech model wants. */
+export async function extractAudio(
+  inputPath: string,
+  outputPath: string,
+  options: RunOptions & { durationSec?: number; onProgress?: (fraction: number) => void } = {},
+): Promise<void> {
+  const { durationSec = 0, onProgress, ...rest } = options;
+  await runFfmpeg(
+    ['-i', inputPath, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', outputPath],
+    {
+      ...rest,
+      totalDurationSec: durationSec,
+      onProgress: onProgress ? (p) => onProgress(p.fraction) : undefined,
+    },
+  );
+}
+
+/** Split a wav into fixed-length chunks, returning paths plus their offsets. */
+export async function splitAudio(
+  inputPath: string,
+  chunkSeconds: number,
+  options: RunOptions = {},
+): Promise<Array<{ path: string; offset: number }>> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-split-'));
+  const pattern = path.join(dir, 'chunk-%04d.wav');
+
+  await runCommand(
+    env.FFMPEG_PATH,
+    [
+      '-hide_banner', '-nostdin', '-loglevel', 'error', '-y',
+      '-i', inputPath,
+      '-f', 'segment',
+      '-segment_time', String(chunkSeconds),
+      '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le',
+      pattern,
+    ],
+    { timeoutMs: 60 * 60 * 1000, ...options },
+  );
+
+  const files = (await readdir(dir)).filter((f) => f.endsWith('.wav')).sort();
+  return files.map((f, i) => ({ path: path.join(dir, f), offset: i * chunkSeconds }));
+}
+
+/**
+ * Speech ranges derived from ffmpeg's silencedetect filter.
+ * Returns the *non-silent* ranges, which is what the caller actually wants.
+ */
+export async function detectSilences(
+  audioPath: string,
+  durationSec: number,
+  options: { noiseDb?: number; minSilenceSec?: number } & RunOptions = {},
+): Promise<Array<{ start: number; end: number }>> {
+  const { noiseDb = -30, minSilenceSec = 0.5, ...rest } = options;
+  let stderr = '';
+
+  await runCommand(
+    env.FFMPEG_PATH,
+    [
+      '-hide_banner', '-nostdin',
+      '-i', audioPath,
+      '-af', `silencedetect=noise=${noiseDb}dB:d=${minSilenceSec}`,
+      '-f', 'null', '-',
+    ],
+    { timeoutMs: 30 * 60 * 1000, ...rest, onStderr: (c) => { stderr += c; }, stderrLimit: 4 * 1024 * 1024 },
+  ).catch((err) => {
+    if (err instanceof CommandError) {
+      stderr = err.stderr || stderr;
+      return;
+    }
+    throw err;
+  });
+
+  const silences: Array<{ start: number; end: number }> = [];
+  const startRe = /silence_start:\s*(-?[\d.]+)/g;
+  const endRe = /silence_end:\s*(-?[\d.]+)/g;
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = startRe.exec(stderr))) starts.push(Math.max(0, parseFloat(m[1])));
+  while ((m = endRe.exec(stderr))) ends.push(Math.max(0, parseFloat(m[1])));
+
+  for (let i = 0; i < starts.length; i++) {
+    silences.push({ start: starts[i], end: ends[i] ?? durationSec });
+  }
+
+  // Invert the silence map into speech ranges.
+  const speech: Array<{ start: number; end: number }> = [];
+  let cursor = 0;
+  for (const s of silences) {
+    if (s.start > cursor + 0.05) speech.push({ start: round(cursor, 3), end: round(Math.min(s.start, durationSec), 3) });
+    cursor = Math.max(cursor, s.end);
+  }
+  if (cursor < durationSec - 0.05) speech.push({ start: round(cursor, 3), end: round(durationSec, 3) });
+
+  return speech.filter((r) => r.end > r.start);
+}
+
+// ---------------------------------------------------------------------------
+// Scenes
+// ---------------------------------------------------------------------------
+
+/** Scene cuts via ffmpeg's scene score, converted into contiguous scenes. */
+export async function detectScenes(
+  inputPath: string,
+  durationSec: number,
+  options: { threshold?: number } & RunOptions = {},
+): Promise<Scene[]> {
+  const { threshold = 0.32, ...rest } = options;
+  let stdout = '';
+
+  await runCommand(
+    env.FFMPEG_PATH,
+    [
+      '-hide_banner', '-nostdin', '-loglevel', 'error',
+      '-i', inputPath,
+      '-vf', `select='gt(scene,${threshold})',metadata=print:file=-`,
+      '-an', '-f', 'null', '-',
+    ],
+    { timeoutMs: 60 * 60 * 1000, ...rest, onStdout: (c) => { stdout += c; } },
+  ).catch((err) => {
+    // A source with no detectable cuts is not an error.
+    if (!(err instanceof CommandError)) throw err;
+  });
+
+  const times: number[] = [];
+  const re = /pts_time:([\d.]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(stdout))) {
+    const t = parseFloat(m[1]);
+    if (Number.isFinite(t) && t > 0.2 && t < durationSec) times.push(round(t, 3));
+  }
+
+  const cuts = [...new Set(times)].sort((a, b) => a - b);
+  const scenes: Scene[] = [];
+  let start = 0;
+  for (const cut of cuts) {
+    if (cut - start < 0.6) continue;
+    scenes.push({ start, end: cut, score: 0.8 });
+    start = cut;
+  }
+  if (durationSec - start > 0.6) scenes.push({ start, end: round(durationSec, 3), score: 0.6 });
+
+  return scenes;
+}
+
+// ---------------------------------------------------------------------------
+// Frames
+// ---------------------------------------------------------------------------
+
+/** Grab a single frame as a JPEG. */
+export async function extractFrame(
+  inputPath: string,
+  outputPath: string,
+  timeSec: number,
+  options: { width?: number } & RunOptions = {},
+): Promise<void> {
+  const { width = 640, ...rest } = options;
+  await runCommand(
+    env.FFMPEG_PATH,
+    [
+      '-hide_banner', '-nostdin', '-loglevel', 'error', '-y',
+      // -ss before -i seeks by keyframe (fast); accurate enough for a thumbnail.
+      '-ss', String(Math.max(0, timeSec)),
+      '-i', inputPath,
+      '-frames:v', '1',
+      '-vf', `scale=${width}:-2:flags=bicubic`,
+      '-q:v', '3',
+      outputPath,
+    ],
+    { timeoutMs: 120_000, ...rest },
+  );
+}
+
+/**
+ * Sample frames at a fixed rate into a directory. Used by the reframe analyser
+ * to find where the subject is over time.
+ */
+export async function sampleFrames(
+  inputPath: string,
+  outputDir: string,
+  options: { fps?: number; width?: number; start?: number; duration?: number } & RunOptions = {},
+): Promise<string[]> {
+  const { fps = 1, width = 320, start = 0, duration, ...rest } = options;
+  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y'];
+  if (start > 0) args.push('-ss', String(start));
+  args.push('-i', inputPath);
+  if (duration) args.push('-t', String(duration));
+  args.push('-vf', `fps=${fps},scale=${width}:-2`, '-q:v', '5', path.join(outputDir, 'frame-%05d.jpg'));
+
+  await runCommand(env.FFMPEG_PATH, args, { timeoutMs: 30 * 60 * 1000, ...rest });
+  const files = (await readdir(outputDir)).filter((f) => f.startsWith('frame-')).sort();
+  return files.map((f) => path.join(outputDir, f));
+}
+
+/**
+ * Per-frame brightness/motion statistics, extracted in a single pass without
+ * writing any images. This is what drives subject tracking when no face
+ * detector is available: the highest-energy region of the frame is where the
+ * action is.
+ */
+export interface FrameStat {
+  t: number;
+  /** Mean luma, 0-255. */
+  luma: number;
+  /** Scene-change score against the previous frame, 0-1. */
+  change: number;
+}
+
+export async function analyzeFrameStats(
+  inputPath: string,
+  options: { fps?: number; start?: number; duration?: number } & RunOptions = {},
+): Promise<FrameStat[]> {
+  const { fps = 2, start = 0, duration, ...rest } = options;
+  let stdout = '';
+
+  const args = ['-hide_banner', '-nostdin', '-loglevel', 'error'];
+  if (start > 0) args.push('-ss', String(start));
+  args.push('-i', inputPath);
+  if (duration) args.push('-t', String(duration));
+  args.push(
+    '-vf',
+    `fps=${fps},scale=160:-2,signalstats,metadata=print:file=-`,
+    '-an', '-f', 'null', '-',
+  );
+
+  await runCommand(env.FFMPEG_PATH, args, {
+    timeoutMs: 30 * 60 * 1000,
+    ...rest,
+    onStdout: (c) => { stdout += c; },
+  }).catch((err) => {
+    if (!(err instanceof CommandError)) throw err;
+  });
+
+  const stats: FrameStat[] = [];
+  const blocks = stdout.split(/frame:\d+\s+/).filter(Boolean);
+  for (const block of blocks) {
+    const t = parseFloat(/pts_time:([\d.]+)/.exec(block)?.[1] ?? 'NaN');
+    const luma = parseFloat(/lavfi\.signalstats\.YAVG=([\d.]+)/.exec(block)?.[1] ?? 'NaN');
+    if (!Number.isFinite(t)) continue;
+    stats.push({
+      t: round(t + start, 3),
+      luma: Number.isFinite(luma) ? luma : 0,
+      change: 0,
+    });
+  }
+
+  for (let i = 1; i < stats.length; i++) {
+    stats[i].change = round(Math.min(1, Math.abs(stats[i].luma - stats[i - 1].luma) / 40), 3);
+  }
+
+  return stats;
+}
+
+export async function cleanupTempDir(dir: string) {
+  await rm(dir, { recursive: true, force: true }).catch(() => {});
+}

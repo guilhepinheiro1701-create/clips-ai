@@ -1,0 +1,27 @@
+import { redirect } from 'next/navigation';
+import { getCurrentUser } from '@/lib/auth';
+import { getCapabilities } from '@/ai/registry';
+import { AppShell } from '@/components/layout/app-shell';
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const user = await getCurrentUser();
+  if (!user) redirect('/login');
+
+  // Read once here rather than in every page: it is cached for 30s server-side.
+  const capabilities = await getCapabilities();
+
+  return (
+    <AppShell
+      user={{
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        plan: user.plan,
+        avatarColor: user.avatarColor,
+      }}
+      capabilities={capabilities}
+    >
+      {children}
+    </AppShell>
+  );
+}

@@ -1,0 +1,89 @@
+/**
+ * The AI provider contract.
+ *
+ * Every model-backed capability the pipeline needs is expressed here. Swapping
+ * OpenAI for Anthropic, or for a local model, means writing one more file in
+ * this directory — no other part of the app changes.
+ */
+import type { ContentFocus, ScoreFactor, TranscriptResult } from '@/types';
+
+export interface AnalysisSegmentInput {
+  id: string;
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface AnalysisSegmentOutput {
+  id: string;
+  /** Per-factor hints in 0-1. Partial is fine; missing factors fall back to heuristics. */
+  factors?: Partial<Record<ScoreFactor, number>>;
+  title?: string;
+  description?: string;
+  hook?: string;
+  hashtags?: string[];
+  keywords?: string[];
+  reason?: string;
+}
+
+export interface AnalyzeRequest {
+  segments: AnalysisSegmentInput[];
+  language: string;
+  focus: ContentFocus;
+  /** Whole-video context so the model can judge self-containment. */
+  videoSummary?: string;
+}
+
+export interface MetadataRequest {
+  transcript: string;
+  language: string;
+  focus: ContentFocus;
+  /** Regenerate with a different angle. */
+  variation?: number;
+}
+
+export interface MetadataResponse {
+  title: string;
+  description: string;
+  hook: string;
+  hashtags: string[];
+  keywords: string[];
+}
+
+export interface TranscribeRequest {
+  /** Absolute path to a local audio file (already extracted to 16kHz mono wav). */
+  audioPath: string;
+  language: string;
+  durationSec: number;
+  /** Called with 0-1 as chunks complete. */
+  onProgress?: (fraction: number) => void;
+  signal?: AbortSignal;
+}
+
+export interface AIProvider {
+  readonly id: string;
+  readonly label: string;
+  /** False when required credentials are missing — the app then uses the fallback. */
+  isConfigured(): boolean;
+  analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]>;
+  generateMetadata(req: MetadataRequest): Promise<MetadataResponse>;
+}
+
+export interface TranscriptionProvider {
+  readonly id: string;
+  readonly label: string;
+  isConfigured(): boolean;
+  transcribe(req: TranscribeRequest): Promise<TranscriptResult>;
+}
+
+export class ProviderError extends Error {
+  constructor(
+    message: string,
+    readonly provider: string,
+    readonly code: string = 'provider_error',
+    readonly retryable = true,
+  ) {
+    super(message);
+    this.name = 'ProviderError';
+  }
+}
