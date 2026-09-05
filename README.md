@@ -160,6 +160,57 @@ npm run dev             # http://localhost:3000
 
 ---
 
+## Running the AI locally
+
+```bash
+npm run setup:ai
+```
+
+Nothing leaves the machine, there are no API keys, and there is no per-clip
+cost. Two independent halves — set up either, or both:
+
+| Stage | Local backend | Download |
+|---|---|---|
+| Transcription, word timings | whisper.cpp + ggml weights | ~150–580 MB |
+| Titles, hooks, hashtags, clip judgement | Ollama | several GB |
+
+**Transcription** uses [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
+with OpenAI's Whisper weights — the same model family behind most paid
+transcription APIs, so this is not a downgrade. The setup script downloads a
+prebuilt binary (Windows and Linux; on macOS use `brew install whisper-cpp`)
+and lets you pick the model. `large-v3-turbo` is the default: near
+best-in-class, quantised to under 600 MB, and fast enough on CPU.
+
+**Titles, hooks and clip judgement** go through
+[Ollama](https://ollama.com), which installs in one click and manages its own
+model files. The provider constrains generation to a JSON schema, so a 7B
+model returns the exact structure the pipeline parses instead of prose with
+JSON somewhere inside it — that constraint is what makes a small local model
+dependable enough to sit in a pipeline at all.
+
+Both are optional and independently skippable. Anything not set up falls back
+to the built-in engine, and `npm run doctor` says exactly which stage is
+running on what — including whether Ollama is actually answering, since a
+model named in `.env` is not the same as a model that is running.
+
+To force local even when API keys are present:
+
+```bash
+AI_PROVIDER="ollama"
+TRANSCRIPTION_PROVIDER="local"
+```
+
+### What this does not do
+
+The clip-picking itself is not a trained model, locally or otherwise. Ranking
+comes from the scoring engine in `src/ai/scoring.ts` — hook strength, emotion,
+completeness, pacing and the rest, with configurable weights — and the LLM
+refines and explains those scores rather than replacing them. Matching a
+commercial tool's ranking exactly would take a labelled dataset of clips and
+their real-world performance, which is the part no open model ships with.
+
+---
+
 ## Architecture
 
 ```
@@ -383,6 +434,7 @@ npm run dev          # development server (worker included)
 npm run build        # production build
 npm start            # production server
 npm run worker       # standalone worker (WORKER_MODE=external)
+npm run setup:ai     # run transcription and text generation locally, offline
 npm run doctor       # check ffmpeg, database, storage and providers
 npm run restart      # rebuild-safe restart of the production server (dev helper)
 npm test             # full test suite

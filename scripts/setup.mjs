@@ -15,6 +15,8 @@
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline/promises';
+import { bold, dim, green, yellow, red, cyan, step, ok, warn, info, bail } from './lib/ui.mjs';
+import { parseEnv, setEnvValue } from './lib/env-file.mjs';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -40,33 +42,11 @@ const FLAGS = {
 // Output
 // ---------------------------------------------------------------------------
 
-const useColor = process.stdout.isTTY && !process.env.NO_COLOR;
-const paint = (code, text) => (useColor ? `\x1b[${code}m${text}\x1b[0m` : text);
-const bold = (t) => paint('1', t);
-const dim = (t) => paint('2', t);
-const green = (t) => paint('32', t);
-const yellow = (t) => paint('33', t);
-const red = (t) => paint('31', t);
-const cyan = (t) => paint('36', t);
-
-let stepNumber = 0;
-const step = (title) => console.log(`\n${bold(`[${++stepNumber}] ${title}`)}`);
-const ok = (msg) => console.log(`    ${green('OK')} ${msg}`);
-const warn = (msg) => console.log(`    ${yellow('!')}  ${msg}`);
-const info = (msg) => console.log(`       ${dim(msg)}`);
-
 function banner() {
   console.log(`
   ${bold('ClipForge')} ${dim('- setup')}
   ${dim('Turns long videos into short-form clips.')}
 `);
-}
-
-function bail(message, fixes = []) {
-  console.log(`\n${red(bold('Setup stopped.'))} ${message}\n`);
-  for (const fix of fixes) console.log(`  -> ${fix}`);
-  console.log();
-  process.exit(1);
 }
 
 // ---------------------------------------------------------------------------
@@ -202,22 +182,6 @@ async function confirm(question, fallback = true) {
 // ---------------------------------------------------------------------------
 // Environment file
 // ---------------------------------------------------------------------------
-
-function parseEnv(text) {
-  const out = new Map();
-  for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*([A-Z0-9_]+)\s*=\s*(.*)$/.exec(line);
-    if (!match) continue;
-    out.set(match[1], match[2].replace(/^["']|["']$/g, ''));
-  }
-  return out;
-}
-
-function setEnvValue(text, key, value) {
-  const line = `${key}="${value}"`;
-  const pattern = new RegExp(`^\\s*${key}\\s*=.*$`, 'm');
-  return pattern.test(text) ? text.replace(pattern, line) : `${text.trimEnd()}\n${line}\n`;
-}
 
 const PLACEHOLDER_SECRET = 'change-me-to-a-long-random-string-at-least-32-chars';
 
@@ -713,6 +677,7 @@ function finish(url, extra = []) {
   if (url) console.log(`  Open ${bold(cyan(url))} and create an account.\n`);
   for (const line of extra) console.log(`  ${dim(line)}`);
   console.log(`  ${dim('Check your setup:  npm run doctor')}`);
+  console.log(`  ${dim('Run the AI offline: npm run setup:ai')}`);
   console.log();
 }
 

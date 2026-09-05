@@ -1,0 +1,206 @@
+/**
+ * Local LLM provider, through Ollama.
+ *
+ * This is the offline counterpart to the OpenAI and Anthropic providers: same
+ * prompts, same parsers, no network beyond the machine it runs on. Ollama is
+ * the target rather than llama.cpp directly because it installs in one click
+ * on Windows and macOS, manages the model files itself, and speaks a stable
+ * HTTP API — so there is no binary for this app to locate or version.
+ *
+ * The one thing that genuinely differs from a hosted frontier model is
+ * obedience to output format. A 7B model asked for JSON will happily wrap it
+ * in prose or invent fields. Ollama can constrain decoding to a JSON schema,
+ * so the shape is enforced by the runtime instead of hoped for in a prompt —
+ * which is what makes a small local model usable here at all.
+ */
+import { env } from '@/lib/env';
+import { SCORE_FACTORS } from '@/types';
+import {
+  ProviderError,
+  type AIProvider,
+  type AnalysisSegmentOutput,
+  type AnalyzeRequest,
+  type MetadataRequest,
+  type MetadataResponse,
+} from './types';
+import {
+  ANALYZE_SYSTEM_PROMPT,
+  METADATA_SYSTEM_PROMPT,
+  buildAnalyzeUserPrompt,
+  buildMetadataUserPrompt,
+  parseAnalyzeResponse,
+  parseMetadataResponse,
+} from './prompts';
+
+/** Mirrors what parseAnalyzeResponse reads, so the model cannot drift from it. */
+function analyzeSchema() {
+  const factorProps: Record<string, unknown> = {};
+  for (const f of SCORE_FACTORS) {
+    factorProps[f] = { type: 'number', minimum: 0, maximum: 1 };
+  }
+  return {
+    type: 'object',
+    properties: {
+      segments: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            id: { type: 'string' },
+            factors: { type: 'object', properties: factorProps },
+            title: { type: 'string' },
+            description: { type: 'string' },
+            hook: { type: 'string' },
+            reason: { type: 'string' },
+            hashtags: { type: 'array', items: { type: 'string' } },
+            keywords: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['id'],
+        },
+      },
+    },
+    required: ['segments'],
+  };
+}
+
+const METADATA_SCHEMA = {
+  type: 'object',
+  properties: {
+    title: { type: 'string' },
+    description: { type: 'string' },
+    hook: { type: 'string' },
+    hashtags: { type: 'array', items: { type: 'string' } },
+    keywords: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['title', 'description', 'hook', 'hashtags', 'keywords'],
+} as const;
+
+interface OllamaChatResponse {
+  message?: { content?: string };
+  error?: string;
+}
+
+export class OllamaProvider implements AIProvider {
+  readonly id = 'ollama';
+  readonly label = 'Local model (Ollama)';
+
+  /**
+   * Configured means a model was named. Reachability is deliberately not part
+   * of this: it cannot be checked synchronously, and treating a stopped Ollama
+   * as "unconfigured" would silently downgrade a machine the user set up on
+   * purpose. A failed call surfaces as a provider error instead, and the
+   * pipeline falls back to its heuristics for that run.
+   */
+  isConfigured(): boolean {
+    return Boolean(env.OLLAMA_MODEL);
+  }
+
+  private async chat(system: string, user: string, schema: unknown, temperature: number): Promise<string> {
+    if (!this.isConfigured()) {
+      throw new ProviderError(
+        'OLLAMA_MODEL is not set — run `npm run setup:ai` to configure a local model',
+        this.id,
+        'not_configured',
+        false,
+      );
+    }
+
+    const url = `${env.OLLAMA_BASE_URL.replace(/\/$/, '')}/api/chat`;
+    // No shared retry helper here: a local generation can run for minutes, and
+    // retrying it three times on a slow machine wastes far more time than it
+    // ever recovers. One attempt, one clear error.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), env.OLLAMA_TIMEOUT_MS);
+
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: env.OLLAMA_MODEL,
+          stream: false,
+          format: schema,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          options: { temperature },
+        }),
+      });
+    } catch (err) {
+      const aborted = (err as Error).name === 'AbortError';
+      throw new ProviderError(
+        aborted
+          ? `Ollama did not answer within ${Math.round(env.OLLAMA_TIMEOUT_MS / 1000)}s`
+          : `Could not reach Ollama at ${env.OLLAMA_BASE_URL} — is it running?`,
+        this.id,
+        aborted ? 'timeout' : 'unreachable',
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      // A missing model is the single most common failure and is not worth
+      // retrying, so it gets its own message and is marked terminal.
+      const missingModel = res.status === 404 || /not found|no such model/i.test(body);
+      throw new ProviderError(
+        missingModel
+          ? `Ollama has no model named "${env.OLLAMA_MODEL}" — pull it with: ollama pull ${env.OLLAMA_MODEL}`
+          : `Ollama returned ${res.status}: ${body.slice(0, 200)}`,
+        this.id,
+        missingModel ? 'model_missing' : 'http_error',
+        !missingModel,
+      );
+    }
+
+    const json = (await res.json()) as OllamaChatResponse;
+    if (json.error) throw new ProviderError(`Ollama error: ${json.error}`, this.id, 'provider_error');
+
+    const text = json.message?.content;
+    if (!text?.trim()) {
+      throw new ProviderError('Empty completion from Ollama', this.id, 'empty_response');
+    }
+    return text;
+  }
+
+  async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {
+    const raw = await this.chat(
+      ANALYZE_SYSTEM_PROMPT(SCORE_FACTORS as unknown as string[]),
+      buildAnalyzeUserPrompt(req),
+      analyzeSchema(),
+      // Judging clips wants consistency, not flair.
+      0.2,
+    );
+    return parseAnalyzeResponse(raw, req, this.id);
+  }
+
+  async generateMetadata(req: MetadataRequest): Promise<MetadataResponse> {
+    const raw = await this.chat(
+      METADATA_SYSTEM_PROMPT,
+      buildMetadataUserPrompt(req),
+      METADATA_SCHEMA,
+      // Titles and hooks are the one place a little variation earns its keep,
+      // and `variation` exists so the user can ask for another take.
+      0.7,
+    );
+    return parseMetadataResponse(raw, this.id);
+  }
+}
+
+/** Models Ollama reports as installed. Used by setup and doctor, not the pipeline. */
+export async function listOllamaModels(baseUrl = env.OLLAMA_BASE_URL, timeoutMs = 3000): Promise<string[] | null> {
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/api/tags`, {
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { models?: Array<{ name?: string }> };
+    return (json.models ?? []).map((m) => m.name ?? '').filter(Boolean);
+  } catch {
+    return null;
+  }
+}

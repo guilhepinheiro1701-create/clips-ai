@@ -16,6 +16,31 @@ function record(status: Status, label: string, detail: string, fix?: string) {
   results.push({ status, label, detail, fix });
 }
 
+const basename = (p: string) => path.basename(p);
+
+/**
+ * Ask Ollama what it has installed.
+ *
+ * Deliberately a local copy rather than an import from src/: this script runs
+ * under plain tsx, and anything under src/ pulls in `server-only`, which
+ * throws outside a bundler.
+ */
+async function listOllamaModels(baseUrl: string, timeoutMs: number): Promise<string[] | null> {
+  try {
+    const res = await fetch(`${baseUrl}/api/tags`, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { models?: Array<{ name?: string }> };
+    return (json.models ?? []).map((m) => m.name ?? '').filter(Boolean);
+  } catch {
+    return null;
+  }
+}
+
+/** A bare command name (not a path) is fine if the OS can find it. */
+function isOnPath(command: string): boolean {
+  return !command.includes('/') && !command.includes('\\');
+}
+
 async function main() {
   console.log('\nClipForge environment check\n' + '─'.repeat(60));
 
@@ -149,13 +174,40 @@ async function main() {
   const openai = Boolean(process.env.OPENAI_API_KEY);
   const deepgram = Boolean(process.env.DEEPGRAM_API_KEY);
   const localWhisper = Boolean(process.env.LOCAL_WHISPER_PATH && process.env.LOCAL_WHISPER_MODEL);
+  const ollamaModel = process.env.OLLAMA_MODEL ?? '';
   const forceDemo = process.env.FORCE_DEMO_MODE === 'true';
 
+  // A named model is not a running one, and the difference stays invisible
+  // until a clip is generated — so ask Ollama before claiming the analysis
+  // provider works, rather than trusting what .env says.
+  let ollamaReady = false;
+  if (ollamaModel) {
+    const base = (process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434').replace(/\/$/, '');
+    const installed = await listOllamaModels(base, 2500);
+    if (installed === null) {
+      record('warn', 'Ollama', `not answering at ${base}`, 'Start Ollama, or run `npm run setup:ai` again.');
+    } else if (!installed.includes(ollamaModel)) {
+      record('warn', 'Ollama', `running, but "${ollamaModel}" is not installed`, `Pull it with: ollama pull ${ollamaModel}`);
+    } else {
+      ollamaReady = true;
+      record('ok', 'Ollama', `running, ${ollamaModel} installed`);
+    }
+  }
+
+  const analysisReady = anthropic || openai || ollamaReady;
   record(
-    anthropic || openai ? 'ok' : 'warn',
+    analysisReady ? 'ok' : 'warn',
     'Analysis provider',
-    anthropic ? 'Anthropic' : openai ? 'OpenAI' : 'built-in heuristic engine (demo mode)',
-    anthropic || openai ? undefined : 'Set ANTHROPIC_API_KEY or OPENAI_API_KEY for LLM-refined analysis.',
+    anthropic
+      ? 'Anthropic'
+      : openai
+        ? 'OpenAI'
+        : ollamaModel
+          ? `local model (${ollamaModel})${ollamaReady ? '' : ' — not usable yet'}`
+          : 'built-in heuristic engine (demo mode)',
+    analysisReady
+      ? undefined
+      : 'Run `npm run setup:ai` for a local model, or set ANTHROPIC_API_KEY / OPENAI_API_KEY.',
   );
 
   record(
@@ -164,8 +216,23 @@ async function main() {
     deepgram ? 'Deepgram' : openai ? 'OpenAI Whisper' : localWhisper ? 'local whisper.cpp' : 'demo transcript',
     deepgram || openai || localWhisper
       ? undefined
-      : 'Set DEEPGRAM_API_KEY, OPENAI_API_KEY, or LOCAL_WHISPER_PATH + LOCAL_WHISPER_MODEL.',
+      : 'Run `npm run setup:ai` for local transcription, or set DEEPGRAM_API_KEY / OPENAI_API_KEY.',
   );
+
+  // Same reasoning: a path in .env proves nothing about a file on disk.
+  if (localWhisper) {
+    const binary = process.env.LOCAL_WHISPER_PATH!;
+    const model = process.env.LOCAL_WHISPER_MODEL!;
+    const missing = [
+      !existsSync(binary) && !isOnPath(binary) ? `binary not found at ${binary}` : null,
+      !existsSync(model) ? `model not found at ${model}` : null,
+    ].filter(Boolean);
+    if (missing.length) {
+      record('fail', 'whisper.cpp files', missing.join('; '), 'Run `npm run setup:ai` to download them again.');
+    } else {
+      record('ok', 'whisper.cpp files', `${basename(binary)} + ${basename(model)}`);
+    }
+  }
 
   if (forceDemo) {
     record('warn', 'FORCE_DEMO_MODE', 'enabled — providers are bypassed', 'Set it to false to use real providers.');

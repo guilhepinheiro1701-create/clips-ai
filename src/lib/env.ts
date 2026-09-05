@@ -61,13 +61,19 @@ const schema = z.object({
   WORKER_CONCURRENCY: num(2),
   JOB_STALE_MS: num(120_000),
 
-  AI_PROVIDER: z.enum(['auto', 'openai', 'anthropic', 'heuristic']).default('auto'),
+  AI_PROVIDER: z.enum(['auto', 'openai', 'anthropic', 'ollama', 'heuristic']).default('auto'),
   OPENAI_API_KEY: str(),
   OPENAI_BASE_URL: str('https://api.openai.com/v1'),
   OPENAI_TEXT_MODEL: str('gpt-4o-mini'),
   ANTHROPIC_API_KEY: str(),
   ANTHROPIC_BASE_URL: str('https://api.anthropic.com'),
   ANTHROPIC_TEXT_MODEL: str('claude-sonnet-5'),
+  // Local LLM through Ollama. OLLAMA_MODEL deliberately has no default: it is
+  // what opts this provider in, so `auto` never picks a model that was never
+  // pulled and an unconfigured machine keeps the heuristic behaviour.
+  OLLAMA_BASE_URL: str('http://127.0.0.1:11434'),
+  OLLAMA_MODEL: str(),
+  OLLAMA_TIMEOUT_MS: num(300_000),
 
   TRANSCRIPTION_PROVIDER: z.enum(['auto', 'openai', 'deepgram', 'local', 'demo']).default('auto'),
   OPENAI_TRANSCRIBE_MODEL: str('whisper-1'),

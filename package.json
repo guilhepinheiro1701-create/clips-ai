@@ -2,7 +2,7 @@
   "name": "clipforge",
   "version": "1.0.0",
   "private": true,
-  "description": "ClipForge — AI-powered long-form video to short-form clip platform",
+  "description": "ClipForge \u2014 AI-powered long-form video to short-form clip platform",
   "scripts": {
     "dev": "next dev",
     "build": "prisma generate && next build",
@@ -19,7 +19,8 @@
     "worker": "tsx src/workers/standalone.ts",
     "doctor": "tsx scripts/doctor.ts",
     "restart": "bash scripts/restart-dev-server.sh",
-    "setup": "node scripts/setup.mjs"
+    "setup": "node scripts/setup.mjs",
+    "setup:ai": "node scripts/setup-ai.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

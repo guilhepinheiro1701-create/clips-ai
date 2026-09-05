@@ -12,6 +12,7 @@ import { getFfmpegVersion } from '@/video/ffmpeg';
 import { HeuristicProvider } from './providers/heuristic';
 import { OpenAIProvider } from './providers/openai';
 import { AnthropicProvider } from './providers/anthropic';
+import { OllamaProvider, listOllamaModels } from './providers/ollama';
 import { DemoTranscriptionProvider } from './providers/transcription-demo';
 import { OpenAITranscriptionProvider } from './providers/transcription-openai';
 import { DeepgramTranscriptionProvider } from './providers/transcription-deepgram';
@@ -26,18 +27,25 @@ export function resolveAIProvider(): { provider: AIProvider; fallback: AIProvide
 
   const openai = new OpenAIProvider();
   const anthropic = new AnthropicProvider();
+  const ollama = new OllamaProvider();
 
   switch (env.AI_PROVIDER) {
     case 'openai':
       return { provider: openai.isConfigured() ? openai : fallback, fallback };
     case 'anthropic':
       return { provider: anthropic.isConfigured() ? anthropic : fallback, fallback };
+    case 'ollama':
+      return { provider: ollama.isConfigured() ? ollama : fallback, fallback };
     case 'heuristic':
       return { provider: fallback, fallback };
     case 'auto':
     default:
+      // Ollama last of the real providers: it is only ever configured on
+      // purpose, but a hosted key is both faster and stronger, so someone
+      // holding both should get that unless they ask for local explicitly.
       if (anthropic.isConfigured()) return { provider: anthropic, fallback };
       if (openai.isConfigured()) return { provider: openai, fallback };
+      if (ollama.isConfigured()) return { provider: ollama, fallback };
       return { provider: fallback, fallback };
   }
 }
@@ -84,12 +92,29 @@ export async function getCapabilities(force = false): Promise<Capabilities> {
   const { provider: ai } = resolveAIProvider();
   const { provider: transcription } = resolveTranscriptionProvider();
 
-  const aiConfigured = ai.id !== 'heuristic';
+  const reasons: string[] = [];
+
+  // A local model is configured by naming it, which says nothing about whether
+  // the server is up or the weights were ever pulled. Reporting it as working
+  // and then quietly falling back mid-run is exactly the dishonesty the banner
+  // exists to prevent, so ask Ollama before claiming anything.
+  let localModelReady = true;
+  if (ai.id === 'ollama') {
+    const installed = await listOllamaModels();
+    if (installed === null) {
+      localModelReady = false;
+      reasons.push(`Ollama is configured but is not answering at ${env.OLLAMA_BASE_URL} — analysis uses the built-in engine until it is running.`);
+    } else if (!installed.includes(env.OLLAMA_MODEL)) {
+      localModelReady = false;
+      reasons.push(`Ollama is running but the model "${env.OLLAMA_MODEL}" is not installed — pull it with: ollama pull ${env.OLLAMA_MODEL}`);
+    }
+  }
+
+  const aiConfigured = ai.id !== 'heuristic' && localModelReady;
   const transcriptionConfigured = transcription.id !== 'demo';
 
-  const reasons: string[] = [];
   if (env.FORCE_DEMO_MODE) reasons.push('FORCE_DEMO_MODE is enabled.');
-  if (!aiConfigured) reasons.push('No LLM API key configured — using the built-in heuristic analysis engine.');
+  if (ai.id === 'heuristic') reasons.push('No LLM configured — using the built-in heuristic analysis engine.');
   if (!transcriptionConfigured) {
     reasons.push('No transcription API key configured — transcripts are generated from the audio silence map with a demo script.');
   }

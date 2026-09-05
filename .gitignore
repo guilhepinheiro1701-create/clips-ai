@@ -18,6 +18,9 @@ next-env.d.ts
 .env.local
 .env*.local
 
+# Downloaded whisper.cpp binaries and ggml model weights (hundreds of MB).
+/.local-ai/
+
 # Uploads, clips and renders. The runtime directory only, never src/storage/.
 /storage/
 !/storage/.gitkeep
