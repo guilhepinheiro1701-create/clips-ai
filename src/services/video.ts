@@ -10,7 +10,7 @@ import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { getStorage, storageKeys } from '@/storage';
-import { extractAudio, extractFrame, hasFfmpeg, probeMedia } from '@/video/ffmpeg';
+import { createPreviewProxy, extractAudio, extractFrame, hasFfmpeg, probeMedia } from '@/video/ffmpeg';
 import { CommandCancelledError } from '@/video/process';
 import type { MediaProbe } from '@/types';
 
@@ -219,6 +219,52 @@ export class VideoService {
     }
   }
 
+  /**
+   * Build the browser preview proxy.
+   *
+   * Returns null rather than throwing: a missing proxy degrades the editor to
+   * the raw source, which is worth far less than failing the whole job over.
+   */
+  async generatePreview(
+    videoId: string,
+    options: { signal?: AbortSignal; onProgress?: (f: number) => void } = {},
+  ): Promise<string | null> {
+    const video = await prisma.video.findUnique({
+      where: { id: videoId },
+      include: { project: true },
+    });
+    if (!video?.storageKey) return null;
+
+    const storage = getStorage();
+    if (video.previewKey && (await storage.exists(video.previewKey))) {
+      options.onProgress?.(1);
+      return video.previewKey;
+    }
+
+    const { path: localPath, cleanup } = await storage.toLocalPath(video.storageKey);
+    const workDir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-preview-'));
+    const outputPath = path.join(workDir, previewFilename());
+
+    try {
+      await createPreviewProxy(localPath, outputPath, {
+        durationSec: video.durationSec,
+        signal: options.signal,
+        onProgress: options.onProgress,
+      });
+
+      const key = storageKeys.video(video.project.userId, video.projectId, previewFilename());
+      await storage.putFile(key, outputPath, previewContentType());
+      await prisma.video.update({ where: { id: videoId }, data: { previewKey: key } });
+      return key;
+    } catch (err) {
+      if (err instanceof CommandCancelledError) throw err;
+      return null;
+    } finally {
+      await rm(workDir, { recursive: true, force: true }).catch(() => {});
+      await cleanup();
+    }
+  }
+
   /** Grab a poster frame for the project card. */
   async generatePoster(videoId: string, timeSec: number, options: { signal?: AbortSignal } = {}): Promise<string | null> {
     const video = await prisma.video.findUnique({ where: { id: videoId }, include: { project: true } });
@@ -256,6 +302,15 @@ export class VideoService {
   async localFileSize(filePath: string): Promise<number> {
     return (await stat(filePath)).size;
   }
+}
+
+/** Container for the preview proxy, matching the configured codec. */
+export function previewFilename(): string {
+  return env.PREVIEW_CODEC === 'vp9' ? 'preview.webm' : 'preview.mp4';
+}
+
+export function previewContentType(): string {
+  return env.PREVIEW_CODEC === 'vp9' ? 'video/webm' : 'video/mp4';
 }
 
 export const videoService = new VideoService();

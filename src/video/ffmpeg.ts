@@ -410,3 +410,91 @@ export async function analyzeFrameStats(
 export async function cleanupTempDir(dir: string) {
   await rm(dir, { recursive: true, force: true }).catch(() => {});
 }
+
+// ---------------------------------------------------------------------------
+// Preview proxy
+// ---------------------------------------------------------------------------
+
+/**
+ * Transcode a source into a small, browser-friendly proxy.
+ *
+ * Two problems this solves, both of which otherwise leave the editor showing a
+ * dead player:
+ *
+ *   1. Containers and codecs browsers cannot play at all (MKV with HEVC, AVI,
+ *      ProRes, and so on).
+ *   2. MP4s whose `moov` atom sits at the end of the file. Chromium requests
+ *      the first range, fails to find the header and gives up with
+ *      "no supported streams" rather than fetching the tail — so a perfectly
+ *      valid file simply refuses to play. `-movflags +faststart` moves the
+ *      header to the front.
+ *
+ * The proxy is also far smaller than the source, which is what makes scrubbing
+ * a two-hour upload feel instant.
+ */
+export async function createPreviewProxy(
+  inputPath: string,
+  outputPath: string,
+  options: RunOptions & {
+    durationSec?: number;
+    /** Long edge of the proxy, in pixels. */
+    maxWidth?: number;
+    onProgress?: (fraction: number) => void;
+  } = {},
+): Promise<void> {
+  const { durationSec = 0, maxWidth = env.PREVIEW_MAX_WIDTH, onProgress, ...rest } = options;
+
+  // Never upscale: `min(iw,W)` keeps a small source at its own size, and -2
+  // keeps the height even, which both H.264 and VP9 require.
+  const scale = `scale='min(${maxWidth},iw)':-2:flags=bicubic`;
+
+  // A keyframe every second is what makes scrubbing land where the user
+  // clicked instead of on the previous keyframe seconds earlier.
+  const keyframes = ['-g', '30', '-force_key_frames', 'expr:gte(t,n_forced*1)'];
+
+  const codecArgs =
+    env.PREVIEW_CODEC === 'vp9'
+      ? [
+          '-c:v', 'libvpx-vp9',
+          '-crf', '36',
+          '-b:v', '0',
+          '-deadline', 'realtime',
+          '-cpu-used', '5',
+          '-row-mt', '1',
+          '-pix_fmt', 'yuv420p',
+          ...keyframes,
+          '-c:a', 'libopus',
+          '-b:a', '96k',
+        ]
+      : [
+          '-c:v', 'libx264',
+          '-preset', 'veryfast',
+          '-crf', '30',
+          '-profile:v', 'baseline',
+          '-level', '3.1',
+          '-pix_fmt', 'yuv420p',
+          ...keyframes,
+          // Moves the header to the front so the browser can start playing
+          // before the whole file has arrived.
+          '-movflags', '+faststart',
+          '-c:a', 'aac',
+          '-b:a', '96k',
+          '-ar', '44100',
+        ];
+
+  await runFfmpeg(
+    [
+      '-i', inputPath,
+      '-vf', scale,
+      ...codecArgs,
+      '-ac', '2',
+      outputPath,
+    ],
+    {
+      ...rest,
+      totalDurationSec: durationSec,
+      onProgress: onProgress ? (p) => onProgress(p.fraction) : undefined,
+      timeoutMs: 3 * 60 * 60 * 1000,
+    },
+  );
+}

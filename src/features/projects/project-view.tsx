@@ -1,0 +1,383 @@
+'use client';
+
+/**
+ * The project page.
+ *
+ * Three states in one place: a draft waiting to be analysed, a job running, and
+ * a finished set of clips. The transition between them is driven by real job
+ * state, and the clip grid refreshes itself while anything is rendering.
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  ArrowLeft,
+  Clapperboard,
+  Clock,
+  Download,
+  FileText,
+  Play,
+  Sparkles,
+  Trash2,
+  Users,
+} from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { ClipCardSkeleton, Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { PageHeader } from '@/components/common/page-header';
+import { EmptyState } from '@/components/common/empty-state';
+import { ErrorState } from '@/components/common/error-state';
+import { ConfirmDialog } from '@/components/common/confirm-dialog';
+import { ProjectStatusBadge } from './status-badge';
+import { PipelineProgress } from './pipeline-progress';
+import { ClipCard } from './clip-card';
+import { TranscriptPanel } from './transcript-panel';
+import { useJob } from '@/hooks/use-job';
+import { useAsync } from '@/hooks/use-async';
+import { api, describeError } from '@/lib/client/api';
+import { localFileUrl } from '@/lib/client/media';
+import { formatBytes, formatDuration } from '@/lib/utils';
+import type { ClipDto } from '@/services/clips';
+
+interface ProjectResponse {
+  project: {
+    id: string;
+    name: string;
+    description: string | null;
+    status: string;
+    errorMessage: string | null;
+    demoMode: boolean;
+    clipCount: number;
+    createdAt: string;
+    video: {
+      id: string;
+      status: string;
+      durationSec: number;
+      width: number;
+      height: number;
+      originalName: string;
+      posterKey: string | null;
+      sizeBytes: number;
+      errorMessage: string | null;
+    } | null;
+    job: { id: string; status: string; stage: string; progress: number } | null;
+  };
+  clips: ClipDto[];
+  transcript: {
+    id: string;
+    language: string;
+    provider: string;
+    confidence: number;
+    speakers: Array<{ key: string; label: string; color: string; totalSpeakingSec: number }>;
+    _count: { segments: number };
+  } | null;
+}
+
+export function ProjectView({ projectId }: { projectId: string }) {
+  const router = useRouter();
+  const [data, setData] = useState<ProjectResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<{ title: string; message: string } | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setError(null);
+      setData(await api.get<ProjectResponse>(`/api/projects/${projectId}`));
+    } catch (err) {
+      setError(describeError(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [projectId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Same reason as the editor: arriving from a scrolled projects list must not
+  // land the user part-way down this page.
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [projectId]);
+
+  const jobId = data?.project.job?.id ?? null;
+  const { job, streaming, cancel, retry } = useJob(jobId, {
+    // A finished job means new clips exist — reload rather than guess.
+    onComplete: () => void load(),
+  });
+
+  // Refresh while any clip is rendering so its progress bar is real.
+  const hasRendering = useMemo(
+    () => (data?.clips ?? []).some((c) => c.status === 'RENDERING'),
+    [data?.clips],
+  );
+  useEffect(() => {
+    if (!hasRendering) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') void load();
+    }, 2500);
+    return () => clearInterval(timer);
+  }, [hasRendering, load]);
+
+  const startAnalysis = useAsync(
+    async () => api.post(`/api/projects/${projectId}/process`),
+    { successMessage: 'Analysis queued.', onSuccess: () => void load() },
+  );
+
+  const removeProject = useAsync(async () => api.delete(`/api/projects/${projectId}`), {
+    successMessage: 'Project deleted.',
+    onSuccess: () => {
+      setConfirmDelete(false);
+      router.push('/projects');
+    },
+  });
+
+  if (loading) return <ProjectSkeleton />;
+
+  if (error || !data) {
+    return (
+      <div className="mx-auto max-w-7xl">
+        <ErrorState
+          title={error?.title ?? 'Could not load project'}
+          message={error?.message ?? 'Try again in a moment.'}
+          onRetry={() => void load()}
+        />
+      </div>
+    );
+  }
+
+  const { project, clips, transcript } = data;
+  const video = project.video;
+  const poster = video?.posterKey ? localFileUrl(video.posterKey) : null;
+  const jobActive = job && (job.status === 'RUNNING' || job.status === 'PENDING');
+  const canStart = video && video.status !== 'UPLOADING' && !jobActive;
+
+  return (
+    <div className="mx-auto max-w-7xl space-y-6">
+      <Button asChild variant="ghost" size="sm" className="-ml-2 w-fit">
+        <Link href="/projects">
+          <ArrowLeft className="size-3.5" />
+          All projects
+        </Link>
+      </Button>
+
+      <PageHeader
+        title={
+          <span className="flex flex-wrap items-center gap-3">
+            {project.name}
+            <ProjectStatusBadge status={project.status} />
+            {project.demoMode && <Badge variant="warning">Demo run</Badge>}
+          </span>
+        }
+        description={project.description ?? undefined}
+        actions={
+          <>
+            {canStart && (
+              <Button
+                variant={clips.length ? 'outline' : 'gradient'}
+                loading={startAnalysis.pending}
+                onClick={() => void startAnalysis.run()}
+              >
+                <Sparkles className="size-4" />
+                {clips.length ? 'Re-run analysis' : 'Start analysis'}
+              </Button>
+            )}
+            <Button variant="ghost" size="icon" onClick={() => setConfirmDelete(true)} aria-label="Delete project">
+              <Trash2 className="size-4" />
+            </Button>
+          </>
+        }
+      />
+
+      {/* Source video */}
+      {video && (
+        <Card>
+          <CardContent className="p-0">
+            <div className="grid gap-0 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+              <div className="relative aspect-video overflow-hidden rounded-t-xl bg-black md:rounded-l-xl md:rounded-tr-none">
+                {video.status === 'READY' ? (
+                  <video
+                    controls
+                    preload="metadata"
+                    poster={poster ?? undefined}
+                    className="size-full"
+                    src={`/api/projects/${projectId}/source`}
+                  >
+                    Your browser cannot play this video.
+                  </video>
+                ) : poster ? (
+                  <img src={poster} alt="" className="size-full object-cover" />
+                ) : (
+                  <div className="grid size-full place-items-center">
+                    <Play className="size-8 text-white/30" />
+                  </div>
+                )}
+              </div>
+
+              <dl className="grid grid-cols-2 gap-4 p-5 md:grid-cols-1">
+                <Meta icon={FileText} label="File" value={video.originalName} truncate />
+                <Meta
+                  icon={Clock}
+                  label="Duration"
+                  value={video.durationSec > 0 ? formatDuration(video.durationSec) : 'Not analysed yet'}
+                />
+                <Meta
+                  icon={Clapperboard}
+                  label="Resolution"
+                  value={video.width ? `${video.width} × ${video.height}` : '—'}
+                />
+                <Meta icon={Download} label="Size" value={formatBytes(video.sizeBytes)} />
+                {transcript && (
+                  <Meta
+                    icon={Users}
+                    label="Transcript"
+                    value={`${transcript._count.segments} segments · ${transcript.speakers.length} speakers · ${transcript.provider}`}
+                  />
+                )}
+              </dl>
+            </div>
+
+            {video.errorMessage && (
+              <p className="border-t border-destructive/25 bg-destructive/10 px-5 py-3 text-sm text-destructive">
+                {video.errorMessage}
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Job */}
+      {job && (job.status !== 'COMPLETED' || clips.length === 0) && (
+        <PipelineProgress job={job} streaming={streaming} onCancel={cancel} onRetry={retry} />
+      )}
+
+      {/* Clips + transcript */}
+      {clips.length > 0 || transcript ? (
+        <Tabs defaultValue="clips">
+          <TabsList>
+            <TabsTrigger value="clips">
+              <Clapperboard className="size-4" />
+              Clips ({clips.length})
+            </TabsTrigger>
+            <TabsTrigger value="transcript" disabled={!transcript}>
+              <FileText className="size-4" />
+              Transcript
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="clips">
+            {clips.length === 0 ? (
+              <EmptyState
+                icon={Clapperboard}
+                title="No clips yet"
+                description="Run the analysis to find the moments worth clipping."
+                action={
+                  canStart && (
+                    <Button variant="gradient" loading={startAnalysis.pending} onClick={() => void startAnalysis.run()}>
+                      <Sparkles className="size-4" />
+                      Start analysis
+                    </Button>
+                  )
+                }
+              />
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {clips.map((clip) => (
+                  <ClipCard
+                    key={clip.id}
+                    clip={clip}
+                    onChanged={() => void load()}
+                    onDeleted={(id) =>
+                      setData((prev) =>
+                        prev ? { ...prev, clips: prev.clips.filter((c) => c.id !== id) } : prev,
+                      )
+                    }
+                  />
+                ))}
+              </div>
+            )}
+          </TabsContent>
+
+          <TabsContent value="transcript">
+            <TranscriptPanel projectId={projectId} transcript={transcript} />
+          </TabsContent>
+        </Tabs>
+      ) : !jobActive ? (
+        <EmptyState
+          icon={Sparkles}
+          title={video ? 'Ready to analyse' : 'No video attached'}
+          description={
+            video
+              ? 'Start the analysis to transcribe the video, score every moment and generate clips.'
+              : 'This project has no source video. Create a new project to upload one.'
+          }
+          action={
+            video ? (
+              <Button variant="gradient" loading={startAnalysis.pending} onClick={() => void startAnalysis.run()}>
+                <Sparkles className="size-4" />
+                Start analysis
+              </Button>
+            ) : (
+              <Button asChild variant="gradient">
+                <Link href="/projects/new">New project</Link>
+              </Button>
+            )
+          }
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Delete "${project.name}"?`}
+        description="The source video, every clip and all renders are permanently removed. This cannot be undone."
+        confirmLabel="Delete project"
+        destructive
+        loading={removeProject.pending}
+        onConfirm={() => void removeProject.run()}
+      />
+    </div>
+  );
+}
+
+function Meta({
+  icon: Icon,
+  label,
+  value,
+  truncate,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  label: string;
+  value: string;
+  truncate?: boolean;
+}) {
+  return (
+    <div className="min-w-0">
+      <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <Icon className="size-3.5" />
+        {label}
+      </dt>
+      <dd className={`mt-1 text-sm font-medium ${truncate ? 'truncate' : ''}`} title={truncate ? value : undefined}>
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function ProjectSkeleton() {
+  return (
+    <div className="mx-auto max-w-7xl space-y-6">
+      <Skeleton className="h-8 w-32" />
+      <Skeleton className="h-9 w-72" />
+      <Skeleton className="h-64 w-full rounded-xl" />
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {Array.from({ length: 4 }, (_, i) => (
+          <ClipCardSkeleton key={i} />
+        ))}
+      </div>
+    </div>
+  );
+}

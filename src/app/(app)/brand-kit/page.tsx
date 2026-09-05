@@ -1,3 +1,8 @@
-export default function Page() {
-  return <div className="mx-auto max-w-7xl">Coming up next.</div>;
+import type { Metadata } from 'next';
+import { BrandKitView } from '@/features/brand/brand-kit-view';
+
+export const metadata: Metadata = { title: 'Brand Kit' };
+
+export default function BrandKitPage() {
+  return <BrandKitView />;
 }

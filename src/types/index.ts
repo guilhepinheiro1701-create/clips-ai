@@ -315,6 +315,7 @@ export const DURATION_PRESETS: Record<DurationPreset, { min: number; max: number
 export const PIPELINE_STEPS = [
   { key: 'validate', label: 'Media validation', weight: 1 },
   { key: 'audio', label: 'Audio extraction', weight: 2 },
+  { key: 'preview', label: 'Preview proxy', weight: 3 },
   { key: 'transcribe', label: 'Transcription', weight: 6 },
   { key: 'speakers', label: 'Speaker detection', weight: 1 },
   { key: 'scenes', label: 'Scene detection', weight: 3 },
@@ -347,6 +348,7 @@ export type JobStage =
 export const STEP_STAGE: Record<PipelineStepKey, JobStage> = {
   validate: 'VALIDATING',
   audio: 'VALIDATING',
+  preview: 'VALIDATING',
   transcribe: 'TRANSCRIBING',
   speakers: 'TRANSCRIBING',
   scenes: 'ANALYZING',

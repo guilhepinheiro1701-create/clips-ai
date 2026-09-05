@@ -190,6 +190,9 @@ model Video {
   storageKey   String?
   audioKey     String?
   posterKey    String?
+  /// Small, faststart H.264 proxy used by the browser preview. Sources are
+  /// often in containers or atom layouts the browser cannot stream.
+  previewKey   String?
   sizeBytes    BigInt      @default(0)
   durationSec  Float       @default(0)
   width        Int         @default(0)

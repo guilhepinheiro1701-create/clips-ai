@@ -1,3 +1,8 @@
-export default function Page() {
-  return <div className="mx-auto max-w-7xl">Coming up next.</div>;
+import type { Metadata } from 'next';
+import { TemplatesView } from '@/features/templates/templates-view';
+
+export const metadata: Metadata = { title: 'Templates' };
+
+export default function TemplatesPage() {
+  return <TemplatesView />;
 }

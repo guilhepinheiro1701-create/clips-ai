@@ -1,3 +1,8 @@
-export default function Page() {
-  return <div className="mx-auto max-w-7xl">Coming up next.</div>;
+import type { Metadata } from 'next';
+import { ThumbnailsView } from '@/features/thumbnails/thumbnails-view';
+
+export const metadata: Metadata = { title: 'Thumbnails' };
+
+export default function ThumbnailsPage() {
+  return <ThumbnailsView />;
 }

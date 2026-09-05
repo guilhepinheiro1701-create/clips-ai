@@ -1,0 +1,251 @@
+'use client';
+
+import Link from 'next/link';
+import { useState } from 'react';
+import {
+  Copy,
+  Download,
+  Film,
+  Loader2,
+  MoreVertical,
+  Pencil,
+  Play,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Hint } from '@/components/ui/tooltip';
+import { ConfirmDialog } from '@/components/common/confirm-dialog';
+import { ClipStatusBadge } from './status-badge';
+import { ScoreRing } from './score-ring';
+import { api } from '@/lib/client/api';
+import { downloadUrl, localFileUrl } from '@/lib/client/media';
+import { useAsync } from '@/hooks/use-async';
+import { cn, formatDuration } from '@/lib/utils';
+import type { ClipDto } from '@/services/clips';
+
+export function ClipCard({
+  clip,
+  onChanged,
+  onDeleted,
+}: {
+  clip: ClipDto;
+  onChanged: () => void;
+  onDeleted: (id: string) => void;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const render = useAsync(
+    async () => api.post<{ renderJobId: string; created: boolean }>(`/api/clips/${clip.id}/render`, {}),
+    {
+      onSuccess: (result) => {
+        const { created } = result as { created: boolean };
+        toast.success(created ? 'Render queued' : 'Already rendering', {
+          description: created
+            ? 'Track it on this card — it will be ready to export when it finishes.'
+            : 'This clip is already in the render queue.',
+        });
+        onChanged();
+      },
+    },
+  );
+
+  const exportClip = useAsync(
+    async () => {
+      const result = await api.post<{ export: { id: string } }>('/api/exports', { clipId: clip.id });
+      const download = await api.post<{ url: string; filename: string }>(
+        `/api/exports/${result.export.id}/download`,
+      );
+      downloadUrl(download.url, download.filename);
+      return download;
+    },
+    { successMessage: 'Download started.' },
+  );
+
+  const duplicate = useAsync(async () => api.post(`/api/clips/${clip.id}/duplicate`), {
+    successMessage: 'Clip duplicated.',
+    onSuccess: onChanged,
+  });
+
+  const remove = useAsync(async () => api.delete(`/api/clips/${clip.id}`), {
+    successMessage: 'Clip deleted.',
+    onSuccess: () => {
+      setConfirmDelete(false);
+      onDeleted(clip.id);
+    },
+  });
+
+  const isRendering = clip.status === 'RENDERING';
+  const isRendered = clip.status === 'RENDERED' && clip.render?.status === 'COMPLETED';
+  const thumbnail = clip.thumbnailKey ? localFileUrl(clip.thumbnailKey) : null;
+  const aspectClass =
+    clip.aspectRatio === '16:9' ? 'aspect-video' : clip.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[9/16]';
+
+  return (
+    <>
+      <article className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card card-hover">
+        <Link
+          href={`/clips/${clip.id}`}
+          className="relative block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          aria-label={`Edit clip: ${clip.title}`}
+        >
+          <div className={cn('relative overflow-hidden bg-muted', aspectClass)}>
+            {thumbnail ? (
+              <img
+                src={thumbnail}
+                alt=""
+                loading="lazy"
+                className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+              />
+            ) : (
+              <div className="grid size-full place-items-center bg-gradient-to-br from-muted to-background">
+                <Film className="size-7 text-muted-foreground/40" />
+              </div>
+            )}
+
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/30" />
+
+            <div className="absolute left-2 top-2">
+              <ClipStatusBadge status={clip.status} />
+            </div>
+
+            {clip.score && (
+              <div className="absolute right-2 top-2">
+                <Hint label={clip.score.highlights.join(' · ') || 'Virality score'}>
+                  <span className="block rounded-full bg-black/50 p-0.5 backdrop-blur-sm">
+                    <ScoreRing score={clip.score.total} size={36} strokeWidth={3} />
+                  </span>
+                </Hint>
+              </div>
+            )}
+
+            <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-medium tabular text-white backdrop-blur-sm">
+              {formatDuration(clip.durationSec)}
+            </span>
+
+            <div className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
+              <span className="grid size-10 place-items-center rounded-full bg-white/95 shadow-lg">
+                <Play className="size-4 translate-x-px fill-black text-black" />
+              </span>
+            </div>
+          </div>
+        </Link>
+
+        <div className="flex flex-1 flex-col gap-2 p-3">
+          <h3 className="line-clamp-2 text-sm font-medium leading-snug" title={clip.title}>
+            {clip.title}
+          </h3>
+
+          {clip.score && clip.score.highlights.length > 0 && (
+            <p className="line-clamp-1 text-[11px] text-muted-foreground">
+              {clip.score.highlights.slice(0, 2).join(' · ')}
+            </p>
+          )}
+
+          {isRendering && clip.render && (
+            <div className="space-y-1">
+              <Progress value={clip.render.progress} className="h-1" indeterminate={clip.render.progress === 0} />
+              <p className="text-[11px] text-muted-foreground">
+                Rendering… {Math.round(clip.render.progress)}%
+              </p>
+            </div>
+          )}
+
+          {clip.errorMessage && (
+            <p className="line-clamp-2 text-[11px] leading-relaxed text-destructive">{clip.errorMessage}</p>
+          )}
+
+          <div className="mt-auto flex items-center gap-1.5 pt-1">
+            {isRendered ? (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="flex-1"
+                loading={exportClip.pending}
+                onClick={() => void exportClip.run()}
+              >
+                <Download className="size-3.5" />
+                Export
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant={isRendering ? 'secondary' : 'default'}
+                className="flex-1"
+                loading={render.pending}
+                disabled={isRendering}
+                onClick={() => void render.run()}
+              >
+                {isRendering ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+                {isRendering ? 'Rendering' : 'Render'}
+              </Button>
+            )}
+
+            <Button asChild size="icon-sm" variant="outline">
+              <Link href={`/clips/${clip.id}`} aria-label="Edit clip">
+                <Pencil className="size-3.5" />
+              </Link>
+            </Button>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button size="icon-sm" variant="outline" aria-label="More actions">
+                  <MoreVertical className="size-3.5" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem asChild>
+                  <Link href={`/clips/${clip.id}`}>
+                    <Pencil />
+                    Edit clip
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void duplicate.run()}>
+                  <Copy />
+                  Duplicate
+                </DropdownMenuItem>
+                {isRendered && (
+                  <DropdownMenuItem onSelect={() => void exportClip.run()}>
+                    <Download />
+                    Export MP4
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  destructive
+                  onSelect={(e) => {
+                    e.preventDefault();
+                    setConfirmDelete(true);
+                  }}
+                >
+                  <Trash2 />
+                  Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+      </article>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title="Delete this clip?"
+        description={`"${clip.title}" and any render of it will be removed. The source video is untouched.`}
+        confirmLabel="Delete clip"
+        destructive
+        loading={remove.pending}
+        onConfirm={() => void remove.run()}
+      />
+    </>
+  );
+}

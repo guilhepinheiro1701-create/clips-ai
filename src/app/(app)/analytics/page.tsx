@@ -1,3 +1,8 @@
-export default function Page() {
-  return <div className="mx-auto max-w-7xl">Coming up next.</div>;
+import type { Metadata } from 'next';
+import { AnalyticsView } from '@/features/analytics/analytics-view';
+
+export const metadata: Metadata = { title: 'Analytics' };
+
+export default function AnalyticsPage() {
+  return <AnalyticsView />;
 }

@@ -176,6 +176,22 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     await logJob(ctx.jobId, 'info', 'Audio extracted at 16 kHz mono.', 'audio');
   });
 
+  // --- 2b. Preview proxy ---------------------------------------------------
+  // Built before analysis so the editor is usable the moment clips appear.
+  await step(ctx, 'preview', async (report) => {
+    const key = await videoService.generatePreview(video.id, {
+      signal: ctx.signal,
+      onProgress: report,
+    });
+    if (key) {
+      await logJob(ctx.jobId, 'info', 'Browser preview proxy created.', 'preview');
+    } else {
+      await noteDegraded(
+        'Could not build the preview proxy — the editor will play the original file, which some browsers cannot stream.',
+      );
+    }
+  });
+
   // --- 3. Transcribe -------------------------------------------------------
   await step(ctx, 'transcribe', async (report) => {
     const existing = await prisma.transcript.findUnique({ where: { videoId: video.id } });

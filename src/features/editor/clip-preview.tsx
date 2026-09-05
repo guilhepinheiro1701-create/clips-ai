@@ -1,0 +1,354 @@
+'use client';
+
+/**
+ * The clip preview.
+ *
+ * Plays the *source* video inside a crop window that matches the reframe plan,
+ * with captions and overlays composited on top. That means the preview shows
+ * the actual framing that will be rendered, not the uncropped source.
+ *
+ * The playhead is confined to the clip's trim range: playback starts at
+ * `start`, and reaching `end` pauses and rewinds rather than running on into
+ * the rest of the source.
+ */
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Loader2, Maximize2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Slider } from '@/components/ui/slider';
+import { CaptionOverlay } from './caption-overlay';
+import { windowAt } from '@/video/reframe';
+import { ASPECT_DIMENSIONS, type AspectRatio, type CaptionCue, type CaptionStyleConfig, type ReframePlan, type TextOverlay } from '@/types';
+import { cn, clamp, formatTimecode } from '@/lib/utils';
+
+export interface ClipPreviewProps {
+  src: string;
+  poster?: string;
+  start: number;
+  end: number;
+  aspectRatio: AspectRatio;
+  reframe: ReframePlan | null;
+  captions: CaptionCue[];
+  captionStyle: CaptionStyleConfig;
+  overlays: TextOverlay[];
+  zoom: number;
+  sourceWidth: number;
+  sourceHeight: number;
+  /** Clip-relative seconds, controlled by the timeline. */
+  currentTime: number;
+  onTimeChange: (time: number) => void;
+  playing: boolean;
+  onPlayingChange: (playing: boolean) => void;
+  className?: string;
+}
+
+/** Height budget for the preview box. Width is derived from it. */
+const PREVIEW_MAX_HEIGHT = 'min(56vh, 34rem)';
+
+export function ClipPreview({
+  src,
+  poster,
+  start,
+  end,
+  aspectRatio,
+  reframe,
+  captions,
+  captionStyle,
+  overlays,
+  zoom,
+  sourceWidth,
+  sourceHeight,
+  currentTime,
+  onTimeChange,
+  playing,
+  onPlayingChange,
+  className,
+}: ClipPreviewProps) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const rafRef = useRef<number | null>(null);
+  const seekingRef = useRef(false);
+
+  const [ready, setReady] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [error, setError] = useState<string | null>(null);
+  const [frameSize, setFrameSize] = useState({ width: 0, height: 0 });
+
+  const duration = Math.max(0.01, end - start);
+  const canvas = ASPECT_DIMENSIONS[aspectRatio] ?? ASPECT_DIMENSIONS['9:16'];
+
+  // Measure the preview box so caption sizes can be scaled to it.
+  useLayoutEffect(() => {
+    const node = frameRef.current;
+    if (!node) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setFrameSize({ width, height });
+    });
+    observer.observe(node);
+    setFrameSize({ width: node.clientWidth, height: node.clientHeight });
+    return () => observer.disconnect();
+  }, []);
+
+  // Drive the clip-relative playhead from the video element.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    const tick = () => {
+      if (!video.paused && !video.ended && !seekingRef.current) {
+        const relative = video.currentTime - start;
+        if (relative >= duration) {
+          // Reaching the trim end stops playback rather than running on.
+          video.pause();
+          video.currentTime = start;
+          onTimeChange(0);
+          onPlayingChange(false);
+        } else {
+          onTimeChange(Math.max(0, relative));
+        }
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+
+    rafRef.current = requestAnimationFrame(tick);
+    return () => {
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    };
+  }, [start, duration, onTimeChange, onPlayingChange]);
+
+  // Keep the element in sync with external seeks (timeline scrubbing).
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !ready) return;
+    const target = start + clamp(currentTime, 0, duration);
+    if (Math.abs(video.currentTime - target) > 0.12) {
+      seekingRef.current = true;
+      video.currentTime = target;
+    }
+  }, [currentTime, start, duration, ready]);
+
+  // Play/pause is a controlled prop; `play()` can reject and must be handled.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !ready) return;
+
+    if (playing && video.paused) {
+      void video.play().catch(() => {
+        // Autoplay policy, or the element was removed mid-promise.
+        onPlayingChange(false);
+      });
+    } else if (!playing && !video.paused) {
+      video.pause();
+    }
+  }, [playing, ready, onPlayingChange]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video) {
+      video.volume = volume;
+      video.muted = muted;
+    }
+  }, [volume, muted]);
+
+  const onLoadedMetadata = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    setReady(true);
+    setError(null);
+    video.currentTime = start + clamp(currentTime, 0, duration);
+  }, [start, currentTime, duration]);
+
+  // Compute the crop transform: scale the source so the crop window fills the
+  // preview, then translate so the window's top-left lands at the origin.
+  const crop = reframe ? windowAt(reframe, start + currentTime) : null;
+  const cropWidth = crop?.w ?? sourceWidth;
+  const cropHeight = crop?.h ?? sourceHeight;
+  const cropX = crop?.x ?? 0;
+  const cropY = crop?.y ?? 0;
+
+  const fitScale =
+    cropWidth > 0 && cropHeight > 0 && frameSize.width > 0
+      ? Math.max(frameSize.width / cropWidth, frameSize.height / cropHeight)
+      : 1;
+  const effectiveScale = fitScale * clamp(zoom, 1, 3);
+
+  const videoStyle: React.CSSProperties = {
+    position: 'absolute',
+    width: sourceWidth,
+    height: sourceHeight,
+    maxWidth: 'none',
+    left: '50%',
+    top: '50%',
+    transform: `translate(-50%, -50%) scale(${effectiveScale}) translate(${(sourceWidth / 2 - (cropX + cropWidth / 2))}px, ${(sourceHeight / 2 - (cropY + cropHeight / 2))}px)`,
+    transformOrigin: 'center',
+    // The crop follows keyframes at 60fps; a transition would lag behind it.
+    transition: 'none',
+  };
+
+  return (
+    <div className={cn('flex flex-col gap-3', className)}>
+      {/*
+        Sizing the frame needs care: `width:100%` plus `max-height` would clamp
+        the height while leaving the width alone, squashing the aspect ratio and
+        showing the user a crop that is not the one being rendered. Driving the
+        *width* from the height budget keeps the box exactly on ratio at every
+        viewport size.
+      */}
+      <div
+        ref={frameRef}
+        className="relative mx-auto overflow-hidden rounded-xl border border-border bg-black"
+        style={{
+          aspectRatio: `${canvas.width} / ${canvas.height}`,
+          width: `min(100%, calc(${PREVIEW_MAX_HEIGHT} * ${canvas.width / canvas.height}))`,
+        }}
+      >
+        <video
+          ref={videoRef}
+          src={src}
+          poster={poster}
+          preload="metadata"
+          playsInline
+          style={videoStyle}
+          onLoadedMetadata={onLoadedMetadata}
+          onWaiting={() => setBuffering(true)}
+          onPlaying={() => setBuffering(false)}
+          onCanPlay={() => setBuffering(false)}
+          onSeeked={() => {
+            seekingRef.current = false;
+            setBuffering(false);
+          }}
+          onPlay={() => onPlayingChange(true)}
+          onPause={() => onPlayingChange(false)}
+          onError={() =>
+            setError('The source video could not be loaded. It may still be uploading, or the file is missing.')
+          }
+        />
+
+        {frameSize.height > 0 && (
+          <CaptionOverlay
+            cues={captions}
+            style={captionStyle}
+            aspectRatio={aspectRatio}
+            time={currentTime}
+            previewHeight={frameSize.height}
+          />
+        )}
+
+        {/* Text overlays, positioned in normalised canvas space. */}
+        {overlays
+          .filter((o) => currentTime >= o.start && currentTime <= o.end && o.text.trim())
+          .map((overlay) => (
+            <div
+              key={overlay.id}
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-pre-wrap px-2 text-center"
+              style={{
+                left: `${overlay.x * 100}%`,
+                top: `${overlay.y * 100}%`,
+                fontSize: (overlay.fontSize * frameSize.height) / canvas.height,
+                fontWeight: overlay.fontWeight,
+                color: overlay.color,
+                backgroundColor:
+                  overlay.backgroundColor && overlay.backgroundColor !== 'transparent'
+                    ? overlay.backgroundColor
+                    : undefined,
+                textShadow: '0 2px 6px rgba(0,0,0,0.7)',
+                borderRadius: 6,
+                padding: overlay.backgroundColor && overlay.backgroundColor !== 'transparent' ? '2px 8px' : 0,
+              }}
+              aria-hidden
+            >
+              {overlay.text}
+            </div>
+          ))}
+
+        {(buffering || !ready) && !error && (
+          <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/30">
+            <Loader2 className="size-7 animate-spin text-white/80" />
+          </div>
+        )}
+
+        {error && (
+          <div className="absolute inset-0 grid place-items-center bg-black/85 p-6 text-center">
+            <p className="text-sm text-white/90">{error}</p>
+          </div>
+        )}
+
+        {/* Click-to-toggle play, with a visible affordance while paused. */}
+        <button
+          type="button"
+          onClick={() => onPlayingChange(!playing)}
+          disabled={!ready || Boolean(error)}
+          className="absolute inset-0 grid place-items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          aria-label={playing ? 'Pause' : 'Play'}
+        >
+          {!playing && ready && !error && (
+            <span className="grid size-14 place-items-center rounded-full bg-black/55 backdrop-blur-sm transition-transform hover:scale-105">
+              <Play className="size-6 translate-x-0.5 fill-white text-white" />
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* Transport */}
+      <div className="flex items-center gap-3">
+        <Button
+          variant="secondary"
+          size="icon"
+          onClick={() => onPlayingChange(!playing)}
+          disabled={!ready || Boolean(error)}
+          aria-label={playing ? 'Pause' : 'Play'}
+        >
+          {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
+        </Button>
+
+        <span className="w-24 shrink-0 font-mono text-xs tabular text-muted-foreground">
+          {formatTimecode(currentTime, 1)} / {formatTimecode(duration, 1)}
+        </span>
+
+        <Slider
+          value={[clamp(currentTime, 0, duration)]}
+          min={0}
+          max={duration}
+          step={0.02}
+          onValueChange={([next]) => onTimeChange(next)}
+          className="flex-1"
+          aria-label="Playhead"
+        />
+
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={() => setMuted((m) => !m)}
+          aria-label={muted ? 'Unmute' : 'Mute'}
+        >
+          {muted || volume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+        </Button>
+
+        <Slider
+          value={[muted ? 0 : volume]}
+          min={0}
+          max={1}
+          step={0.05}
+          onValueChange={([next]) => {
+            setVolume(next);
+            if (next > 0) setMuted(false);
+          }}
+          className="hidden w-20 sm:flex"
+          aria-label="Volume"
+        />
+
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hidden sm:inline-flex"
+          onClick={() => frameRef.current?.requestFullscreen?.().catch(() => {})}
+          aria-label="Fullscreen"
+        >
+          <Maximize2 className="size-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}

@@ -53,6 +53,8 @@ const schema = z.object({
   MAX_UPLOAD_BYTES: num(2 * 1024 * 1024 * 1024),
   MAX_VIDEO_DURATION_SEC: num(4 * 60 * 60),
   RENDER_CONCURRENCY: num(2),
+  PREVIEW_CODEC: z.enum(['h264', 'vp9']).default('h264'),
+  PREVIEW_MAX_WIDTH: num(854),
 
   WORKER_MODE: z.enum(['inline', 'external', 'off']).default('inline'),
   WORKER_POLL_MS: num(1000),
