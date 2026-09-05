@@ -1,0 +1,399 @@
+# ClipForge
+
+Turn long-form video into short-form clips — automatically, and for real.
+
+ClipForge transcribes a video, scores every possible moment on thirteen
+signals, keeps the ones that stand on their own, crops them vertically around
+whoever is speaking, burns in styled captions, and renders an MP4 you can post.
+
+It runs end to end with **no API keys at all**. Configure providers when you
+want better quality; the architecture is the same either way.
+
+---
+
+## What it actually does
+
+| Stage | What happens | Real or simulated |
+|---|---|---|
+| Media validation | `ffprobe` reads the real container, codecs, duration and streams | Real |
+| Audio extraction | 16 kHz mono PCM via ffmpeg | Real |
+| Preview proxy | Small faststart H.264 (or VP9) file so the editor can scrub | Real |
+| Transcription | Deepgram / OpenAI Whisper / local whisper.cpp | Real when configured |
+| Speaker turns | Native diarisation (Deepgram) or pause-based turn inference | Real |
+| Scene detection | ffmpeg scene-score analysis | Real |
+| Content analysis | 13-factor deterministic scorer, optionally refined by an LLM | Real |
+| Clip selection | Maximal marginal relevance over time and content overlap | Real |
+| Auto-reframe | Detail + motion saliency tracking → smoothed crop keyframes | Real |
+| Captions | Word-level cues compiled to ASS and burned in by ffmpeg | Real |
+| Render / export | H.264 + AAC MP4 at 1080×1920, 1080×1080 or 1920×1080 | Real |
+
+Nothing advances on a timer. Every progress bar reads persisted job state, so
+if a worker stops, the bar stops where the work actually stopped.
+
+### What DEMO MODE changes
+
+With no keys configured the app still runs the entire pipeline. Two stages fall
+back to built-in engines, and the UI says so plainly rather than pretending:
+
+- **Transcription** → derived from the audio's real silence map (so segment
+  boundaries are genuine) with a scripted transcript laid over it.
+- **Content analysis** → the built-in deterministic scorer, with no LLM pass.
+  Titles, hooks and hashtags are still generated from the clip's own text.
+
+Everything else — validation, audio, scenes, reframing, captions, rendering,
+export — is real in demo mode too.
+
+---
+
+## Quick start
+
+```bash
+git clone <this repo> && cd clips-ai
+npm install
+
+cp .env.example .env
+# Set DATABASE_URL, and generate a secret:
+#   openssl rand -base64 48
+# Paste it into AUTH_SECRET.
+
+npx prisma db push      # create the schema
+npm run doctor          # check ffmpeg, database and providers
+npm run dev             # http://localhost:3000
+```
+
+Create an account at `/signup`, then upload a video. That is the whole setup.
+
+### Requirements
+
+- **Node.js 20+**
+- **PostgreSQL 14+**
+- **ffmpeg 5+**, with `libx264`, `aac` and `libass`
+
+```bash
+# Debian / Ubuntu
+sudo apt-get install -y ffmpeg postgresql
+
+# macOS
+brew install ffmpeg postgresql
+```
+
+`npm run doctor` verifies all of this and tells you exactly what is missing.
+
+---
+
+## Architecture
+
+```
+Browser ──► Next.js route handlers ──► Services ──► Postgres
+                                          │
+                                          ├──► Storage   (local disk | S3)
+                                          └──► Job queue (Postgres)
+                                                   │
+                                                   ▼
+                                            Worker process
+                                                   │
+                              ┌────────────────────┼────────────────────┐
+                              ▼                    ▼                    ▼
+                        AI providers          ffmpeg              Storage
+                    (LLM, transcription)   (probe, crop,
+                                            captions, render)
+```
+
+```
+src/
+  app/                 Next.js routes — pages and API handlers only
+    (auth)/            Sign in / sign up
+    (app)/             The authenticated application shell
+    api/               REST handlers; every one is thin
+  components/          Design system primitives and layout chrome
+  features/            Screen-level composition, grouped by domain
+  services/            Business logic: jobs, video, transcription, highlight,
+                       caption, rendering, notifications, usage
+  ai/                  Scoring, segmentation, selection, metadata, providers
+  video/               ffmpeg, saliency detection, reframe planning, rendering
+  storage/             Storage contract + local and S3 drivers
+  workers/             Queue runner and the processing pipeline
+  lib/                 Auth, database, errors, validation, captions, utils
+  types/               Shared domain types
+```
+
+Two rules keep this navigable:
+
+1. **Route handlers contain no business logic.** They validate, authorise, call
+   a service, and shape a response.
+2. **Anything worth testing is pure.** Scoring, selection, caption operations
+   and reframe planning take data and return data — no database, no ffmpeg, no
+   React. That is why they have real tests.
+
+### Swapping a provider
+
+Every model-backed capability sits behind an interface in
+`src/ai/providers/types.ts`. Adding a provider means writing one file and
+registering it in `src/ai/registry.ts`. Nothing else changes — the pipeline,
+the UI and the database are all unaware of which provider ran.
+
+```ts
+export interface AIProvider {
+  readonly id: string;
+  isConfigured(): boolean;
+  analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]>;
+  generateMetadata(req: MetadataRequest): Promise<MetadataResponse>;
+}
+```
+
+The same applies to `TranscriptionProvider`, `StorageService` and
+`SubjectDetector` — the last of which is where you would drop in a real face
+detection model.
+
+---
+
+## How the interesting parts work
+
+### Virality scoring
+
+Every candidate window is scored on thirteen independent signals — hook,
+clarity, context, emotion, surprise, information, storytelling, topic shift,
+speech intensity, retention, payoff, self-containment and cleanliness. Each
+returns 0–1 and is combined with configurable weights.
+
+The scorer is **fully deterministic**: the same input always produces the same
+score, which is what makes it testable and what lets you see the effect of a
+weight change. When an LLM is configured its judgement is *blended* with the
+heuristic rather than replacing it, so a hallucinated 1.0 cannot override what
+the text plainly says.
+
+Every clip reports why it was picked ("Strong hook", "Clear payoff",
+"Self-contained context"), derived from the same numbers.
+
+### Clip selection
+
+Hundreds of high-scoring windows overlap each other. Selection uses maximal
+marginal relevance: repeatedly take the best remaining candidate, penalised by
+how much it overlaps in *time* and how similar it is in *content* to what is
+already chosen. Candidates are rejected with a reason, not silently dropped.
+
+### Auto-reframe
+
+Turning 16:9 into 9:16 is not a centre crop. ClipForge samples small grayscale
+frames straight out of ffmpeg (no image decoding library), builds a combined
+detail-plus-motion energy map, finds the dominant region per frame, then:
+
+1. resolves a target centre per frame (biased toward whoever is speaking, and
+   toward the group centroid when everyone still fits),
+2. smooths the path with a dead zone so the crop glides instead of twitching,
+3. reduces it to keyframes,
+4. compiles those into an animated ffmpeg `crop` expression.
+
+There is an integration test that proves this works on rendered pixels: a
+subject that moves across the source stays in frame, where a static crop loses
+it entirely.
+
+### Captions
+
+Word-level timings drive everything. Cues are wrapped on word boundaries within
+a character budget, then compiled to ASS — the only format that supports
+per-word colour, karaoke timing, outlines and precise positioning. The browser
+preview compiles the *same* config to CSS, so what the editor shows is what
+ffmpeg burns in.
+
+### The job system
+
+Jobs live in Postgres and are claimed with `FOR UPDATE SKIP LOCKED`, so
+multiple workers never collide. Each job:
+
+- reports weighted progress computed from persisted step state,
+- writes a heartbeat, so a crashed worker's job is reclaimed rather than stuck,
+- checks for cancellation every two seconds, so Cancel feels immediate,
+- keeps completed steps on retry, so a failure at rendering does not
+  re-transcribe,
+- is protected by a unique dedupe key, so double-clicking Start cannot queue
+  two pipelines.
+
+---
+
+## Configuration
+
+Only `DATABASE_URL` and `AUTH_SECRET` are required. See `.env.example` for the
+full annotated list.
+
+### Database
+
+```bash
+DATABASE_URL="postgresql://user:pass@localhost:5432/clipforge?schema=public"
+npx prisma db push          # development
+npx prisma migrate deploy   # production
+```
+
+### Storage
+
+```bash
+STORAGE_DRIVER="local"          # or "s3"
+STORAGE_LOCAL_DIR="./storage"
+```
+
+For any S3-compatible service (AWS, Cloudflare R2, MinIO, Backblaze):
+
+```bash
+STORAGE_DRIVER="s3"
+S3_ENDPOINT="https://<account>.r2.cloudflarestorage.com"
+S3_BUCKET="clipforge"
+S3_ACCESS_KEY_ID="..."
+S3_SECRET_ACCESS_KEY="..."
+```
+
+Layout: `users/{userId}/projects/{projectId}/{videos,clips,renders,thumbnails}`.
+Large files never touch the database. Browser access is via short-lived signed
+URLs (HMAC for local, presigned for S3).
+
+### AI providers
+
+All optional. Leave blank for demo mode.
+
+```bash
+# Analysis — "auto" prefers Anthropic, then OpenAI, then the built-in engine
+AI_PROVIDER="auto"
+ANTHROPIC_API_KEY="sk-ant-..."
+OPENAI_API_KEY="sk-..."
+
+# Transcription — "auto" prefers Deepgram (it diarises natively)
+TRANSCRIPTION_PROVIDER="auto"
+DEEPGRAM_API_KEY="..."
+
+# Or fully offline:
+TRANSCRIPTION_PROVIDER="local"
+LOCAL_WHISPER_PATH="/usr/local/bin/whisper-cli"
+LOCAL_WHISPER_MODEL="/models/ggml-base.en.bin"
+```
+
+Keys are read only in `src/lib/env.ts`, which is `server-only` — importing it
+from a client component is a build error.
+
+### ffmpeg and rendering
+
+```bash
+FFMPEG_PATH="ffmpeg"
+FFPROBE_PATH="ffprobe"
+RENDER_CONCURRENCY="2"        # keep <= CPU cores
+PREVIEW_CODEC="h264"          # or "vp9" for royalty-free WebM
+MAX_UPLOAD_BYTES="2147483648"
+MAX_VIDEO_DURATION_SEC="14400"
+```
+
+### Workers
+
+```bash
+WORKER_MODE="inline"     # runs inside the Next.js server — one command to run
+WORKER_CONCURRENCY="2"
+JOB_STALE_MS="120000"
+```
+
+For production, run the ffmpeg tier separately so it scales independently:
+
+```bash
+WORKER_MODE="external"
+npm run build && npm start   # web
+npm run worker               # worker, one or many
+```
+
+---
+
+## Commands
+
+```bash
+npm run dev          # development server (worker included)
+npm run build        # production build
+npm start            # production server
+npm run worker       # standalone worker (WORKER_MODE=external)
+npm run doctor       # check ffmpeg, database, storage and providers
+npm test             # full test suite
+npm run typecheck    # TypeScript, no emit
+npm run db:push      # sync the schema
+npm run db:studio    # browse the database
+```
+
+---
+
+## Testing
+
+```bash
+npm test
+```
+
+The suite covers the parts where being wrong is expensive:
+
+- **Scoring** — determinism, factor bounds, ranking, weight handling, and that
+  LLM hints blend rather than override.
+- **Selection and segmentation** — duration contracts, boundary snapping,
+  overlap and duplicate rejection, even timeline coverage on long sources.
+- **Captions** — line wrapping, cue splitting, clip-relative rebasing,
+  non-overlap, and the ASS colour/time encoding (where `&HAABBGGRR` with
+  inverted alpha is easy to get backwards).
+- **Timeline operations** — split, merge, move, insert and normalise, including
+  that a split lands on a word boundary and never produces an empty half.
+- **Reframe** — crop geometry, even dimensions, dead-zone smoothing, keyframe
+  reduction, and interpolation.
+- **ffmpeg integration** — real renders at every aspect ratio, burned-in
+  captions, zoom, cancellation, and a **content assertion** that a moving
+  subject stays in frame under auto-reframe where a static crop loses it.
+
+The ffmpeg tests skip automatically when ffmpeg is unavailable.
+
+---
+
+## Deployment notes
+
+- **Run the worker separately** (`WORKER_MODE=external`). Video encoding will
+  otherwise compete with request handling for CPU.
+- **Use object storage.** Local disk does not survive a container restart.
+- **`RENDER_CONCURRENCY` ≤ CPU cores.** ffmpeg saturates whatever it is given.
+- **Serverless platforms are a poor fit for the worker.** Renders routinely
+  exceed function time limits; run it on a machine or container.
+- **Back up Postgres.** It holds transcripts, scores and every edit — the
+  expensive parts to recompute.
+
+### Plans
+
+`FREE`, `PRO` and `BUSINESS` are defined in `src/lib/auth.ts` with per-plan
+limits enforced on upload size, monthly videos, storage and concurrency. No
+billing is wired up; adding it means setting `user.plan` from your provider's
+webhook.
+
+---
+
+## Security
+
+- Sessions are opaque random tokens; only a SHA-256 hash is stored, so a
+  database leak does not hand out live sessions.
+- Passwords use bcrypt at cost 12. Login runs a hash comparison even for
+  unknown emails, so response timing does not reveal which emails exist.
+- Uploads are validated by extension, declared type, **and magic bytes**, then
+  by ffprobe — a `.mp4` that is not a video is rejected mid-transfer.
+- URL import resolves the hostname and refuses private, loopback, link-local
+  and carrier-grade-NAT addresses, re-checking on **every redirect hop**. This
+  is what stops the feature becoming an SSRF pivot into cloud metadata.
+- Storage keys are validated to stay inside the storage root; traversal is
+  rejected.
+- Cross-user access returns 404, never 403, so resource existence does not leak.
+- Rate limits apply to auth, upload, job, render and AI endpoints.
+- Every external binary call passes arguments as an array — never through a
+  shell — so a filename cannot become a command.
+
+---
+
+## Known limitations
+
+Stated plainly, because a README that oversells is worse than no README:
+
+- **Speaker diarisation** is real only with Deepgram. With other providers,
+  turns are inferred from pauses, and the UI labels them as inferred.
+- **Subject detection** is saliency-based, not a face-detection model. It
+  tracks the dominant moving, detailed region — which is the speaker in most
+  talking-head footage, but it is not identity-aware. `SubjectDetector` is the
+  interface to drop a real model into.
+- **Platform URLs** (YouTube, TikTok, Instagram) are rejected by design. They
+  do not serve direct files, and downloading from them would require breaching
+  their terms.
+- **Billing** is not implemented. The plan structure is there; the payment
+  provider is not.
+- **Email notifications** have a setting but no transport wired up; in-app
+  notifications are fully functional.

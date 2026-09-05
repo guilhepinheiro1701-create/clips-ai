@@ -21,6 +21,7 @@ import {
   completeJob,
   failJob,
   heartbeat,
+  isCancelRequested,
   logJob,
   pruneJobLogs,
 } from '@/services/jobs';
@@ -32,7 +33,21 @@ import { JobCancelledError, runPipeline } from './pipeline';
 import { CommandCancelledError } from '@/video/process';
 import { sleep } from '@/lib/utils';
 
+/**
+ * How often a running job writes its heartbeat. This only has to beat
+ * JOB_STALE_MS, so it stays infrequent — every tick is a database write.
+ */
 const HEARTBEAT_INTERVAL_MS = 15_000;
+
+/**
+ * How often a running job checks whether the user pressed Cancel.
+ *
+ * This is deliberately much shorter than the heartbeat: cancellation is a
+ * button press and has to feel immediate, whereas the heartbeat exists only to
+ * stop another worker reclaiming live work. Checking is a cheap indexed read;
+ * writing is not, so the two run at different rates.
+ */
+const CANCEL_POLL_MS = 2_000;
 
 export interface WorkerHandle {
   id: string;
@@ -41,23 +56,39 @@ export interface WorkerHandle {
 }
 
 /**
- * Keep a job's heartbeat fresh while it runs, and abort it the moment the
- * user requests cancellation. Returns a stop function.
+ * Keep a job's heartbeat fresh while it runs, and abort it as soon as the user
+ * requests cancellation. Returns a stop function.
  */
 function startHeartbeat(
   jobId: string,
   type: 'job' | 'render',
   controller: AbortController,
 ): () => void {
+  let sinceHeartbeat = 0;
+
   const timer = setInterval(async () => {
+    if (controller.signal.aborted) return;
+    sinceHeartbeat += CANCEL_POLL_MS;
+
     try {
-      const alive = await heartbeat(jobId, type);
-      if (!alive && !controller.signal.aborted) controller.abort();
+      // Cheap read every tick so Cancel lands within a couple of seconds.
+      const cancelled = await isCancelRequested(jobId, type);
+      if (cancelled) {
+        controller.abort();
+        return;
+      }
+
+      // The expensive write only when the staleness window needs refreshing.
+      if (sinceHeartbeat >= HEARTBEAT_INTERVAL_MS) {
+        sinceHeartbeat = 0;
+        await heartbeat(jobId, type);
+      }
     } catch {
       // A transient database error must not kill the running job; the next
-      // tick retries, and the staleness window is far longer than the interval.
+      // tick retries, and the staleness window is far longer than this interval.
     }
-  }, HEARTBEAT_INTERVAL_MS);
+  }, CANCEL_POLL_MS);
+
   timer.unref?.();
   return () => clearInterval(timer);
 }

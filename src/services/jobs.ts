@@ -178,7 +178,18 @@ export async function heartbeat(jobId: string, type: 'job' | 'render' = 'job'): 
   return !row.cancelRequested;
 }
 
-export async function isCancelRequested(jobId: string): Promise<boolean> {
+/** Cheap read used by the worker's cancel poll. */
+export async function isCancelRequested(
+  jobId: string,
+  type: 'job' | 'render' = 'job',
+): Promise<boolean> {
+  if (type === 'render') {
+    const row = await prisma.renderJob.findUnique({
+      where: { id: jobId },
+      select: { cancelRequested: true },
+    });
+    return row?.cancelRequested ?? false;
+  }
   const row = await prisma.job.findUnique({ where: { id: jobId }, select: { cancelRequested: true } });
   return row?.cancelRequested ?? false;
 }
