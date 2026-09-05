@@ -336,3 +336,70 @@ describe.runIf(await hasFfmpeg())('auto-reframe tracking', () => {
     expect(Math.abs(lateCentre - earlyCentre)).toBeLessThan(20);
   }, 300_000);
 });
+
+describe.runIf(await hasFfmpeg())('caption overflow', () => {
+  it('wraps an over-long caption instead of clipping the end off', async () => {
+    // A single cue far wider than the frame at this font size. With ASS
+    // WrapStyle 2 libass would run it off the edge and cut the tail; with
+    // smart wrapping it flows onto further lines and stays inside the frame.
+    const longText = 'Absolutely everything about this particular approach turned out to be completely wrong';
+
+    const outputPath = path.join(workDir, 'clip-longcaption.mp4');
+    await renderClip({
+      inputPath: sourcePath,
+      outputPath,
+      preset: 'ultrafast',
+      spec: {
+        clipId: 't', sourceKey: 't', start: 0, end: 3,
+        aspectRatio: '9:16',
+        reframe: null,
+        captions: [{ start: 0, end: 3, text: longText }],
+        // No stroke or shadow, so the only bright pixels are the glyphs.
+        captionStyle: {
+          ...getPresetConfig('bold'),
+          strokeWidth: 0,
+          shadowBlur: 0,
+          maxLines: 1,
+          maxCharsPerLine: 200,
+        },
+        overlays: [], watermark: null, zoom: 1,
+      },
+    });
+
+    // Sample the rendered frame and find which columns contain caption pixels.
+    const { runCommandBinary } = await import('@/video/process');
+    const { stdout } = await runCommandBinary('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error',
+      '-ss', '1', '-i', outputPath,
+      '-frames:v', '1', '-vf', 'scale=90:160', '-pix_fmt', 'gray', '-f', 'rawvideo', '-',
+    ], { timeoutMs: 60_000 });
+
+    const W = 90;
+    const H = 160;
+    const rowsWithText: number[] = [];
+    let touchesLeftEdge = false;
+    let touchesRightEdge = false;
+
+    for (let y = 0; y < H; y++) {
+      let bright = 0;
+      for (let x = 0; x < W; x++) {
+        if ((stdout[y * W + x] ?? 0) > 140) {
+          bright++;
+          if (x <= 1) touchesLeftEdge = true;
+          if (x >= W - 2) touchesRightEdge = true;
+        }
+      }
+      if (bright > 0) rowsWithText.push(y);
+    }
+
+    // The caption must actually be visible…
+    expect(rowsWithText.length).toBeGreaterThan(0);
+    // …must not bleed into the frame edges, which is what clipping looks like…
+    expect(touchesLeftEdge, 'caption reaches the left edge — it is being clipped').toBe(false);
+    expect(touchesRightEdge, 'caption reaches the right edge — it is being clipped').toBe(false);
+
+    // …and must occupy several lines, proving it wrapped rather than ran off.
+    const spanRows = rowsWithText[rowsWithText.length - 1] - rowsWithText[0];
+    expect(spanRows, 'caption did not wrap onto multiple lines').toBeGreaterThan(6);
+  }, 200_000);
+});

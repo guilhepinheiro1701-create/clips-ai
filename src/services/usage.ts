@@ -57,7 +57,37 @@ export class UsageService {
     });
   }
 
-  /** Recompute storage from the object store — the only authoritative source. */
+  /**
+   * Adjust the stored byte count by a known delta.
+   *
+   * Used on the upload path, where we already know exactly how many bytes
+   * landed. The authoritative recount below walks every object the user owns,
+   * which on S3 is a paginated API call per thousand keys — far too slow to sit
+   * in front of an upload response.
+   */
+  async addStorageBytes(userId: string, delta: number, period = currentPeriod()) {
+    const rounded = BigInt(Math.round(delta));
+    const existing = await prisma.usage.findUnique({ where: { userId_period: { userId, period } } });
+
+    if (!existing) {
+      await prisma.usage.create({
+        data: { userId, period, storageBytes: rounded > 0n ? rounded : 0n },
+      });
+      return;
+    }
+
+    // Clamp at zero: a delete recorded twice must not produce negative usage.
+    const next = existing.storageBytes + rounded;
+    await prisma.usage.update({
+      where: { userId_period: { userId, period } },
+      data: { storageBytes: next > 0n ? next : 0n },
+    });
+  }
+
+  /**
+   * Recompute storage from the object store — the only authoritative source.
+   * Call this off the request path: at the end of a job, or after a delete.
+   */
   async refreshStorage(userId: string, period = currentPeriod()): Promise<number> {
     const bytes = await getStorage().usage(storageKeys.userPrefix(userId)).catch(() => 0);
     await prisma.usage.upsert({

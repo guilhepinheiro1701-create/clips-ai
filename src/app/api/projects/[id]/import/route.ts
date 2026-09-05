@@ -149,7 +149,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
       where: { id: video.id },
       data: { status: VideoStatus.UPLOADED, sizeBytes: BigInt(stored.sizeBytes) },
     });
-    await usageService.refreshStorage(user.id).catch(() => 0);
+    await usageService.addStorageBytes(user.id, stored.sizeBytes).catch(() => {});
 
     return json({
       video: {

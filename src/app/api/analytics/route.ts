@@ -5,7 +5,7 @@
  * report, the response says so explicitly (`hasData: false`) so the UI can show
  * an empty state instead of a chart of zeroes pretending to be data.
  */
-import { ClipStatus } from '@prisma/client';
+import { ClipStatus, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { json, route } from '@/lib/api';
 import { usageService, currentPeriod } from '@/services/usage';
@@ -61,25 +61,36 @@ export const GET = route(async ({ user }) => {
   const totalClips = clipAgg._count._all;
   const hasData = totalClips > 0 || projectCount > 0;
 
-  // Clip length distribution, computed rather than invented.
-  const durations = await prisma.clip.findMany({
-    where: { project: { userId: user.id } },
-    select: { start: true, end: true },
-  });
-  const buckets = [
-    { label: '<15s', min: 0, max: 15, count: 0 },
-    { label: '15–30s', min: 15, max: 30, count: 0 },
-    { label: '30–60s', min: 30, max: 60, count: 0 },
-    { label: '60–90s', min: 60, max: 90, count: 0 },
-    { label: '>90s', min: 90, max: Infinity, count: 0 },
-  ];
-  let totalClipSeconds = 0;
-  for (const d of durations) {
-    const len = Math.max(0, d.end - d.start);
-    totalClipSeconds += len;
-    const bucket = buckets.find((b) => len >= b.min && len < b.max);
-    if (bucket) bucket.count++;
-  }
+  // Clip length distribution, bucketed in SQL.
+  //
+  // Loading every clip row to count them in JavaScript would grow without
+  // bound as an account accumulates clips; the database can do this in one
+  // pass and return five rows.
+  const bucketRows = await prisma.$queryRaw<Array<{ bucket: string; count: bigint; total: number | null }>>(
+    Prisma.sql`
+      SELECT
+        CASE
+          WHEN ("end" - "start") < 15 THEN '<15s'
+          WHEN ("end" - "start") < 30 THEN '15–30s'
+          WHEN ("end" - "start") < 60 THEN '30–60s'
+          WHEN ("end" - "start") < 90 THEN '60–90s'
+          ELSE '>90s'
+        END AS bucket,
+        COUNT(*)::bigint AS count,
+        SUM(GREATEST("end" - "start", 0)) AS total
+      FROM "Clip" c
+      JOIN "Project" p ON p."id" = c."projectId"
+      WHERE p."userId" = ${user.id}
+      GROUP BY 1
+    `,
+  );
+
+  const counts = new Map(bucketRows.map((r) => [r.bucket, Number(r.count)]));
+  const buckets = ['<15s', '15–30s', '30–60s', '60–90s', '>90s'].map((label) => ({
+    label,
+    count: counts.get(label) ?? 0,
+  }));
+  const totalClipSeconds = bucketRows.reduce((sum, r) => sum + (r.total ?? 0), 0);
 
   return json({
     hasData,
@@ -114,7 +125,7 @@ export const GET = route(async ({ user }) => {
         minutesProcessed: h.minutesProcessed,
       }))
       .reverse(),
-    durationBuckets: buckets.map(({ label, count }) => ({ label, count })),
+    durationBuckets: buckets,
     clipsByStatus: clipsByStatus.map((c) => ({ status: c.status, count: c._count._all })),
     topClips,
   });

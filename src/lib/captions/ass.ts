@@ -171,7 +171,11 @@ export function buildAssSubtitles(
     '[Script Info]',
     'Title: ClipForge captions',
     'ScriptType: v4.00+',
-    'WrapStyle: 2',
+    // WrapStyle 0 = smart wrapping. Our own line breaks (\N) still control the
+    // intended layout; this only decides what happens to a line that is still
+    // too wide for the frame. Style 2 would disable wrapping entirely and clip
+    // the overflow instead, silently cutting a word off the end of a caption.
+    'WrapStyle: 0',
     'ScaledBorderAndShadow: yes',
     'YCbCr Matrix: TV.709',
     `PlayResX: ${width}`,

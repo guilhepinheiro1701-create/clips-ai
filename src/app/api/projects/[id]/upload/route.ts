@@ -147,7 +147,9 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
       data: { status: VideoStatus.UPLOADED, sizeBytes: BigInt(stored.sizeBytes) },
     });
 
-    await usageService.refreshStorage(user.id).catch(() => 0);
+    // Incremental: we know the exact size, and a full recount would add
+    // storage-listing latency to every upload response.
+    await usageService.addStorageBytes(user.id, stored.sizeBytes).catch(() => {});
 
     return json({
       video: {

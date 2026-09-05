@@ -132,7 +132,10 @@ export function CaptionOverlay({
         }}
       >
         {lineWords.map((line, lineIndex) => (
-          <div key={lineIndex} className="whitespace-nowrap">
+          // Explicit breaks come from `wrapText`; allowing a further natural
+          // wrap here is the safety net for a line that is still too wide,
+          // matching libass rather than clipping the end of a word.
+          <div key={lineIndex} className="text-balance break-words">
             {line.map(({ text, index }, i) => {
               const isEmphasised = emphasis.has(index) && style.highlightKeywords;
               const isActive =
