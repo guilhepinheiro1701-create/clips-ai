@@ -1,0 +1,53 @@
+# Everything the image builds for itself, plus everything it must never see.
+#
+# Without this file the build context is ~1.5 GB and, worse, the `COPY . .` in
+# the builder stage lands *after* the node_modules copied from the deps stage —
+# so the host's node_modules would overwrite the one installed inside the
+# image, dragging in native binaries built for the host's platform.
+
+# Installed by `npm ci` inside the image, for the image's own platform.
+node_modules
+.pnpm-store
+
+# Rebuilt by `npm run build`. Copying a host build in would shadow it.
+.next
+out
+dist
+build
+
+# Local secrets. Next.js reads .env at build time and inlines NEXT_PUBLIC_*
+# values, so copying one in bakes development credentials into the image.
+.env
+.env.*
+!.env.example
+
+# Uploaded videos, generated clips and renders — hundreds of MB of runtime
+# data that belongs on the volume, not in the image.
+storage
+uploads
+tmp
+temp
+
+# History and tooling the runtime has no use for.
+.git
+.gitignore
+.github
+.vscode
+.idea
+*.log
+npm-debug.log*
+coverage
+.nyc_output
+test-results
+playwright-report
+blob-report
+.playwright
+
+# Docs and local scripts.
+README.md
+docs
+*.md
+
+# OS noise.
+.DS_Store
+Thumbs.db

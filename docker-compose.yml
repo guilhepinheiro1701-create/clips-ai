@@ -1,0 +1,60 @@
+# ClipForge, with everything it needs.
+#
+#   docker compose up
+#
+# Brings up PostgreSQL and the app (ffmpeg included in the image), applies the
+# schema, and serves on http://localhost:3000. Nothing else to install.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: clipforge
+      POSTGRES_PASSWORD: clipforge
+      POSTGRES_DB: clipforge
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    # Exposed on 5433 so it cannot collide with a PostgreSQL already installed
+    # on the host. Inside the network the app still talks to it on 5432.
+    ports:
+      - '5433:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U clipforge -d clipforge']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - '${PORT:-3000}:3000'
+    environment:
+      DATABASE_URL: postgresql://clipforge:clipforge@postgres:5432/clipforge?schema=public
+      # Generated on first run by setup, or supplied via a .env file next to
+      # this compose file. The fallback keeps `docker compose up` working on a
+      # bare checkout; it is fine for local use and must be replaced in
+      # production, where sessions signed with a known secret are forgeable.
+      AUTH_SECRET: ${AUTH_SECRET:-clipforge-local-development-secret-change-me-please}
+      APP_URL: http://localhost:${PORT:-3000}
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_DIR: /data/storage
+      WORKER_MODE: inline
+      # Optional: uncomment in .env to use real providers instead of demo mode.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+    volumes:
+      # Uploads, clips and renders survive a rebuild.
+      - storage-data:/data/storage
+
+volumes:
+  postgres-data:
+  storage-data:

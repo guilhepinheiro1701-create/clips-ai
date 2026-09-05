@@ -1,0 +1,18 @@
+# Line endings are load-bearing here.
+#
+# A .sh file checked out with CRLF fails as `bad interpreter: /bin/bash^M`,
+# which is what happens to a Windows clone with core.autocrlf=true that is then
+# run under WSL. A .bat file with LF misbehaves in cmd.exe. Pin both rather
+# than depending on each contributor's git config.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.sh text eol=lf
+
+# Binary, never touched.
+*.png binary
+*.jpg binary
+*.mp4 binary
+*.ico binary
+*.woff2 binary

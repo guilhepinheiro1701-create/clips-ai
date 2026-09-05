@@ -45,28 +45,85 @@ export — is real in demo mode too.
 
 ---
 
-## Quick start
+## Install
+
+Pick whichever line describes your machine. Each one ends with ClipForge running
+on http://localhost:3000 — no manual database setup, no secret to generate, no
+config file to edit.
+
+### Windows
+
+Double-click **`setup.bat`**.
+
+### macOS / Linux
 
 ```bash
-git clone <this repo> && cd clips-ai
-npm install
-
-cp .env.example .env
-# Set DATABASE_URL, and generate a secret:
-#   openssl rand -base64 48
-# Paste it into AUTH_SECRET.
-
-npx prisma db push      # create the schema
-npm run doctor          # check ffmpeg, database and providers
-npm run dev             # http://localhost:3000
+./setup.sh
 ```
 
-Create an account at `/signup`, then upload a video. That is the whole setup.
+### Already have a terminal open anywhere
 
-### Requirements
+```bash
+npm run setup
+```
 
-- **Node.js 20+**
-- **PostgreSQL 14+**
+The installer checks Node, installs dependencies, finds or starts a PostgreSQL,
+writes a `.env` with a freshly generated `AUTH_SECRET`, creates the schema, and
+verifies ffmpeg. It asks before doing anything it cannot undo, and prints the
+exact command to run for anything it cannot fix itself. Run it again any time —
+it is idempotent and will not overwrite an existing `.env`.
+
+Afterwards, start the app with **`start.bat`** (Windows), **`./start.sh`**
+(macOS/Linux) or `npm run dev`. Create an account at `/signup` and upload a
+video.
+
+#### Options
+
+```bash
+npm run setup -- --yes        # never prompt; take the default at every step
+npm run setup -- --start      # start the app as soon as setup finishes
+npm run setup -- --no-start   # set up only, never start
+npm run setup -- --docker     # use Docker, and fail if it does not work
+npm run setup -- --native     # use a local install, even if Docker is present
+```
+
+If Docker is installed but unusable — the daemon stopped, Compose missing, or a
+network that blocks the image registry — setup says so and continues with the
+local install rather than stopping. `--docker` is treated as an instruction, so
+that one fails instead of quietly doing something else.
+
+### Docker
+
+If you have Docker, this needs nothing else installed at all — not Node, not
+PostgreSQL, not ffmpeg:
+
+```bash
+docker compose up
+```
+
+The image bundles ffmpeg with `libx264`, `aac` and `libass`, brings up
+PostgreSQL alongside it, applies the schema on boot, and keeps uploads and
+renders on a named volume so they survive a rebuild. To use real AI providers
+instead of demo mode, put the keys in a `.env` next to `docker-compose.yml`:
+
+```bash
+ANTHROPIC_API_KEY=sk-ant-...
+OPENAI_API_KEY=sk-...
+DEEPGRAM_API_KEY=...
+```
+
+> For anything beyond local use, set `AUTH_SECRET` in that `.env` as well.
+> Compose falls back to a well-known development value so a bare checkout still
+> boots, and sessions signed with a known secret are forgeable.
+
+### What the installer needs
+
+Only Node.js 20+. It handles the rest, including offering to run PostgreSQL in
+a container if you have Docker but no local server.
+
+The two things it can install for you but not on every platform:
+
+- **PostgreSQL 14+** — the installer can start one in Docker for you
 - **ffmpeg 5+**, with `libx264`, `aac` and `libass`
 
 ```bash
@@ -75,9 +132,28 @@ sudo apt-get install -y ffmpeg postgresql
 
 # macOS
 brew install ffmpeg postgresql
+
+# Windows
+winget install Gyan.FFmpeg PostgreSQL.PostgreSQL
 ```
 
-`npm run doctor` verifies all of this and tells you exactly what is missing.
+`npm run doctor` re-checks all of it at any time and names what is missing.
+
+<details>
+<summary>Setting it up by hand</summary>
+
+The installer does exactly this, and nothing else:
+
+```bash
+npm install
+cp .env.example .env
+# Set DATABASE_URL, and put `openssl rand -base64 48` into AUTH_SECRET.
+npx prisma db push      # create the schema
+npm run doctor          # check ffmpeg, database and providers
+npm run dev             # http://localhost:3000
+```
+
+</details>
 
 ---
 
