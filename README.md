@@ -305,6 +305,7 @@ npm run build        # production build
 npm start            # production server
 npm run worker       # standalone worker (WORKER_MODE=external)
 npm run doctor       # check ffmpeg, database, storage and providers
+npm run restart      # rebuild-safe restart of the production server (dev helper)
 npm test             # full test suite
 npm run typecheck    # TypeScript, no emit
 npm run db:push      # sync the schema
