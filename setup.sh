@@ -24,4 +24,16 @@ MSG
   exit 1
 fi
 
+if [ ! -f scripts/setup.mjs ]; then
+  echo
+  echo "  This copy of setup.sh is on its own - the rest of ClipForge is missing."
+  echo
+  echo "  setup.sh has to sit inside the project folder, next to package.json."
+  echo "  Clone the project, or download and extract the ZIP, then run it there."
+  echo
+  echo "  Looked in: $PWD"
+  echo
+  exit 1
+fi
+
 exec node scripts/setup.mjs "$@"

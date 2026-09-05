@@ -118,12 +118,15 @@ DEEPGRAM_API_KEY=...
 
 ### What the installer needs
 
-Only Node.js 20+. It handles the rest, including offering to run PostgreSQL in
-a container if you have Docker but no local server.
+Only Node.js 20+. It handles the rest.
 
-The two things it can install for you but not on every platform:
+When it gets to the database it tries the usual local credentials first, and if
+none of them work it asks rather than giving up — offering to start PostgreSQL
+in Docker, to take connection details for a server you already have (the
+Windows and macOS installers make you choose a password, so this is the normal
+case), or to wait while you install one. A wrong password just asks again.
 
-- **PostgreSQL 14+** — the installer can start one in Docker for you
+- **PostgreSQL 14+** — setup will start or connect one for you
 - **ffmpeg 5+**, with `libx264`, `aac` and `libass`
 
 ```bash

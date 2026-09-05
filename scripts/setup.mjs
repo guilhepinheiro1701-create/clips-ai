@@ -78,13 +78,19 @@ function run(command, cmdArgs, options = {}) {
   return new Promise((resolve) => {
     const child = spawn(command, cmdArgs, {
       cwd: ROOT,
-      stdio: options.quiet ? 'ignore' : 'inherit',
+      stdio: options.input !== undefined
+        ? ['pipe', options.quiet ? 'ignore' : 'inherit', options.quiet ? 'ignore' : 'inherit']
+        : options.quiet ? 'ignore' : 'inherit',
       // npm/npx are .cmd shims on Windows and need a shell to resolve.
       shell: IS_WINDOWS,
       env: { ...process.env, ...options.env },
     });
     child.on('error', () => resolve(false));
     child.on('close', (code) => resolve(code === 0));
+    if (options.input !== undefined) {
+      child.stdin.on('error', () => {});
+      child.stdin.end(options.input);
+    }
   });
 }
 
@@ -127,6 +133,64 @@ async function ask(question, fallback) {
   rl ??= createInterface({ input: process.stdin, output: process.stdout });
   const answer = (await rl.question(`    ${cyan('?')} ${question} `)).trim();
   return answer || fallback;
+}
+
+/**
+ * Read a password without printing it.
+ *
+ * readline has no hidden-input mode and the promises API does not expose the
+ * output hook the callback API has, so stdin is read directly in raw mode and
+ * nothing is echoed.
+ *
+ * readline is closed rather than paused first. In terminal mode it does its own
+ * echoing from its own keypress listener, and pausing leaves that listener
+ * attached — so the characters still appear, which is the whole thing this is
+ * meant to prevent. It is recreated on the next prompt.
+ */
+async function askSecret(question) {
+  const stdin = process.stdin;
+  if (FLAGS.yes || !stdin.isTTY || typeof stdin.setRawMode !== 'function') {
+    return ask(question, '');
+  }
+
+  rl?.close();
+  rl = null;
+  process.stdout.write(`    ${cyan('?')} ${question} ${dim('(hidden)')} `);
+
+  const wasRaw = stdin.isRaw;
+  const previousEncoding = stdin.readableEncoding;
+  stdin.setRawMode(true);
+  stdin.resume();
+  stdin.setEncoding('utf8');
+
+  try {
+    return await new Promise((resolve) => {
+      let value = '';
+      const done = (result) => {
+        stdin.off('data', onData);
+        stdin.setRawMode(wasRaw);
+        if (previousEncoding) stdin.setEncoding(previousEncoding);
+        process.stdout.write('\n');
+        resolve(result);
+      };
+      const onData = (chunk) => {
+        for (const ch of chunk) {
+          if (ch === '\r' || ch === '\n') return done(value.trim());
+          // Ctrl+C has to keep working: raw mode means no signal is sent.
+          if (ch === '\u0003') {
+            done('');
+            console.log(`\n  ${dim('Cancelled.')}\n`);
+            process.exit(130);
+          }
+          if (ch === '\u007f' || ch === '\b') value = value.slice(0, -1);
+          else if (ch >= ' ') value += ch;
+        }
+      };
+      stdin.on('data', onData);
+    });
+  } finally {
+    stdin.pause();
+  }
 }
 
 async function confirm(question, fallback = true) {
@@ -389,33 +453,145 @@ async function resolveDatabase() {
   // much later as an unexplained schema failure.
   if (sawServer) {
     warn('a PostgreSQL server is running, but none of the usual credentials worked');
+    info('That is normal: the Windows and macOS installers make you choose a password.');
   } else {
-    warn('no PostgreSQL server found');
+    warn('no PostgreSQL server was found on this machine');
   }
 
-  if (has('docker') && capture('docker', ['info']) !== null) {
-    if (await confirm('Run PostgreSQL in Docker for you?', true)) {
-      return startPostgresContainer();
+  return chooseDatabase(sawServer);
+}
+
+/**
+ * Ask how to get a database, and keep asking until there is one.
+ *
+ * Guessing credentials covers a default install and nothing else, and stopping
+ * there sent people away to read documentation with a half-finished install
+ * behind them. Every route out of this is offered here instead, and a wrong
+ * answer just asks again.
+ */
+async function chooseDatabase(sawServer) {
+  const dockerReady = has('docker') && capture('docker', ['info']) !== null;
+
+  // Nobody is there to answer, so take the one option that needs no input.
+  if (FLAGS.yes || !process.stdin.isTTY) {
+    if (dockerReady) return startPostgresContainer();
+    bail('ClipForge needs a PostgreSQL database and could not find one.', [
+      'Run setup again without --yes to be walked through the options, or:',
+      '  - set DATABASE_URL in .env to an existing database',
+      `  - ${postgresInstallHelp()}`,
+      '  - install Docker, and setup will start a database for you',
+    ]);
+  }
+
+  for (;;) {
+    const options = [];
+    if (dockerReady) {
+      options.push({
+        label: `Start one in Docker ${dim('(nothing to install, recommended)')}`,
+        run: () => startPostgresContainer(),
+      });
     }
+    options.push({
+      label: sawServer
+        ? 'Type the password for the server that is already running'
+        : 'Type the connection details for a database I already have',
+      run: () => askConnectionDetails(),
+    });
+    options.push({
+      label: 'Install PostgreSQL now, and carry on afterwards',
+      run: () => installPostgresThenRetry(),
+    });
+
+    console.log();
+    options.forEach((o, i) => console.log(`    ${bold(String(i + 1) + '.')} ${o.label}`));
+    console.log(`    ${bold('q.')} ${dim('Stop here')}\n`);
+
+    const answer = (await ask(`Which one? ${dim('[1]')}`, '1')).toLowerCase();
+    if (answer === 'q') {
+      bail('Setup stopped without a database.', [
+        'ClipForge cannot start until DATABASE_URL in .env points at a PostgreSQL.',
+        'Run setup.bat / ./setup.sh again whenever you are ready.',
+      ]);
+    }
+
+    const chosen = options[Number(answer) - 1];
+    if (!chosen) {
+      warn(`"${answer}" is not one of the options.`);
+      continue;
+    }
+
+    const url = await chosen.run();
+    if (url) return url;
+  }
+}
+
+/** Ask for a connection, and prove it works before accepting it. */
+async function askConnectionDetails() {
+  console.log();
+  info('Press Enter to accept the value in brackets.');
+
+  const host = await ask(`Host ${dim('[127.0.0.1]')}`, '127.0.0.1');
+  const port = await ask(`Port ${dim('[5432]')}`, '5432');
+  const user = await ask(`User ${dim('[postgres]')}`, 'postgres');
+  const password = await askSecret('Password');
+
+  // Built with encodeURIComponent because a password is allowed to contain the
+  // characters that give a URL its structure — an `@` or a `/` pasted in raw
+  // silently produces a connection string pointing somewhere else entirely.
+  const credentials = password
+    ? `${encodeURIComponent(user)}:${encodeURIComponent(password)}`
+    : encodeURIComponent(user);
+  const url = `postgresql://${credentials}@${host}:${port}/clipforge?schema=public`;
+
+  if (!parsePostgresUrl(url)) {
+    warn('that host or port does not look right.');
+    return null;
   }
 
-  bail(
-    sawServer
-      ? 'A PostgreSQL server is running but ClipForge could not sign in to it.'
-      : 'ClipForge needs a PostgreSQL database.',
-    sawServer
-      ? [
-          'Put a working connection string in .env, for example:',
-          '  DATABASE_URL="postgresql://USER:PASSWORD@127.0.0.1:5432/clipforge?schema=public"',
-          'Then run this script again. The database itself is created for you.',
-          'Or install Docker and re-run to have a database started for you.',
-        ]
-      : [
-          'Install PostgreSQL: https://www.postgresql.org/download/',
-          'Or install Docker and run this script again to have one started for you.',
-          'Or set DATABASE_URL in .env to an existing database and re-run.',
-        ],
-  );
+  process.stdout.write(`    ${dim('checking...')}`);
+  if (!(await canConnect(host, Number(port) || 5432))) {
+    console.log(`\r    ${red('x')} nothing is listening on ${host}:${port}          `);
+    info('Check the server is running, and that the port is right.');
+    return null;
+  }
+  if (!(await credentialsWork(url))) {
+    console.log(`\r    ${red('x')} ${host}:${port} answered, but rejected that user or password.`);
+    return null;
+  }
+
+  console.log(`\r    ${green('OK')} connected to ${host}:${port} as ${user}          `);
+  return url;
+}
+
+/** Print the install command, wait, then look again. */
+async function installPostgresThenRetry() {
+  console.log();
+  info(postgresInstallHelp());
+  if (IS_WINDOWS) {
+    info('The installer asks you to choose a password — you will need it here.');
+  }
+  info('Leave this window open. Install it, then come back.');
+  console.log();
+  // No branch on the answer: whatever is typed, the next thing to do is look
+  // again, and a failed look returns to the menu. Offering a "skip" that did
+  // the same thing as Enter would just be a lie.
+  await ask('Press Enter once PostgreSQL is installed and running', '');
+
+  // A brand new install is almost never reachable with a guessed password, so
+  // go straight to asking rather than failing at them one at a time.
+  if (await canConnect('127.0.0.1', 5432)) {
+    ok('found a server on 127.0.0.1:5432');
+    return askConnectionDetails();
+  }
+  warn('still nothing listening on 127.0.0.1:5432');
+  info('A fresh install sometimes needs the machine, or at least the terminal, restarted.');
+  return null;
+}
+
+function postgresInstallHelp() {
+  if (IS_WINDOWS) return 'Install with:  winget install PostgreSQL.PostgreSQL';
+  if (process.platform === 'darwin') return 'Install with:  brew install postgresql && brew services start postgresql';
+  return 'Install with:  sudo apt-get install -y postgresql && sudo service postgresql start';
 }
 
 /**
@@ -426,26 +602,28 @@ async function resolveDatabase() {
  * connection string into .env and fail several steps later with an error the
  * user has no way to connect back to the guess.
  *
- * Probes the `postgres` maintenance database rather than the target, because
- * the target is created by `prisma db push` and need not exist yet.
+ * The URL goes through the environment and the SQL through stdin, so neither
+ * the password nor any file path reaches the command line. That is not just
+ * hygiene (a password in argv is visible to every process on the machine):
+ * on Windows these commands must run through a shell, because npm and npx are
+ * .cmd shims, and Node does not escape arguments in shell mode — it joins them
+ * with spaces. A password containing `&`, or an install path containing a
+ * space, would otherwise be torn apart by cmd.exe and every candidate would
+ * look like a wrong password.
+ *
+ * Points at the `postgres` maintenance database rather than the target, which
+ * `prisma db push` creates later and need not exist yet.
  */
 async function credentialsWork(url) {
   const probeUrl = new URL(url);
   probeUrl.pathname = '/postgres';
   probeUrl.search = '';
 
-  const probeFile = path.join(ROOT, 'node_modules', '.cache', 'clipforge-db-probe.sql');
-  const { mkdir, rm } = await import('node:fs/promises');
-  await mkdir(path.dirname(probeFile), { recursive: true });
-  await writeFile(probeFile, 'SELECT 1;\n');
-
-  try {
-    return await run('npx', ['prisma', 'db', 'execute', '--url', probeUrl.toString(), '--file', probeFile], {
-      quiet: true,
-    });
-  } finally {
-    await rm(probeFile, { force: true }).catch(() => {});
-  }
+  return run('npx', ['prisma', 'db', 'execute', '--stdin', '--schema', 'prisma/schema.prisma'], {
+    quiet: true,
+    input: 'SELECT 1;\n',
+    env: { DATABASE_URL: probeUrl.toString() },
+  });
 }
 
 function parsePostgresUrl(url) {

@@ -10,7 +10,13 @@ cd /d "%~dp0"
 
 title ClipForge setup
 
-where node >/dev/null 2>nul
+REM Downloading this file on its own is an easy mistake to make, and without
+REM this check it ends in a Node stack trace about a missing module.
+if not exist "scripts\setup.mjs" goto :no_project
+
+REM Redirect to nul, not /dev/null: cmd.exe reads the latter as a path and
+REM prints "The system cannot find the path specified" before carrying on.
+where node >nul 2>nul
 if errorlevel 1 goto :no_node
 
 node scripts\setup.mjs %*
@@ -20,6 +26,19 @@ REM Double-clicking opens a window that would vanish before the message could
 REM be read, so hold it open. A terminal run passes --yes and skips this.
 if not "%1"=="--yes" pause
 exit /b %EXITCODE%
+
+:no_project
+echo.
+echo   This copy of setup.bat is on its own - the rest of ClipForge is missing.
+echo.
+echo   setup.bat has to sit inside the project folder, next to package.json.
+echo   Download the whole project (on GitHub: Code, then Download ZIP) and
+echo   extract it, or clone it with git, then run setup.bat from in there.
+echo.
+echo   Looked in: %CD%
+echo.
+pause
+exit /b 1
 
 :no_node
 echo.
