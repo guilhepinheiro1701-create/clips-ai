@@ -1,8 +1,16 @@
+# Build output and dependencies.
+#
+# These are anchored with a leading slash on purpose. A bare `storage/` matches
+# a directory of that name at ANY depth, which silently swallowed src/storage/
+# — the whole storage layer was missing from the repository while still sitting
+# on the machine it was written on, so nothing looked wrong locally and a fresh
+# clone could not resolve `@/storage`. The same trap applies to out/, build/
+# and dist/, which are all plausible names for a source directory.
 node_modules
-.next
-out
-build
-dist
+/.next
+/out
+/build
+/dist
 *.tsbuildinfo
 next-env.d.ts
 
@@ -10,10 +18,11 @@ next-env.d.ts
 .env.local
 .env*.local
 
-storage/
-!storage/.gitkeep
+# Uploads, clips and renders. The runtime directory only, never src/storage/.
+/storage/
+!/storage/.gitkeep
 
-coverage
+/coverage
 .vitest
 
 .DS_Store
