@@ -337,6 +337,10 @@ The suite covers the parts where being wrong is expensive:
   captions, zoom, cancellation, and a **content assertion** that a moving
   subject stays in frame under auto-reframe where a static crop loses it.
 
+- **Storage** — the destructive cases, on both drivers: a prefix can only match
+  at a path boundary (so deleting project `p1` cannot take `p1extra`), a key
+  cannot address or escape the storage root, a reader never observes a
+  half-written object, and abandoned partial uploads are reclaimed.
 - **API integration** — real HTTP against a running server: auth flows, session
   lifecycle, cross-account authorisation, upload rejection by magic bytes, SSRF
   refusal, pagination bounds, and that a new account gets an honest empty state

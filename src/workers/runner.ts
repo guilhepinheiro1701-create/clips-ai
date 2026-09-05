@@ -29,6 +29,7 @@ import { renderingService } from '@/services/rendering';
 import { notificationService } from '@/services/notifications';
 import { usageService } from '@/services/usage';
 import { videoService } from '@/services/video';
+import { LocalStorage } from '@/storage';
 import { JobCancelledError, runPipeline } from './pipeline';
 import { CommandCancelledError } from '@/video/process';
 import { sleep } from '@/lib/utils';
@@ -387,6 +388,21 @@ export async function recoverStaleJobs(): Promise<{ jobs: number; renders: numbe
 
   if (jobs.count || renders.count) {
     console.log(`[worker] recovered ${jobs.count} job(s) and ${renders.count} render(s) from a previous run`);
+  }
+
+  // A process killed mid-upload leaves a partial file that nothing else ever
+  // removes, and which the storage meter cannot see.
+  try {
+    const { getStorage } = await import('@/storage');
+    const storage = getStorage();
+    if (storage instanceof LocalStorage) {
+      const swept = await storage.sweepTempFiles();
+      if (swept.files) {
+        console.log(`[worker] swept ${swept.files} abandoned upload(s), reclaiming ${swept.bytes} bytes`);
+      }
+    }
+  } catch (err) {
+    console.warn('[worker] temp sweep failed:', (err as Error).message);
   }
 
   return { jobs: jobs.count, renders: renders.count };

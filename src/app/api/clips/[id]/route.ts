@@ -7,6 +7,7 @@ import { clipSelect, toClipDto } from '@/services/clips';
 import { requireOwnedClip } from '@/services/projects';
 import { toJson } from '@/lib/json';
 import { getStorage, storageKeys } from '@/storage';
+import { usageService } from '@/services/usage';
 import { Prisma } from '@prisma/client';
 
 export const runtime = 'nodejs';
@@ -87,10 +88,28 @@ export const DELETE = route<{ id: string }>(async ({ user, params }) => {
     throw errors.conflict('This clip is rendering. Cancel the render before deleting it.');
   }
 
-  await getStorage()
-    .deletePrefix(storageKeys.clip(user.id, clip.projectId, clip.id, ''))
-    .catch(() => 0);
+  // A clip's rendered files live under `renders/{renderJobId}/`, not under the
+  // clip's own prefix. Deleting the row cascades those RenderJob and Export
+  // rows away, so unless they are removed here the rendered videos — the
+  // largest artefacts the app produces — stay on disk forever, still counted
+  // against the user's quota, with nothing left that references them.
+  const renders = await prisma.renderJob.findMany({
+    where: { clipId: clip.id },
+    select: { id: true },
+  });
+
+  const storage = getStorage();
+  await Promise.all([
+    storage.deletePrefix(storageKeys.clipPrefix(user.id, clip.projectId, clip.id)).catch(() => 0),
+    ...renders.map((render) =>
+      storage.deletePrefix(storageKeys.renderPrefix(user.id, clip.projectId, render.id)).catch(() => 0),
+    ),
+  ]);
 
   await prisma.clip.delete({ where: { id: clip.id } });
+
+  // Storage is now authoritative again; refresh the meter off the request path.
+  void usageService.refreshStorage(user.id).catch(() => 0);
+
   return json({ ok: true });
 });
