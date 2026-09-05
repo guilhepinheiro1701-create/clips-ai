@@ -33,7 +33,15 @@ function sweep(windowMs: number) {
 }
 
 export const RATE_LIMITS = {
-  auth: { limit: 10, windowMs: 5 * 60_000 },
+  /**
+   * Per-IP auth budget. Deliberately loose: a shared address (an office, a
+   * school, a mobile carrier's NAT) can carry many legitimate people, and a
+   * tight per-IP limit locks all of them out to stop one attacker. The tight
+   * bound that actually protects an account is `authAccount` below.
+   */
+  auth: { limit: 40, windowMs: 5 * 60_000 },
+  /** Per-account failure budget — this is what stops credential stuffing. */
+  authAccount: { limit: 6, windowMs: 15 * 60_000 },
   upload: { limit: 20, windowMs: 60 * 60_000 },
   job: { limit: 60, windowMs: 60 * 60_000 },
   render: { limit: 120, windowMs: 60 * 60_000 },
@@ -43,11 +51,23 @@ export const RATE_LIMITS = {
 
 export type RateLimitKind = keyof typeof RATE_LIMITS;
 
+export interface CheckOptions {
+  /**
+   * Whether this check spends a slot. Pass false to test the budget without
+   * consuming it — used for login, where only *failed* attempts should count
+   * against an account. Charging successful logins would lock out anyone who
+   * signs in from several devices in one window.
+   */
+  consume?: boolean;
+}
+
 export async function checkRateLimit(
   kind: RateLimitKind,
   identifier: string,
+  options: CheckOptions = {},
 ): Promise<RateLimitResult> {
   const { limit, windowMs } = RATE_LIMITS[kind];
+  const { consume = true } = options;
 
   if (!env.RATE_LIMIT_ENABLED) {
     return { allowed: true, remaining: limit, retryAfterSec: 0, limit };
@@ -71,8 +91,18 @@ export async function checkRateLimit(
     return { allowed: false, remaining: 0, retryAfterSec, limit };
   }
 
-  bucket.hits.push(now);
+  if (consume) bucket.hits.push(now);
   return { allowed: true, remaining: limit - bucket.hits.length, retryAfterSec: 0, limit };
+}
+
+/** Spend a slot without testing — used to charge a failed login attempt. */
+export async function recordRateLimitHit(kind: RateLimitKind, identifier: string): Promise<void> {
+  await checkRateLimit(kind, identifier, { consume: true });
+}
+
+/** Clear a bucket — used after a successful login so a near-miss does not linger. */
+export function clearRateLimit(kind: RateLimitKind, identifier: string): void {
+  buckets.delete(`${kind}:${identifier}`);
 }
 
 /** Test hook. */

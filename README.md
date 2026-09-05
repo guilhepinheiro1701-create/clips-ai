@@ -336,7 +336,19 @@ The suite covers the parts where being wrong is expensive:
   captions, zoom, cancellation, and a **content assertion** that a moving
   subject stays in frame under auto-reframe where a static crop loses it.
 
-The ffmpeg tests skip automatically when ffmpeg is unavailable.
+- **API integration** — real HTTP against a running server: auth flows, session
+  lifecycle, cross-account authorisation, upload rejection by magic bytes, SSRF
+  refusal, pagination bounds, and that a new account gets an honest empty state
+  rather than fabricated numbers.
+
+Both integration suites skip themselves cleanly when their dependency is
+absent — ffmpeg for rendering, a listening server for the API — so `npm test`
+passes on a bare checkout. To run the API suite:
+
+```bash
+npm run build && npm start &   # or: npm run dev
+npm test
+```
 
 ---
 
