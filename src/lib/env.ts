@@ -81,6 +81,15 @@ const schema = z.object({
   DEEPGRAM_MODEL: str('nova-2'),
   LOCAL_WHISPER_PATH: str(),
   LOCAL_WHISPER_MODEL: str(),
+  // 0 means "use every core". whisper.cpp's own default is 4 whatever the
+  // machine, which is the single biggest reason local transcription drags.
+  LOCAL_WHISPER_THREADS: num(0),
+  // 0 leaves whisper.cpp on its own defaults; 1 is greedy decoding, which is
+  // roughly twice as fast and slightly less accurate.
+  LOCAL_WHISPER_BEAM_SIZE: num(0),
+  // No progress for this long means wedged, not slow.
+  LOCAL_WHISPER_STALL_MS: num(10 * 60 * 1000),
+  LOCAL_WHISPER_TIMEOUT_MS: num(6 * 60 * 60 * 1000),
 
   REDIS_URL: str(),
   RATE_LIMIT_ENABLED: bool(true),

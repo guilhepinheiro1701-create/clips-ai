@@ -43,18 +43,72 @@ export class LocalWhisperProvider implements TranscriptionProvider {
     }
 
     const outPrefix = path.join(os.tmpdir(), `clipforge-whisper-${Date.now()}`);
+
+    // whisper.cpp defaults to 4 threads regardless of the machine. On an
+    // 8- or 16-core CPU that leaves most of the box idle, and transcribing a
+    // 20-minute video is exactly where that shows up.
+    const threads = env.LOCAL_WHISPER_THREADS || Math.max(1, os.availableParallelism?.() ?? os.cpus().length);
+
     const args = [
       '-m', env.LOCAL_WHISPER_MODEL,
       '-f', req.audioPath,
       '-oj',
       '-of', outPrefix,
       '-ml', '1',
+      '-t', String(threads),
+      // Without this the run is a black box: no output at all until it
+      // finishes, so a slow transcription is indistinguishable from a hung one.
+      '-pp',
     ];
+    // Beam search is the other half of the cost. Five candidates is whisper's
+    // default and the most accurate; on a CPU it roughly doubles the work, so
+    // it is left tunable for anyone who would rather have the time back.
+    if (env.LOCAL_WHISPER_BEAM_SIZE > 0) {
+      args.push('-bs', String(env.LOCAL_WHISPER_BEAM_SIZE), '-bo', String(env.LOCAL_WHISPER_BEAM_SIZE));
+    }
     if (req.language && req.language !== 'auto') args.push('-l', req.language);
 
+    // A wall-clock limit either kills a healthy run on a slow machine or lets
+    // a wedged one sit for an hour. Now that progress is reported, stall is
+    // the thing worth measuring: no progress line for this long means stuck,
+    // however long the file is.
+    const stallMs = env.LOCAL_WHISPER_STALL_MS;
+    const killer = new AbortController();
+    let stalled = false;
+    let stallTimer: NodeJS.Timeout | null = null;
+    const resetStall = () => {
+      if (stallTimer) clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => {
+        stalled = true;
+        killer.abort();
+      }, stallMs);
+    };
+    const onOuterAbort = () => killer.abort();
+    req.signal?.addEventListener('abort', onOuterAbort, { once: true });
+    resetStall();
+
+    // Progress covers the decode only; the JSON is read afterwards, so this
+    // stops just short of 1 and the caller finishes it off.
+    const reportProgress = (fraction: number) => req.onProgress?.(Math.min(0.95, Math.max(0, fraction)));
+    let lastPercent = -1;
+
     try {
-      await runCommand(env.LOCAL_WHISPER_PATH, args, { signal: req.signal, timeoutMs: 60 * 60 * 1000 });
-      req.onProgress?.(0.9);
+      await runCommand(env.LOCAL_WHISPER_PATH, args, {
+        signal: killer.signal,
+        // Backstop only. The stall detector is what actually catches a wedge.
+        timeoutMs: env.LOCAL_WHISPER_TIMEOUT_MS,
+        onStderr: (chunk) => {
+          // `%s: progress = %3d%%`, straight from whisper.cpp.
+          for (const match of chunk.matchAll(/progress\s*=\s*(\d+)\s*%/g)) {
+            const percent = Number(match[1]);
+            if (!Number.isFinite(percent) || percent === lastPercent) continue;
+            lastPercent = percent;
+            resetStall();
+            reportProgress(percent / 100);
+          }
+        },
+      });
+      req.onProgress?.(0.95);
 
       const raw = await readFile(`${outPrefix}.json`, 'utf8');
       const json = JSON.parse(raw) as WhisperCppJson;
@@ -101,7 +155,24 @@ export class LocalWhisperProvider implements TranscriptionProvider {
         segments,
         speakers: [],
       };
+    } catch (err) {
+      if (stalled) {
+        // Deterministic: the same file on the same machine will stall again,
+        // so retrying only burns another stall window. The job system honours
+        // `retryable: false` and stops after this attempt instead of spending
+        // three times as long reaching the same place.
+        throw new ProviderError(
+          `whisper.cpp stopped reporting progress for ${Math.round(stallMs / 60000)} minutes and was stopped` +
+            (lastPercent >= 0 ? ` at ${lastPercent}%` : ' before it started'),
+          this.id,
+          'stalled',
+          false,
+        );
+      }
+      throw err;
     } finally {
+      if (stallTimer) clearTimeout(stallTimer);
+      req.signal?.removeEventListener('abort', onOuterAbort);
       await rm(`${outPrefix}.json`, { force: true }).catch(() => {});
     }
   }

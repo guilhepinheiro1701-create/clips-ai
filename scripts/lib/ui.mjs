@@ -21,8 +21,17 @@ export const ok = (msg) => console.log(`    ${green('OK')} ${msg}`);
 export const warn = (msg) => console.log(`    ${yellow('!')}  ${msg}`);
 export const info = (msg) => console.log(`       ${dim(msg)}`);
 
+/**
+ * What `bail` calls itself. Each script sets this once, so the update script
+ * does not announce that "setup" stopped.
+ */
+let programName = 'Setup';
+export const setProgramName = (name) => {
+  programName = name;
+};
+
 export function bail(message, fixes = []) {
-  console.log(`\n${red(bold('Setup stopped.'))} ${message}\n`);
+  console.log(`\n${red(bold(`${programName} stopped.`))} ${message}\n`);
   for (const fix of fixes) console.log(`  -> ${fix}`);
   console.log();
   process.exit(1);

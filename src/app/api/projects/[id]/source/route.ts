@@ -6,6 +6,7 @@
  * Range requests are forwarded so seeking works.
  */
 import { Readable } from 'node:stream';
+import { createHash } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { requireUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
@@ -46,7 +47,29 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     const meta = await storage.head(key);
     if (!meta) throw errors.notFound('Video file');
 
-    const rangeHeader = req.headers.get('range');
+    // Which file this URL serves changes the moment the preview proxy is
+    // ready: a 250 MB original becomes a much smaller re-encode under the same
+    // address. A player mid-way through the original then asks for a byte
+    // offset past the end of the preview and gets a 416 — or worse, splices
+    // cached bytes from the two files together. An ETag that covers the key
+    // and its size is what lets the browser notice the swap.
+    const etag = `"${createHash('sha1')
+      .update(`${key}:${meta.sizeBytes}:${meta.lastModified.getTime()}`)
+      .digest('hex')
+      .slice(0, 16)}"`;
+
+    if (req.headers.get('if-none-match') === etag) {
+      return new Response(null, { status: 304, headers: { etag, 'accept-ranges': 'bytes' } });
+    }
+
+    // If-Range is exactly the mechanism for this: the player says "only honour
+    // my byte range if the file is still the one I started reading". When it
+    // is not, the whole file comes back instead of a 416, and playback
+    // restarts against the new file rather than breaking.
+    const ifRange = req.headers.get('if-range');
+    const rangeStillValid = !ifRange || ifRange === etag;
+
+    const rangeHeader = rangeStillValid ? req.headers.get('range') : null;
     if (rangeHeader) {
       const match = /bytes=(\d*)-(\d*)/.exec(rangeHeader);
       if (match) {
@@ -61,7 +84,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
         if (!Number.isFinite(start) || start >= size || start > end) {
           return new Response(null, {
             status: 416,
-            headers: { 'content-range': `bytes */${size}`, 'accept-ranges': 'bytes' },
+            headers: { 'content-range': `bytes */${size}`, 'accept-ranges': 'bytes', etag },
           });
         }
 
@@ -74,6 +97,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
             'content-length': String(end - start + 1),
             'content-range': `bytes ${start}-${end}/${size}`,
             'accept-ranges': 'bytes',
+            etag,
             'cache-control': 'private, max-age=600',
           },
         });
@@ -86,6 +110,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
         'content-type': contentType,
         'content-length': String(meta.sizeBytes),
         'accept-ranges': 'bytes',
+        etag,
         'cache-control': 'private, max-age=600',
       },
     });

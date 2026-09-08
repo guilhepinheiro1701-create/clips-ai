@@ -20,7 +20,8 @@
     "doctor": "tsx scripts/doctor.ts",
     "restart": "bash scripts/restart-dev-server.sh",
     "setup": "node scripts/setup.mjs",
-    "setup:ai": "node scripts/setup-ai.mjs"
+    "setup:ai": "node scripts/setup-ai.mjs",
+    "update": "node scripts/update.mjs"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

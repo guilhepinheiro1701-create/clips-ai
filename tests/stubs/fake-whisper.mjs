@@ -20,6 +20,15 @@ if (argv.includes('--help')) {
   process.exit(0);
 }
 
+// Modes the tests drive it with, via env rather than new flags the real
+// binary would not have.
+const stallMs = Number(process.env.FAKE_WHISPER_STALL_MS || 0);
+const stepMs = Number(process.env.FAKE_WHISPER_STEP_MS || 0);
+
+if (process.env.FAKE_WHISPER_ARGS_OUT) {
+  writeFileSync(process.env.FAKE_WHISPER_ARGS_OUT, JSON.stringify(argv));
+}
+
 const out = flag('-of');
 if (!out) {
   console.error('fake-whisper: no -of given');
@@ -46,4 +55,26 @@ writeFileSync(
 );
 
 // The real binary logs to stderr; make sure that is tolerated.
-console.error('whisper_print_timings: total time = 123.45 ms');
+if (stallMs > 0) {
+  // Print nothing and hang, the way a wedged decode does.
+  console.error('whisper_print_progress_callback: progress =   0%');
+  setTimeout(() => process.exit(0), stallMs);
+} else {
+  // Exactly whisper.cpp's format: `%s: progress = %3d%%`.
+  const emit = (pct) =>
+    console.error(`whisper_print_progress_callback: progress = ${String(pct).padStart(3)}%`);
+  if (stepMs > 0) {
+    let pct = 0;
+    const tick = setInterval(() => {
+      pct += 25;
+      emit(pct);
+      if (pct >= 100) {
+        clearInterval(tick);
+        console.error('whisper_print_timings: total time = 123.45 ms');
+      }
+    }, stepMs);
+  } else {
+    for (const pct of [0, 25, 50, 75, 100]) emit(pct);
+    console.error('whisper_print_timings: total time = 123.45 ms');
+  }
+}

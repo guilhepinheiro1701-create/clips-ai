@@ -160,6 +160,23 @@ npm run dev             # http://localhost:3000
 
 ---
 
+## Updating
+
+```bash
+npm run update
+```
+
+Or double-click **`update.bat`** (Windows) / run **`./update.sh`**. There is no
+need to re-clone: `.env`, your videos and your clips are untracked and are
+never touched.
+
+It pulls, then runs only what the pull actually needs — dependencies when
+`package.json` changed, a schema update when `prisma/` did, and nothing at all
+when neither did. If you have uncommitted local edits it stops and shows you
+them rather than deciding for you.
+
+---
+
 ## Running the AI locally
 
 ```bash
@@ -434,6 +451,7 @@ npm run dev          # development server (worker included)
 npm run build        # production build
 npm start            # production server
 npm run worker       # standalone worker (WORKER_MODE=external)
+npm run update       # pull the latest version, keeping .env and your videos
 npm run setup:ai     # run transcription and text generation locally, offline
 npm run doctor       # check ffmpeg, database, storage and providers
 npm run restart      # rebuild-safe restart of the production server (dev helper)

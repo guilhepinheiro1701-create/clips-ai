@@ -18,8 +18,29 @@ const STUB = path.resolve('tests/stubs/fake-whisper.mjs');
 beforeEach(() => {
   process.env.LOCAL_WHISPER_PATH = STUB;
   process.env.LOCAL_WHISPER_MODEL = '/models/ggml-large-v3-turbo-q5_0.bin';
+  process.env.LOCAL_WHISPER_THREADS = '';
+  process.env.LOCAL_WHISPER_BEAM_SIZE = '';
+  process.env.LOCAL_WHISPER_STALL_MS = '';
+  process.env.LOCAL_WHISPER_TIMEOUT_MS = '';
+  delete process.env.FAKE_WHISPER_STALL_MS;
+  delete process.env.FAKE_WHISPER_STEP_MS;
   resetEnvCache();
 });
+
+/** Capture the argv the provider hands the binary. */
+async function argsUsedBy(run: () => Promise<unknown>): Promise<string[]> {
+  const argsFile = `/tmp/clipforge-args-${Date.now()}-${Math.random().toString(36).slice(2)}.json`;
+  process.env.FAKE_WHISPER_ARGS_OUT = argsFile;
+  try {
+    await run();
+    const { readFileSync } = await import('node:fs');
+    return JSON.parse(readFileSync(argsFile, 'utf8'));
+  } finally {
+    delete process.env.FAKE_WHISPER_ARGS_OUT;
+    const { rmSync } = await import('node:fs');
+    rmSync(argsFile, { force: true });
+  }
+}
 
 const request = {
   audioPath: '/tmp/audio.wav',
@@ -93,6 +114,90 @@ describe('local whisper.cpp transcription', () => {
     expect(seen.at(-1)).toBe(1);
     // Monotonic: a progress bar that goes backwards reads as a bug.
     expect([...seen].sort((a, b) => a - b)).toEqual(seen);
+  });
+
+  describe('not a black box, and not single-threaded', () => {
+    it('reports whisper.cpp\'s own progress as it decodes', async () => {
+      const seen: number[] = [];
+      await new LocalWhisperProvider().transcribe({ ...request, onProgress: (f) => seen.push(f) });
+
+      // The stub walks 0 -> 100; every step must reach the caller, because a
+      // bar that only moves at the end is what made a slow run look hung.
+      expect(seen).toContain(0.25);
+      expect(seen).toContain(0.5);
+      expect(seen).toContain(0.75);
+      expect(seen.length).toBeGreaterThanOrEqual(4);
+      expect([...seen].sort((a, b) => a - b)).toEqual(seen);
+      expect(seen.at(-1)).toBe(1);
+    });
+
+    it('asks whisper.cpp to print progress at all', async () => {
+      const args = await argsUsedBy(() => new LocalWhisperProvider().transcribe(request));
+      expect(args).toContain('-pp');
+    });
+
+    it('uses every core, not whisper.cpp\'s default of four', async () => {
+      const args = await argsUsedBy(() => new LocalWhisperProvider().transcribe(request));
+      const threads = Number(args[args.indexOf('-t') + 1]);
+      const cores = (await import('node:os')).availableParallelism();
+      expect(threads).toBe(cores);
+    });
+
+    it('lets the thread count be pinned', async () => {
+      process.env.LOCAL_WHISPER_THREADS = '3';
+      resetEnvCache();
+      const args = await argsUsedBy(() => new LocalWhisperProvider().transcribe(request));
+      expect(args[args.indexOf('-t') + 1]).toBe('3');
+    });
+
+    it('leaves beam search alone unless asked, then passes it through', async () => {
+      const untouched = await argsUsedBy(() => new LocalWhisperProvider().transcribe(request));
+      expect(untouched).not.toContain('-bs');
+
+      process.env.LOCAL_WHISPER_BEAM_SIZE = '1';
+      resetEnvCache();
+      const greedy = await argsUsedBy(() => new LocalWhisperProvider().transcribe(request));
+      expect(greedy[greedy.indexOf('-bs') + 1]).toBe('1');
+      expect(greedy[greedy.indexOf('-bo') + 1]).toBe('1');
+    });
+  });
+
+  describe('a wedged run', () => {
+    it('gives up on a stall instead of sitting there', async () => {
+      process.env.LOCAL_WHISPER_STALL_MS = '1200';
+      process.env.FAKE_WHISPER_STALL_MS = '30000';
+      resetEnvCache();
+
+      const started = Date.now();
+      const err = await new LocalWhisperProvider().transcribe(request).catch((e) => e);
+      const waited = Date.now() - started;
+
+      expect(err).toBeInstanceOf(ProviderError);
+      expect(err.code).toBe('stalled');
+      // Stopped on the stall window, not on the stub's 30s lifetime.
+      expect(waited).toBeLessThan(10_000);
+    });
+
+    it('does not ask the job system to retry a stall', async () => {
+      process.env.LOCAL_WHISPER_STALL_MS = '1200';
+      process.env.FAKE_WHISPER_STALL_MS = '30000';
+      resetEnvCache();
+
+      const err = await new LocalWhisperProvider().transcribe(request).catch((e) => e);
+      // Three attempts at a deterministic stall is how one hour became three.
+      expect(err.retryable).toBe(false);
+      expect(err.message).toMatch(/progress/i);
+    });
+
+    it('keeps waiting while progress is still arriving', async () => {
+      // Steps every 400ms with a 1.5s stall window: slow, but alive.
+      process.env.LOCAL_WHISPER_STALL_MS = '1500';
+      process.env.FAKE_WHISPER_STEP_MS = '400';
+      resetEnvCache();
+
+      const result = await new LocalWhisperProvider().transcribe(request);
+      expect(result.segments).toHaveLength(2);
+    });
   });
 
   it('surfaces a binary that is not there instead of hanging', async () => {
