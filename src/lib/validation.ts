@@ -51,7 +51,7 @@ export const processingOptionsSchema = z.object({
   captionPreset: z.string().trim().min(1).max(40).default('viral'),
   intensity: z.enum(['balanced', 'strict', 'broad']).default('balanced'),
   focus: z
-    .enum(['auto', 'education', 'entertainment', 'interview', 'podcast', 'motivation', 'product'])
+    .enum(['auto', 'education', 'entertainment', 'gameplay', 'interview', 'podcast', 'motivation', 'product', 'vlog'])
     .default('auto'),
   weights: scoreWeightsSchema,
   applyBrandKit: z.boolean().default(true),

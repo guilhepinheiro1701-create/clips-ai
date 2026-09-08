@@ -24,6 +24,7 @@ beforeEach(() => {
   process.env.LOCAL_WHISPER_TIMEOUT_MS = '';
   delete process.env.FAKE_WHISPER_STALL_MS;
   delete process.env.FAKE_WHISPER_STEP_MS;
+  delete process.env.FAKE_WHISPER_SUBWORD;
   resetEnvCache();
 });
 
@@ -114,6 +115,52 @@ describe('local whisper.cpp transcription', () => {
     expect(seen.at(-1)).toBe(1);
     // Monotonic: a progress bar that goes backwards reads as a bug.
     expect([...seen].sort((a, b) => a - b)).toEqual(seen);
+  });
+
+  describe('sub-word tokens', () => {
+    beforeEach(() => {
+      process.env.FAKE_WHISPER_SUBWORD = '1';
+    });
+
+    it('rebuilds whole words from whisper\'s token pieces', async () => {
+      const result = await new LocalWhisperProvider().transcribe(request);
+      const words = result.segments.flatMap((seg) => seg.words ?? []).map((w) => w.w);
+
+      // The captions that prompted this read "imp rensa" and "proc ur ando".
+      expect(words).toEqual([
+        'Tem', 'muita', 'gente', 'de', 'imprensa', 'procurando,',
+        'mas', 'a', 'gente', 'construiu.',
+      ]);
+      expect(words.join(' ')).not.toMatch(/\bproc\b|\bur\b|\bando\b|\bimp\b|\brensa\b/);
+    });
+
+    it('spans a rejoined word from its first piece to its last', async () => {
+      const result = await new LocalWhisperProvider().transcribe(request);
+      const words = result.segments.flatMap((seg) => seg.words ?? []);
+
+      // "procurando," is  proc(1450-1650) ur(1650-1750) ando(1750-1950) ,(1950-1960)
+      const procurando = words.find((w) => w.w.startsWith('procurando'));
+      expect(procurando).toMatchObject({ s: 1.45, e: 1.96 });
+
+      const imprensa = words.find((w) => w.w === 'imprensa');
+      expect(imprensa).toMatchObject({ s: 1.0, e: 1.45 });
+    });
+
+    it('attaches punctuation to the word it belongs to', async () => {
+      const result = await new LocalWhisperProvider().transcribe(request);
+      const words = result.segments.flatMap((seg) => seg.words ?? []).map((w) => w.w);
+      // A lone "," as its own caption word is what the old code produced.
+      expect(words).not.toContain(',');
+      expect(words).not.toContain('.');
+    });
+
+    it('keeps the segment text and the karaoke words in agreement', async () => {
+      const result = await new LocalWhisperProvider().transcribe(request);
+      for (const segment of result.segments) {
+        expect(segment.text).toBe((segment.words ?? []).map((w) => w.w).join(' '));
+      }
+      expect(result.fullText).toBe('Tem muita gente de imprensa procurando, mas a gente construiu.');
+    });
   });
 
   describe('not a black box, and not single-threaded', () => {

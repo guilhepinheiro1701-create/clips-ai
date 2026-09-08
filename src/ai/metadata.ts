@@ -117,6 +117,8 @@ const FOCUS_TAGS: Record<ContentFocus, string[]> = {
   podcast: ['podcast', 'podcastclips', 'talkshow'],
   motivation: ['motivation', 'mindset', 'success', 'discipline'],
   product: ['product', 'startup', 'business', 'saas'],
+  gameplay: ['gaming', 'gameplay', 'gamer', 'clutch'],
+  vlog: ['vlog', 'dayinmylife', 'behindthescenes'],
 };
 
 export function generateHashtags(text: string, focus: ContentFocus = 'auto', limit = 6): string[] {

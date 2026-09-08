@@ -36,12 +36,24 @@ if (!out) {
 }
 
 // One row per token, millisecond offsets — exactly whisper.cpp's -oj -ml 1.
-const tokens = [
-  ['This', 0, 320], ['is', 320, 460], ['the', 460, 600], ['first', 600, 900],
-  ['sentence.', 900, 1400],
-  ['And', 1600, 1800], ['here', 1800, 2050], ['is', 2050, 2200],
-  ['another', 2200, 2700], ['one.', 2700, 3100],
-];
+// A leading space is how whisper marks the start of a word; a token without
+// one continues the word before it.
+const tokens = process.env.FAKE_WHISPER_SUBWORD
+  ? // Real sub-word output, taken from a caption that came out broken:
+    // "imprensa" and "procurando" arrive in pieces, punctuation unspaced.
+    [
+      [' Tem', 0, 300], [' muita', 300, 600], [' gente', 600, 900], [' de', 900, 1000],
+      [' imp', 1000, 1200], ['rensa', 1200, 1450],
+      [' proc', 1450, 1650], ['ur', 1650, 1750], ['ando', 1750, 1950], [',', 1950, 1960],
+      [' mas', 2000, 2150], [' a', 2150, 2200], [' gente', 2200, 2500],
+      [' constru', 2500, 2800], ['iu', 2800, 3000], ['.', 3000, 3010],
+    ]
+  : [
+      [' This', 0, 320], [' is', 320, 460], [' the', 460, 600], [' first', 600, 900],
+      [' sentence', 900, 1350], ['.', 1350, 1400],
+      [' And', 1600, 1800], [' here', 1800, 2050], [' is', 2050, 2200],
+      [' another', 2200, 2700], [' one', 2700, 3050], ['.', 3050, 3100],
+    ];
 
 writeFileSync(
   `${out}.json`,
@@ -49,7 +61,7 @@ writeFileSync(
     result: { language: flag('-l') ?? 'en' },
     transcription: tokens.map(([text, from, to]) => ({
       offsets: { from, to },
-      text: ` ${text}`,
+      text,
     })),
   }),
 );

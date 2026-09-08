@@ -44,6 +44,8 @@ const LANGUAGES = [
 const FOCUS_OPTIONS = [
   { value: 'auto', label: 'Auto' },
   { value: 'podcast', label: 'Podcast' },
+  { value: 'gameplay', label: 'Gameplay' },
+  { value: 'vlog', label: 'Vlog' },
   { value: 'interview', label: 'Interview' },
   { value: 'education', label: 'Education' },
   { value: 'motivation', label: 'Motivation' },

@@ -59,6 +59,9 @@ export class LocalWhisperProvider implements TranscriptionProvider {
       // Without this the run is a black box: no output at all until it
       // finishes, so a slow transcription is indistinguishable from a hung one.
       '-pp',
+      // Belt and braces with the re-joining above: ask whisper.cpp to break on
+      // word boundaries rather than token boundaries to begin with.
+      '-sow',
     ];
     // Beam search is the other half of the cost. Five candidates is whisper's
     // default and the most accurate; on a CPU it roughly doubles the work, so
@@ -118,15 +121,37 @@ export class LocalWhisperProvider implements TranscriptionProvider {
       }
 
       const segments: TranscriptSegmentData[] = [];
-      // `-ml 1` emits one token per row; regroup into sentence-ish segments.
       let current: TranscriptSegmentData | null = null;
+
+      /**
+       * `-ml 1` makes whisper.cpp emit one *token* per row, and its tokens are
+       * sub-word pieces: "procurando" arrives as " proc", "ur", "ando".
+       * Whisper marks a word start with a leading space, so trimming each row
+       * before using it threw away the only thing distinguishing a new word
+       * from the middle of one — which is how captions ended up reading
+       * "proc ur ando". Punctuation arrives the same way, unspaced, and so
+       * attaches to the word it belongs to by exactly the same rule.
+       */
       for (const row of rows) {
         const from = (row.offsets?.from ?? 0) / 1000;
         const to = (row.offsets?.to ?? 0) / 1000;
-        const text = (row.text ?? '').trim();
-        if (!text) continue;
+        const raw = row.text ?? '';
+        const token = raw.trim();
+        if (!token) continue;
 
-        if (!current || to - current.start > 8 || /[.!?…]$/.test(current.text)) {
+        const words = (current?.words ?? []) as TranscriptWord[];
+        if (current && words.length && !/^\s/.test(raw)) {
+          const last = words[words.length - 1];
+          last.w += token;
+          last.e = round(to, 3);
+          current.end = round(to, 3);
+          continue;
+        }
+
+        // Break the segment on a completed sentence, or when it has run long.
+        const previous = words[words.length - 1];
+        const sentenceEnded = previous ? /[.!?…]$/.test(previous.w) : false;
+        if (!current || sentenceEnded || to - current.start > 8) {
           current = {
             index: segments.length,
             start: round(from, 3),
@@ -139,8 +164,13 @@ export class LocalWhisperProvider implements TranscriptionProvider {
           segments.push(current);
         }
         current.end = round(to, 3);
-        current.text = current.text ? `${current.text} ${text}` : text;
-        (current.words as TranscriptWord[]).push({ w: text, s: round(from, 3), e: round(to, 3) });
+        (current.words as TranscriptWord[]).push({ w: token, s: round(from, 3), e: round(to, 3) });
+      }
+
+      // Derive the text from the words rather than accumulating it separately,
+      // so the caption line and the karaoke timings can never disagree.
+      for (const segment of segments) {
+        segment.text = (segment.words as TranscriptWord[]).map((w) => w.w).join(' ');
       }
 
       req.onProgress?.(1);

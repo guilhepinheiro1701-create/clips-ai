@@ -31,6 +31,7 @@ import { notificationService } from '@/services/notifications';
 import { usageService } from '@/services/usage';
 import { detectScenes, extractFrame, hasFfmpeg } from '@/video/ffmpeg';
 import { getSubjectDetector } from '@/video/saliency';
+import { nicheProfile } from '@/ai/niche';
 import { planReframe } from '@/video/reframe';
 import { CommandCancelledError } from '@/video/process';
 import { buildClipCaptions } from '@/lib/captions/build';
@@ -272,6 +273,19 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       onProgress: report,
       onDegraded: (reason) => void noteDegraded(reason),
     });
+    // Say what the video was taken to be and why. A niche silently changing
+    // clip length and scoring is the kind of thing that looks like a bug when
+    // it is not explained.
+    if (analysis.niche.applied) {
+      await logJob(
+        ctx.jobId,
+        'info',
+        `Detected ${analysis.niche.label} (${Math.round(analysis.niche.confidence * 100)}% confidence` +
+          `${analysis.niche.reasons.length ? `: ${analysis.niche.reasons.slice(0, 2).join(', ')}` : ''}). ` +
+          analysis.niche.rationale,
+        'analyze',
+      );
+    }
     await logJob(
       ctx.jobId,
       'info',
@@ -396,6 +410,15 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           );
         }
 
+        // A talking head and a gameplay capture want opposite tracking: one
+        // should hold still and ignore small movement, the other has to keep
+        // up or it frames the wrong half of the screen. Falls back to the
+        // reframer's own defaults when no niche was established.
+        const framing =
+          analysis?.niche.applied && analysis.niche.niche !== 'unknown'
+            ? nicheProfile(analysis.niche.niche).reframe
+            : null;
+
         const plan = planReframe({
           aspectRatio: options.aspectRatio,
           sourceWidth: probed.width,
@@ -403,6 +426,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           detections,
           start: clip.start,
           end: clip.end,
+          ...(framing ? { smoothing: framing.responsiveness, tolerancePx: framing.tolerancePx } : {}),
         });
 
         await prisma.clip.update({

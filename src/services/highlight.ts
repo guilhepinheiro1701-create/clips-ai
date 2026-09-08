@@ -20,6 +20,7 @@ import type {
   TranscriptSegmentData,
 } from '@/types';
 import { round } from '@/lib/utils';
+import { biasDuration, biasWeights, detectNiche, nicheProfile, type Niche, type NicheDetection } from '@/ai/niche';
 
 export interface AnalyzeInput {
   segments: TranscriptSegmentData[];
@@ -39,18 +40,96 @@ export interface AnalyzeResult {
   rejected: Array<{ candidate: ClipCandidate; reason: string }>;
   provider: string;
   llmRefined: boolean;
+  /** What the video was taken to be, and what that changed. */
+  niche: NicheDetection & { applied: boolean; label: string | null; rationale: string | null };
 }
 
 /** How many top candidates get sent to the LLM. Bounded to control cost. */
 const LLM_REFINE_LIMIT = 18;
 
+/** ContentFocus values that name a niche outright. The rest fall back to detection. */
+const FOCUS_AS_NICHE: Partial<Record<ProcessingOptions['focus'], Niche>> = {
+  education: 'education',
+  gameplay: 'gameplay',
+  interview: 'interview',
+  podcast: 'podcast',
+  motivation: 'motivation',
+  product: 'product',
+  vlog: 'vlog',
+};
+
+/**
+ * Decide what kind of video this is, and fold that into the options.
+ *
+ * An explicit focus is an instruction and is used as-is; only "auto" detects.
+ * Either way the profile is applied the same, so choosing "Podcast" by hand
+ * and having it detected give the same clips.
+ */
+function resolveNiche(
+  input: AnalyzeInput,
+  segments: TranscriptSegmentData[],
+  scenes: Scene[],
+  videoDurationSec: number,
+): { options: ProcessingOptions; niche: AnalyzeResult['niche'] } {
+  const { options } = input;
+
+  const transcript = segments.map((s) => s.text).join(' ');
+  const speakers = new Set(segments.map((s) => s.speaker).filter(Boolean));
+  const spokenSec = segments.reduce((sum, s) => sum + Math.max(0, s.end - s.start), 0);
+  const minutes = Math.max(videoDurationSec / 60, 1 / 60);
+
+  const chosen = FOCUS_AS_NICHE[options.focus];
+  const detection: NicheDetection = chosen
+    ? { niche: chosen, confidence: 1, scores: {} as never, reasons: ['you chose this focus'] }
+    : detectNiche({
+        transcript,
+        durationSec: videoDurationSec,
+        speakerCount: speakers.size,
+        sceneChangesPerMin: scenes.length / minutes,
+        speechRatio: videoDurationSec > 0 ? Math.min(1, spokenSec / videoDurationSec) : 0,
+        wordsPerMinute: transcript.split(/\s+/).filter(Boolean).length / minutes,
+      });
+
+  if (detection.niche === 'unknown') {
+    return {
+      options,
+      niche: { ...detection, applied: false, label: null, rationale: null },
+    };
+  }
+
+  const profile = nicheProfile(detection.niche);
+  const duration = biasDuration(detection.niche, {
+    min: options.minDurationSec,
+    max: options.maxDurationSec,
+  });
+
+  return {
+    options: {
+      ...options,
+      weights: biasWeights(options.weights, detection.niche),
+      minDurationSec: duration.min,
+      maxDurationSec: duration.max,
+    },
+    niche: { ...detection, applied: true, label: profile.label, rationale: profile.rationale },
+  };
+}
+
 export class HighlightService {
   async analyze(input: AnalyzeInput): Promise<AnalyzeResult> {
-    const { segments, scenes, videoDurationSec, options, transcriptionConfidence } = input;
+    const { segments, scenes, videoDurationSec, transcriptionConfidence } = input;
 
     if (!segments.length) {
-      return { candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false };
+      return {
+        candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false,
+        niche: { niche: 'unknown', confidence: 0, scores: {} as never, reasons: [], applied: false, label: null, rationale: null },
+      };
     }
+
+    // --- 0. What kind of video is this? ----------------------------------
+    // A podcast and a gameplay recording want opposite treatment, and until
+    // this the pipeline treated them identically. The detection runs off what
+    // has already been extracted, so it costs nothing extra.
+    const { options, niche } = resolveNiche(input, segments, scenes, videoDurationSec);
 
     // --- 1. Candidate windows -------------------------------------------
     const windows = buildCandidates(segments, {
@@ -61,7 +140,7 @@ export class HighlightService {
     });
 
     if (!windows.length) {
-      return { candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false };
+      return { candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false, niche };
     }
 
     const pauses = findSpeechPauses(segments);
@@ -171,7 +250,7 @@ export class HighlightService {
 
     input.onProgress?.(1);
 
-    return { candidates, selected, rejected, provider: provider.id, llmRefined };
+    return { candidates, selected, rejected, provider: provider.id, llmRefined, niche };
   }
 }
 

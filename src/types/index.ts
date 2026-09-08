@@ -269,10 +269,12 @@ export type ContentFocus =
   | 'auto'
   | 'education'
   | 'entertainment'
+  | 'gameplay'
   | 'interview'
   | 'podcast'
   | 'motivation'
-  | 'product';
+  | 'product'
+  | 'vlog';
 
 export interface ProcessingOptions {
   language: string;
