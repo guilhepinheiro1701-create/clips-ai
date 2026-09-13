@@ -95,14 +95,6 @@ export function DashboardView() {
       <PageHeader
         title="Home"
         description="Your projects, processing status and this month's usage."
-        actions={
-          <Button asChild variant="gradient">
-            <Link href="/projects/new">
-              <Plus className="size-4" />
-              Create new project
-            </Link>
-          </Button>
-        }
       />
 
       {/* Stats */}
@@ -237,7 +229,7 @@ export function DashboardView() {
             title="No projects yet"
             description="Create your first AI-powered clip from a long-form video."
             action={
-              <Button asChild variant="gradient">
+              <Button asChild>
                 <Link href="/projects/new">
                   <Plus className="size-4" />
                   Create project
@@ -271,21 +263,29 @@ function StatCard({
   progress?: number;
 }) {
   return (
-    <Card>
-      <CardContent className="p-5">
-        <div className="flex items-start justify-between">
-          <span className="text-xs font-medium text-muted-foreground">{label}</span>
-          <Icon className="size-4 text-muted-foreground/60" />
+    // h-full with the footer pushed down keeps the four cards' baselines in
+    // line even though only two of them carry a progress bar.
+    <Card className="h-full transition-shadow hover:shadow-md">
+      <CardContent className="flex h-full flex-col p-5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium text-muted-foreground">{label}</span>
+          <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
+            <Icon className="size-4" />
+          </span>
         </div>
-        <p className="mt-2 text-2xl font-semibold tabular tracking-tight">{value}</p>
-        {progress !== undefined && (
-          <Progress
-            value={progress}
-            className="mt-3 h-1"
-            indicatorClassName={cn(progress >= 90 && 'bg-destructive bg-none')}
-          />
-        )}
-        {hint && <p className="mt-2 text-xs text-muted-foreground">{hint}</p>}
+
+        <p className="mt-3 text-3xl font-semibold tabular leading-none tracking-tight">{value}</p>
+
+        <div className="mt-auto space-y-2 pt-4">
+          {progress !== undefined && (
+            <Progress
+              value={progress}
+              className="h-1.5"
+              indicatorClassName={cn(progress >= 90 && 'bg-destructive bg-none')}
+            />
+          )}
+          {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+        </div>
       </CardContent>
     </Card>
   );

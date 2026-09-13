@@ -9,6 +9,7 @@
  */
 import { useEffect, useState } from 'react';
 import { ChevronDown, FlaskConical, X } from 'lucide-react';
+import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { Capabilities } from '@/types';
@@ -39,10 +40,9 @@ export function DemoModeBanner({ capabilities }: { capabilities: Capabilities })
   };
 
   return (
-    <div className="border-b border-warning/25 bg-warning/10">
-      <div className="mx-auto flex max-w-7xl items-start gap-3 px-4 py-2.5 sm:px-6 lg:px-8">
-        <FlaskConical className="mt-0.5 size-4 shrink-0 text-warning" />
-
+    <Alert variant="warning" className="mb-6">
+      <FlaskConical />
+      <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="text-sm font-medium">Demo mode</span>
@@ -82,6 +82,6 @@ export function DemoModeBanner({ capabilities }: { capabilities: Capabilities })
           <X className="size-3.5" />
         </Button>
       </div>
-    </div>
+    </Alert>
   );
 }

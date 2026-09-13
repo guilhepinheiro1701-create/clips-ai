@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { LogOut, Menu, Moon, Plus, Sun, User as UserIcon, X } from 'lucide-react';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -175,11 +176,17 @@ export function AppShell({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
-                className="flex size-8 items-center justify-center rounded-full text-xs font-semibold text-white transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-                style={{ backgroundColor: user.avatarColor }}
+                className="rounded-full ring-offset-background transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 aria-label="Account menu"
               >
-                {initials || <UserIcon className="size-4" />}
+                <Avatar className="size-8 ring-1 ring-border">
+                  <AvatarFallback
+                    className="text-white"
+                    style={{ backgroundColor: user.avatarColor }}
+                  >
+                    {initials || <UserIcon className="size-4" />}
+                  </AvatarFallback>
+                </Avatar>
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
@@ -203,9 +210,14 @@ export function AppShell({
           </DropdownMenu>
         </header>
 
-        <DemoModeBanner capabilities={capabilities} />
-
-        <main className="min-h-[calc(100dvh-3.5rem)] px-4 py-6 sm:px-6 lg:px-8">{children}</main>
+        {/* One container for every page, so content lines up from screen to
+            screen instead of each page choosing its own width and gutter. */}
+        <main className="min-h-[calc(100dvh-3.5rem)] px-4 py-6 sm:px-6 lg:px-8">
+          <div className="mx-auto w-full max-w-[88rem]">
+            <DemoModeBanner capabilities={capabilities} />
+            {children}
+          </div>
+        </main>
       </div>
     </div>
   );

@@ -33,19 +33,40 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
+/**
+ * Which nav item the current route belongs to.
+ *
+ * The most specific match wins. Matching each item independently lit two at
+ * once on /projects/new — "Projects" claimed it by prefix while "New project"
+ * claimed it exactly — and every fix for that ends up as a special case per
+ * route. Comparing candidates against each other needs no special cases.
+ */
+export function activeHref(pathname: string, items: NavItem[] = NAV_ITEMS): string | null {
+  let best: NavItem | null = null;
+
+  for (const item of items) {
+    const matches = item.prefix
+      ? pathname === item.href || pathname.startsWith(`${item.href}/`)
+      : pathname === item.href;
+    if (!matches) continue;
+    if (!best || item.href.length > best.href.length) best = item;
+  }
+
+  return best?.href ?? null;
+}
+
 export function isActive(pathname: string, item: NavItem): boolean {
-  if (item.href === '/projects/new') return pathname === '/projects/new';
-  if (item.prefix) return pathname === item.href || pathname.startsWith(`${item.href}/`);
-  return pathname === item.href;
+  return activeHref(pathname) === item.href;
 }
 
 export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname() ?? '';
+  const current = activeHref(pathname);
 
   return (
     <nav className="flex flex-col gap-0.5" aria-label="Main">
       {NAV_ITEMS.map((item) => {
-        const active = isActive(pathname, item);
+        const active = current === item.href;
         const Icon = item.icon;
         return (
           <Link
