@@ -11,7 +11,7 @@ import { json, parseBody, route } from '@/lib/api';
 import { AppError, errors } from '@/lib/errors';
 import { requireOwnedClip } from '@/services/projects';
 import { getStorage } from '@/storage';
-import { getSubjectDetector } from '@/video/saliency';
+import { getSubjectDetector } from '@/video/subject';
 import { manualPlan, planReframe } from '@/video/reframe';
 import { hasFfmpeg } from '@/video/ffmpeg';
 import { clipSelect, toClipDto } from '@/services/clips';

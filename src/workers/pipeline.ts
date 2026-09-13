@@ -30,7 +30,7 @@ import { highlightService } from '@/services/highlight';
 import { notificationService } from '@/services/notifications';
 import { usageService } from '@/services/usage';
 import { detectScenes, extractFrame, hasFfmpeg } from '@/video/ffmpeg';
-import { getSubjectDetector } from '@/video/saliency';
+import { getSubjectDetector } from '@/video/subject';
 import { nicheProfile } from '@/ai/niche';
 import { planReframe } from '@/video/reframe';
 import { CommandCancelledError } from '@/video/process';

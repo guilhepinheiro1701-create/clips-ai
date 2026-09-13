@@ -79,6 +79,9 @@ const schema = z.object({
   OPENAI_TRANSCRIBE_MODEL: str('whisper-1'),
   DEEPGRAM_API_KEY: str(),
   DEEPGRAM_MODEL: str('nova-2'),
+  // Find faces rather than guessing the subject from detail and motion.
+  FACE_DETECTION: bool(true),
+
   LOCAL_WHISPER_PATH: str(),
   LOCAL_WHISPER_MODEL: str(),
   // 0 means "use every core". whisper.cpp's own default is 4 whatever the

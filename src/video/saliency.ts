@@ -39,15 +39,20 @@ const GRID_H = 36;
 /** Decode raw gray8 frames from ffmpeg into per-frame Uint8Array planes. */
 export async function sampleGrayFrames(
   input: DetectSubjectsInput,
+  size?: { width: number; height: number },
 ): Promise<{ frames: Uint8Array[]; width: number; height: number; fps: number }> {
   const fps = input.fps ?? 2;
+  // Saliency works on a 64x36 grid; face detection needs enough pixels for a
+  // 24x24 window to land on a head, so it asks for a bigger one.
+  const gridW = size?.width ?? GRID_W;
+  const gridH = size?.height ?? GRID_H;
 
   const args = [
     '-hide_banner', '-nostdin', '-loglevel', 'error',
     '-ss', String(Math.max(0, input.start)),
     '-i', input.filePath,
     '-t', String(Math.max(0.1, input.duration)),
-    '-vf', `fps=${fps},scale=${GRID_W}:${GRID_H}:flags=area`,
+    '-vf', `fps=${fps},scale=${gridW}:${gridH}:flags=area`,
     '-pix_fmt', 'gray',
     '-f', 'rawvideo',
     '-',
@@ -60,14 +65,14 @@ export async function sampleGrayFrames(
     maxStdoutBytes: 64 * 1024 * 1024,
   });
 
-  const frameSize = GRID_W * GRID_H;
+  const frameSize = gridW * gridH;
   const count = Math.floor(stdout.length / frameSize);
   const frames: Uint8Array[] = [];
   for (let i = 0; i < count; i++) {
     frames.push(new Uint8Array(stdout.subarray(i * frameSize, (i + 1) * frameSize)));
   }
 
-  return { frames, width: GRID_W, height: GRID_H, fps };
+  return { frames, width: gridW, height: gridH, fps };
 }
 
 /** Sobel-style gradient magnitude — high where there is facial detail. */
@@ -304,13 +309,3 @@ export class SaliencySubjectDetector implements SubjectDetector {
   }
 }
 
-let detector: SubjectDetector = new SaliencySubjectDetector();
-
-export function getSubjectDetector(): SubjectDetector {
-  return detector;
-}
-
-/** Registration point for a real face-detection model. */
-export function setSubjectDetector(next: SubjectDetector) {
-  detector = next;
-}
