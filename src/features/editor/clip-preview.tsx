@@ -12,7 +12,7 @@
  * the rest of the source.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Loader2, Maximize2, Pause, Play, Volume2, VolumeX } from 'lucide-react';
+import { Loader2, Maximize2, Pause, Play, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { CaptionOverlay } from './caption-overlay';
@@ -42,7 +42,9 @@ export interface ClipPreviewProps {
 }
 
 /** Height budget for the preview box. Width is derived from it. */
-const PREVIEW_MAX_HEIGHT = 'min(56vh, 34rem)';
+// Leaves room for the toolbar above and the timeline below, so the whole
+// editor fits one screen. 56vh did not: the timeline ended up under the fold.
+const PREVIEW_MAX_HEIGHT = 'min(46vh, 30rem)';
 
 export function ClipPreview({
   src,
@@ -271,7 +273,12 @@ export function ClipPreview({
 
         {error && (
           <div className="absolute inset-0 grid place-items-center bg-black/85 p-6 text-center">
-            <p className="text-sm text-white/90">{error}</p>
+            <div className="flex max-w-xs flex-col items-center gap-2">
+              <span className="grid size-10 place-items-center rounded-full bg-white/10">
+                <VideoOff className="size-5 text-white/70" />
+              </span>
+              <p className="text-sm text-white/90">{error}</p>
+            </div>
           </div>
         )}
 

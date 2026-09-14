@@ -373,7 +373,12 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   const isRendered = clip.status === 'RENDERED' && clip.render?.status === 'COMPLETED';
 
   return (
-    <div className="mx-auto max-w-[100rem] space-y-4">
+    // The toolbar, the preview and the timeline all have to be on screen at
+    // once — scrolling the page to reach the timeline is what made this feel
+    // like a form rather than an editor. Height is only pinned from xl up,
+    // where the three-column layout exists; below that the panels stack and
+    // the page scrolls as normal.
+    <div className="mx-auto flex max-w-[100rem] flex-col gap-4 xl:h-[calc(100dvh-7rem)] xl:min-h-[44rem]">
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="ghost" size="sm" className="-ml-2" onClick={() => navigate(`/projects/${clip.projectId}`)}>
@@ -427,9 +432,9 @@ export function ClipEditor({ clipId }: { clipId: string }) {
       </div>
 
       {/* Main grid */}
-      <div className="grid gap-4 xl:grid-cols-[19rem_minmax(0,1fr)_20rem]">
+      <div className="grid min-h-0 flex-1 gap-4 xl:grid-cols-[19rem_minmax(0,1fr)_20rem]">
         {/* LEFT — settings */}
-        <aside className="order-2 space-y-4 xl:order-1">
+        <aside className="order-2 space-y-4 xl:order-1 xl:min-h-0 xl:overflow-y-auto xl:pr-1">
           <Card>
             <CardContent className="p-4">
               <Tabs defaultValue="captions">
@@ -480,34 +485,36 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         </aside>
 
         {/* CENTRE — preview + timeline */}
-        <main className="order-1 space-y-4 xl:order-2">
-          {source ? (
-            <ClipPreview
-              src={source.url}
-              poster={source.poster}
-              start={state.start}
-              end={state.end}
-              aspectRatio={state.aspectRatio}
-              reframe={state.reframe}
-              captions={state.captions}
-              captionStyle={state.captionStyle}
-              overlays={state.overlays}
-              zoom={state.zoom}
-              sourceWidth={source.width}
-              sourceHeight={source.height}
-              currentTime={currentTime}
-              onTimeChange={setCurrentTime}
-              playing={playing}
-              onPlayingChange={setPlaying}
-            />
-          ) : (
-            <ErrorState
-              message="The source video for this clip is not available."
-              action="It may have been deleted, or the upload never finished."
-            />
-          )}
+        <main className="order-1 flex flex-col gap-4 xl:order-2 xl:min-h-0">
+          <div className="min-h-0 flex-1">
+            {source ? (
+              <ClipPreview
+                src={source.url}
+                poster={source.poster}
+                start={state.start}
+                end={state.end}
+                aspectRatio={state.aspectRatio}
+                reframe={state.reframe}
+                captions={state.captions}
+                captionStyle={state.captionStyle}
+                overlays={state.overlays}
+                zoom={state.zoom}
+                sourceWidth={source.width}
+                sourceHeight={source.height}
+                currentTime={currentTime}
+                onTimeChange={setCurrentTime}
+                playing={playing}
+                onPlayingChange={setPlaying}
+              />
+            ) : (
+              <ErrorState
+                message="The source video for this clip is not available."
+                action="It may have been deleted, or the upload never finished."
+              />
+            )}
+          </div>
 
-          <Card>
+          <Card className="shrink-0">
             <CardContent className="p-4">
               <Timeline
                 sourceDuration={source?.duration ?? state.end}
@@ -550,19 +557,25 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         </main>
 
         {/* RIGHT — properties */}
-        <aside className="order-3 space-y-4">
+        <aside className="order-3 space-y-4 xl:min-h-0 xl:overflow-y-auto xl:pl-1">
           <Card>
             <CardContent className="p-4">
               <Tabs defaultValue="details">
+                {/* Labelled, like the Style/Frame tabs opposite. Icons alone
+                    gave these tabs no accessible name at all, so a screen
+                    reader announced three unnamed tabs. */}
                 <TabsList className="grid w-full grid-cols-3">
                   <TabsTrigger value="details">
                     <Type className="size-4" />
+                    Details
                   </TabsTrigger>
                   <TabsTrigger value="cues">
                     <Captions className="size-4" />
+                    Captions
                   </TabsTrigger>
                   <TabsTrigger value="score">
                     <Info className="size-4" />
+                    Score
                   </TabsTrigger>
                 </TabsList>
 
@@ -751,12 +764,17 @@ export function ClipEditor({ clipId }: { clipId: string }) {
 
 function EditorSkeleton() {
   return (
-    <div className="mx-auto max-w-[100rem] space-y-4">
+    // The toolbar, the preview and the timeline all have to be on screen at
+    // once — scrolling the page to reach the timeline is what made this feel
+    // like a form rather than an editor. Height is only pinned from xl up,
+    // where the three-column layout exists; below that the panels stack and
+    // the page scrolls as normal.
+    <div className="mx-auto flex max-w-[100rem] flex-col gap-4 xl:h-[calc(100dvh-7rem)] xl:min-h-[44rem]">
       <div className="flex items-center justify-between">
         <Skeleton className="h-8 w-36" />
         <Skeleton className="h-10 w-48" />
       </div>
-      <div className="grid gap-4 xl:grid-cols-[19rem_minmax(0,1fr)_20rem]">
+      <div className="grid min-h-0 flex-1 gap-4 xl:grid-cols-[19rem_minmax(0,1fr)_20rem]">
         <Skeleton className="order-2 h-[32rem] rounded-xl xl:order-1" />
         <div className="order-1 space-y-4 xl:order-2">
           <Skeleton className="mx-auto h-[26rem] w-full max-w-sm rounded-xl" />

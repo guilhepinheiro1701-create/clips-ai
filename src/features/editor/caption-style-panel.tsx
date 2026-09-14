@@ -46,8 +46,11 @@ export function CaptionStylePanel({
               )}
             >
               <span className="block text-xs font-semibold">{preset.name}</span>
+              {/* Captions are burned over video, so the sample has to sit on a
+                  dark surface whatever the app theme. On a light card, white
+                  caption text on a white background was invisible. */}
               <span
-                className="mt-1.5 block truncate text-[10px] leading-none"
+                className="mt-1.5 block truncate rounded bg-neutral-900 px-1.5 py-1 text-[10px] leading-none"
                 style={{
                   fontFamily: preset.config.fontFamily,
                   fontWeight: preset.config.fontWeight,

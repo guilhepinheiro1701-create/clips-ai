@@ -49,6 +49,7 @@ export function AppShell({
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const pathname = usePathname();
+  const isEditor = (pathname ?? '').startsWith('/clips/');
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
 
@@ -214,7 +215,10 @@ export function AppShell({
             screen instead of each page choosing its own width and gutter. */}
         <main className="min-h-[calc(100dvh-3.5rem)] px-4 py-6 sm:px-6 lg:px-8">
           <div className="mx-auto w-full max-w-[88rem]">
-            <DemoModeBanner capabilities={capabilities} />
+            {/* Not in the editor: it is a workspace where every row of pixels
+                is doing something, and a standing advisory pushes the timeline
+                off the bottom of the screen. It is on every other page. */}
+            {!isEditor && <DemoModeBanner capabilities={capabilities} />}
             {children}
           </div>
         </main>
