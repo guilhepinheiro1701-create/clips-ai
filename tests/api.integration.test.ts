@@ -300,12 +300,26 @@ describe.runIf(up)('API integration', () => {
       expect(res.status).toBe(422);
     });
 
-    it('explains why platform links are not supported', async () => {
+    it('routes a platform link to the extractor, not to the file fetcher', async () => {
+      // The YouTube *homepage*, deliberately: it is on a supported host, so it
+      // proves the routing, and it holds no video, so neither outcome starts a
+      // real download from a test run.
       const res = await alice.post(`/api/projects/${aliceProjectId}/import`, {
-        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        url: 'https://www.youtube.com/',
       });
-      expect(res.status).toBe(422);
-      expect(res.body.error.action).toMatch(/upload the file/i);
+
+      // Two legitimate outcomes, depending on whether yt-dlp is installed on
+      // the machine running this. Which one is not the point; that the link is
+      // *handled* rather than turned away for being a platform link is.
+      expect([422, 503]).toContain(res.status);
+      if (res.status === 503) {
+        expect(res.body.error.code).toBe('importer_unavailable');
+        expect(`${res.body.error.action} ${res.body.error.message}`).toMatch(/yt-dlp/i);
+      } else {
+        expect(res.body.error.action).toMatch(/single video|upload the file directly/i);
+      }
+      // What it must never be again is the old refusal.
+      expect(res.body.error.message).not.toMatch(/terms of service/i);
     });
   });
 

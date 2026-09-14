@@ -97,6 +97,19 @@ export function CreateProjectView() {
     setStep('configure');
   }, []);
 
+  /**
+   * A readable project name from a link.
+   *
+   * Only a path segment that looks like a filename is used: a YouTube link
+   * ends in "/watch", which produced projects called "watch". The real title
+   * arrives with the import and can be edited here before that.
+   */
+  const nameFromUrl = (parsed: URL): string => {
+    const last = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() ?? '');
+    if (/\.[a-z0-9]{2,5}$/i.test(last)) return last.replace(/\.[^.]+$/, '').slice(0, 120);
+    return 'Imported video';
+  };
+
   const useUrl = useCallback(() => {
     const trimmed = importUrl.trim();
     if (!trimmed) return;
@@ -105,7 +118,7 @@ export function CreateProjectView() {
       if (!/^https?:$/.test(parsed.protocol)) throw new Error('protocol');
       setFile(null);
       setFailure(null);
-      setName((current) => current || decodeURIComponent(parsed.pathname.split('/').pop() ?? '').replace(/\.[^.]+$/, '').slice(0, 120) || 'Imported video');
+      setName((current) => current || nameFromUrl(parsed));
       setStep('configure');
     } catch {
       setFailure({ title: 'Invalid URL', message: 'Enter a full http or https link to a video file.' });
@@ -219,14 +232,14 @@ export function CreateProjectView() {
 
               <TabsContent value="url" className="space-y-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="import-url">Direct video URL</Label>
+                  <Label htmlFor="import-url">Video link</Label>
                   <div className="flex gap-2">
                     <Input
                       id="import-url"
                       value={importUrl}
                       onChange={(e) => setImportUrl(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && useUrl()}
-                      placeholder="https://example.com/talk.mp4"
+                      placeholder="https://youtube.com/watch?v=… or https://example.com/talk.mp4"
                       inputMode="url"
                     />
                     <Button onClick={useUrl} disabled={!importUrl.trim()}>
@@ -238,9 +251,8 @@ export function CreateProjectView() {
                 <div className="flex gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
                   <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
                   <p>
-                    The link must point straight at a video file. YouTube, TikTok, Instagram and similar
-                    platforms do not serve direct files, and downloading from them would breach their terms —
-                    download the video yourself and upload it instead.
+                    YouTube, Vimeo, TikTok, Twitch and similar links work, as does a link straight to a video
+                    file. Import content you own or have the rights to use.
                   </p>
                 </div>
 

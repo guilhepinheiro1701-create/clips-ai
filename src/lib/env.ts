@@ -79,6 +79,10 @@ const schema = z.object({
   OPENAI_TRANSCRIBE_MODEL: str('whisper-1'),
   DEEPGRAM_API_KEY: str(),
   DEEPGRAM_MODEL: str('nova-2'),
+  // Importing from YouTube and friends. Absent yt-dlp, platform links are
+  // refused with an explanation instead of failing obscurely.
+  YTDLP_PATH: str('yt-dlp'),
+
   // Find faces rather than guessing the subject from detail and motion.
   FACE_DETECTION: bool(true),
 

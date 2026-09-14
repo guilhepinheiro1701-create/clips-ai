@@ -169,6 +169,23 @@ async function main() {
     );
   }
 
+  // --- Importing from a platform -------------------------------------------
+  // Optional: without it a YouTube link is refused with an explanation, and
+  // uploading a file still works.
+  const ytDlpPath = process.env.YTDLP_PATH || 'yt-dlp';
+  // yt-dlp reports its version with --version, not ffmpeg's -version.
+  const ytDlpVersion = await commandExists(ytDlpPath, '--version');
+  if (ytDlpVersion) {
+    record('ok', 'yt-dlp', ytDlpVersion);
+  } else {
+    record(
+      'warn',
+      'yt-dlp',
+      'not installed — YouTube and similar links cannot be imported',
+      'Install it with: pip install -U yt-dlp   (or brew/winget). Uploads work without it.',
+    );
+  }
+
   // --- Providers ----------------------------------------------------------
   const anthropic = Boolean(process.env.ANTHROPIC_API_KEY);
   const openai = Boolean(process.env.OPENAI_API_KEY);

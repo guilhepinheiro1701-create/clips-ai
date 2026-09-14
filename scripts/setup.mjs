@@ -357,6 +357,21 @@ async function setupNative() {
     info(ffmpegHelp());
   }
 
+  // --- Optional extras ------------------------------------------------------
+  step('Checking optional tools');
+  const ytDlp = capture('yt-dlp', ['--version']);
+  if (ytDlp) {
+    ok(`yt-dlp ${ytDlp.split('\n')[0]}`);
+  } else {
+    info('yt-dlp is not installed — YouTube links cannot be imported.');
+    info(IS_WINDOWS
+      ? 'Install with:  winget install yt-dlp.yt-dlp'
+      : process.platform === 'darwin'
+        ? 'Install with:  brew install yt-dlp'
+        : 'Install with:  pip install -U yt-dlp');
+    info('Uploading a file works either way.');
+  }
+
   // --- Go -----------------------------------------------------------------
   const shouldStart =
     FLAGS.start ??

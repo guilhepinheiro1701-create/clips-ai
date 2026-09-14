@@ -177,6 +177,31 @@ them rather than deciding for you.
 
 ---
 
+## Importing from YouTube
+
+Paste a link on the **New project** screen. YouTube, Vimeo, TikTok, Twitch and
+the other sites [yt-dlp](https://github.com/yt-dlp/yt-dlp) handles all work, as
+does a link straight to a video file.
+
+Platform links need yt-dlp on the machine:
+
+```bash
+pip install -U yt-dlp          # any platform
+brew install yt-dlp            # macOS
+winget install yt-dlp.yt-dlp   # Windows
+```
+
+Without it those links are refused with an explanation, and uploading a file
+still works. `npm run doctor` says which you have.
+
+The metadata is read before anything downloads, so a video longer than your
+plan allows is refused in a second rather than after a gigabyte. Playlist links
+import the one video, not the list, and the download is capped at 1080p —
+the output is a vertical short, so 4K costs bandwidth for detail no viewer
+sees. Import content you own or have the rights to use.
+
+---
+
 ## Running the AI locally
 
 ```bash

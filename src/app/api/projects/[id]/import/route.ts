@@ -1,13 +1,16 @@
 /**
  * Import a video from a URL.
  *
- * Only direct media URLs are fetched. Platform links (YouTube, TikTok, …) are
- * rejected with an explanation rather than silently failing: downloading from
- * them requires an extractor and, more importantly, permission that we cannot
- * assume the user has. The response tells them exactly that.
+ * Two routes in. A link to a media file is fetched directly, through the
+ * SSRF-guarded fetch that resolves DNS and refuses private address ranges. A
+ * link to a video platform is not a file at all — it is a page describing
+ * streams — so it goes to yt-dlp instead, which is only ever pointed at an
+ * allowlisted set of hosts precisely because it does its own resolving and
+ * would otherwise walk past that guard.
  */
 import { Readable } from 'node:stream';
-import { VideoSource, VideoStatus } from '@prisma/client';
+import { open } from 'node:fs/promises';
+import { Plan, VideoSource, VideoStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
 import { json, parseBody, route } from '@/lib/api';
@@ -17,32 +20,30 @@ import { getStorage, storageKeys } from '@/storage';
 import { importUrlSchema } from '@/lib/validation';
 import { filenameFromUrl, safeFetch } from '@/lib/url';
 import { requireOwnedProject } from '@/services/projects';
+import {
+  downloadRemoteVideo,
+  isSupportedPlatform,
+  probeRemoteVideo,
+  platformFor,
+  YtDlpError,
+  ytDlpVersion,
+} from '@/video/ytdlp';
 import { sniffVideoMagic, validateUploadMetadata } from '@/services/video';
 import { usageService } from '@/services/usage';
 
 export const runtime = 'nodejs';
 export const maxDuration = 600;
 
-/** Hosts whose media cannot be fetched from a plain URL. */
-const PLATFORM_HOSTS = [
-  'youtube.com', 'youtu.be', 'tiktok.com', 'instagram.com', 'facebook.com',
-  'twitter.com', 'x.com', 'vimeo.com', 'twitch.tv', 'linkedin.com', 'dailymotion.com',
-];
-
 export const POST = route<{ id: string }>(async ({ req, user, params }) => {
   const project = await requireOwnedProject(params.id, user.id);
   const { url, filename: requestedName } = await parseBody(req, importUrlSchema);
 
-  const host = new URL(url).hostname.replace(/^www\./, '').toLowerCase();
-  if (PLATFORM_HOSTS.some((p) => host === p || host.endsWith(`.${p}`))) {
-    throw new AppError(
-      'validation_error',
-      `${host} does not serve a direct video file, and downloading from it would require bypassing their terms of service.`,
-      { action: 'Download the video yourself, then upload the file here.' },
-    );
+  const limits = planLimits(user.plan);
+
+  if (isSupportedPlatform(url)) {
+    return importFromPlatform({ url, project, user, limits });
   }
 
-  const limits = planLimits(user.plan);
   const maxBytes = Math.min(limits.maxUploadBytes, env.MAX_UPLOAD_BYTES);
 
   const response = await safeFetch(url, {
@@ -174,3 +175,177 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
     throw new AppError('upload_failed', `The import did not complete: ${(err as Error).message}`, { cause: err });
   }
 }, { rateLimit: 'upload' });
+
+/**
+ * Bring in a video from YouTube and the other platforms yt-dlp handles.
+ *
+ * Metadata is read before anything is downloaded, so a video that is too long
+ * for the plan costs a second rather than a gigabyte. The file lands in a temp
+ * directory first: storage should only ever see a complete, sniffed file.
+ */
+async function importFromPlatform({
+  url,
+  project,
+  user,
+  limits,
+}: {
+  url: string;
+  project: { id: string };
+  user: { id: string; plan: Plan };
+  limits: ReturnType<typeof planLimits>;
+}) {
+  const platform = platformFor(url) ?? 'that site';
+
+  if (!(await ytDlpVersion())) {
+    throw new AppError(
+      'importer_unavailable',
+      `Importing from ${platform} needs yt-dlp, which is not installed on this machine.`,
+      {
+        action:
+          'Install it (pip install -U yt-dlp, brew install yt-dlp, or winget install yt-dlp.yt-dlp) and restart ClipForge. Until then you can upload the file directly.',
+      },
+    );
+  }
+
+  const info = await probeRemoteVideo(url).catch((err) => {
+    throw asAppError(err, platform);
+  });
+
+  if (info.durationSec > limits.maxVideoDurationSec) {
+    throw new AppError(
+      'file_too_large',
+      `That video is ${Math.round(info.durationSec / 60)} minutes long; your plan allows up to ${Math.round(limits.maxVideoDurationSec / 60)}.`,
+      { action: 'Trim it before importing, or upgrade your plan.' },
+    );
+  }
+
+  const maxBytes = Math.min(limits.maxUploadBytes, env.MAX_UPLOAD_BYTES);
+  if (info.filesizeBytes && info.filesizeBytes > maxBytes) {
+    throw new AppError(
+      'file_too_large',
+      'That video is larger than your plan allows.',
+      { action: 'Upgrade your plan, or download and trim it first.' },
+    );
+  }
+
+  const filename = `${sanitiseTitle(info.title)}.mp4`;
+  const storage = getStorage();
+  const key = storageKeys.video(user.id, project.id, filename);
+
+  const video = await prisma.video.upsert({
+    where: { projectId: project.id },
+    create: {
+      projectId: project.id,
+      status: VideoStatus.UPLOADING,
+      source: VideoSource.URL,
+      sourceUrl: info.webpageUrl.slice(0, 2048),
+      originalName: filename,
+      mimeType: 'video/mp4',
+      storageKey: key,
+      sizeBytes: BigInt(0),
+      durationSec: info.durationSec,
+    },
+    update: {
+      status: VideoStatus.UPLOADING,
+      source: VideoSource.URL,
+      sourceUrl: info.webpageUrl.slice(0, 2048),
+      originalName: filename,
+      mimeType: 'video/mp4',
+      storageKey: key,
+      sizeBytes: BigInt(0),
+      audioKey: null,
+      posterKey: null,
+      errorMessage: null,
+      durationSec: info.durationSec,
+    },
+  });
+
+  let downloaded: Awaited<ReturnType<typeof downloadRemoteVideo>> | null = null;
+  try {
+    downloaded = await downloadRemoteVideo(url, { maxBytes });
+
+    // The same check the direct importer makes: whatever arrived has to be a
+    // video container before it is allowed into storage.
+    const handle = await open(downloaded.path, 'r');
+    const header = Buffer.alloc(64);
+    await handle.read(header, 0, 64, 0);
+    await handle.close();
+    if (!sniffVideoMagic(header)) {
+      throw new AppError('invalid_format', 'The download did not produce a recognised video file.');
+    }
+
+    const stored = await storage.putFile(key, downloaded.path, 'video/mp4');
+    await prisma.video.update({
+      where: { id: video.id },
+      data: { status: VideoStatus.UPLOADED, sizeBytes: BigInt(stored.sizeBytes) },
+    });
+    await usageService.addStorageBytes(user.id, stored.sizeBytes).catch(() => {});
+
+    return json({
+      video: {
+        id: video.id,
+        originalName: filename,
+        sizeBytes: stored.sizeBytes,
+        status: VideoStatus.UPLOADED,
+      },
+      source: {
+        platform: info.extractor,
+        title: info.title,
+        uploader: info.uploader,
+        durationSec: info.durationSec,
+      },
+    });
+  } catch (err) {
+    await storage.delete(key).catch(() => {});
+    await prisma.video
+      .update({
+        where: { id: video.id },
+        data: {
+          status: VideoStatus.FAILED,
+          errorMessage: err instanceof Error ? err.message.slice(0, 500) : 'Import failed',
+        },
+      })
+      .catch(() => {});
+    throw asAppError(err, platform);
+  } finally {
+    await downloaded?.cleanup();
+  }
+}
+
+/** yt-dlp's failure reasons, turned into something a user can act on. */
+function asAppError(err: unknown, platform: string): AppError {
+  if (err instanceof AppError) return err;
+  if (err instanceof YtDlpError) {
+    switch (err.code) {
+      case 'private':
+        return new AppError('validation_error', err.message, {
+          action: 'Only public videos can be imported. Upload the file directly instead.',
+        });
+      case 'unavailable_video':
+        return new AppError('not_found', err.message, { action: 'Check the link and try again.' });
+      case 'unsupported':
+        return new AppError('validation_error', err.message, {
+          action: 'Paste a link to a single video, or upload the file directly.',
+        });
+      case 'unavailable':
+        return new AppError('importer_unavailable', err.message, {
+          action: 'Install yt-dlp and restart ClipForge.',
+        });
+      default:
+        return new AppError('upload_failed', `${platform} import failed: ${err.message}`, { cause: err });
+    }
+  }
+  return new AppError('upload_failed', `The import did not complete: ${(err as Error).message}`, { cause: err });
+}
+
+/** A filename from a video title: readable, and safe on every filesystem. */
+function sanitiseTitle(title: string): string {
+  const cleaned = title
+    .normalize('NFKD')
+    .replace(/[^\w\s.-]/g, '')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+    .slice(0, 80);
+  return cleaned || 'imported-video';
+}

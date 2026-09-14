@@ -18,6 +18,7 @@ export type ErrorCode =
   | 'video_too_long'
   | 'no_audio'
   | 'ffmpeg_unavailable'
+  | 'importer_unavailable'
   | 'transcription_failed'
   | 'ai_unavailable'
   | 'analysis_failed'
@@ -40,6 +41,7 @@ const STATUS: Record<ErrorCode, number> = {
   video_too_long: 422,
   no_audio: 422,
   ffmpeg_unavailable: 503,
+  importer_unavailable: 503,
   transcription_failed: 502,
   ai_unavailable: 503,
   analysis_failed: 500,
@@ -137,6 +139,7 @@ export const ERROR_COPY: Record<ErrorCode, { title: string; hint: string }> = {
   video_too_long: { title: 'Video too long', hint: 'Trim the source or raise MAX_VIDEO_DURATION_SEC.' },
   no_audio: { title: 'No audio track', hint: 'Clip detection needs speech. Upload a video with audio.' },
   ffmpeg_unavailable: { title: 'ffmpeg unavailable', hint: 'Install ffmpeg or set FFMPEG_PATH, then retry the job.' },
+  importer_unavailable: { title: 'Importer unavailable', hint: 'Install yt-dlp to import from a video platform, or upload the file directly.' },
   transcription_failed: { title: 'Transcription failed', hint: 'The speech provider returned an error. Retry the job.' },
   ai_unavailable: { title: 'AI provider unavailable', hint: 'Analysis fell back to the built-in engine.' },
   analysis_failed: { title: 'Analysis failed', hint: 'Retry the job — the transcript is kept, so it resumes quickly.' },
