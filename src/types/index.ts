@@ -398,7 +398,14 @@ export interface RenderSpec {
     opacity: number;
     scale: number;
   } | null;
+  /** A constant punch-in for the whole clip, set by hand in the editor. */
   zoom: number;
+  /**
+   * Time-varying zoom planned from the audio. Takes precedence over `zoom`
+   * when it has any movement in it — the two would otherwise compound into a
+   * crop nobody asked for.
+   */
+  autoZoom?: { keyframes: Array<{ t: number; z: number }> } | null;
 }
 
 // ---------------------------------------------------------------------------

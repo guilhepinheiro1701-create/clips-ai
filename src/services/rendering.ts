@@ -39,7 +39,11 @@ export class RenderingService {
       captionService.resolveStyle(clipId),
     ]);
 
-    const editorState = fromJsonOr<{ zoom?: number; overlays?: TextOverlay[] }>(clip.editorState, {});
+    const editorState = fromJsonOr<{
+      zoom?: number;
+      overlays?: TextOverlay[];
+      autoZoom?: { keyframes: Array<{ t: number; z: number }> } | null;
+    }>(clip.editorState, {});
     const brandKit = clip.project.brandKit;
     const options = clip.project.options as { applyBrandKit?: boolean } | null;
 
@@ -65,6 +69,7 @@ export class RenderingService {
       overlays: editorState.overlays ?? [],
       watermark,
       zoom: editorState.zoom ?? 1,
+      autoZoom: editorState.autoZoom ?? null,
     };
   }
 

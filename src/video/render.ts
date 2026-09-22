@@ -42,6 +42,42 @@ function escapeDrawtext(text: string): string {
  * is *output* time (0 at the start of the trimmed clip), so keyframe times are
  * rebased before they get here.
  */
+/**
+ * A zoom factor as an ffmpeg expression over `it`, the input timestamp.
+ *
+ * Mirrors buildCropExpression but eases each segment instead of moving
+ * linearly: a punch that starts and stops abruptly reads as a glitch rather
+ * than as a camera move. The smoothstep here is the same curve the planner's
+ * zoomAt uses, so the preview and the render agree.
+ */
+export function buildZoomExpression(
+  keyframes: Array<{ t: number; z: number }>,
+  precision = 4,
+): string {
+  if (!keyframes.length) return '1';
+  if (keyframes.length === 1) return String(round(keyframes[0].z, precision));
+
+  const kfs = [...keyframes].sort((a, b) => a.t - b.t);
+  let expr = String(round(kfs[kfs.length - 1].z, precision));
+
+  for (let i = kfs.length - 2; i >= 0; i--) {
+    const a = kfs[i];
+    const b = kfs[i + 1];
+    const span = round(b.t - a.t, 4);
+    if (span <= 0.0001) continue;
+
+    const from = round(a.z, precision);
+    const delta = round(b.z - a.z, precision);
+    // p = (it - a.t) / span, eased with p*p*(3-2p).
+    const p = `((it-${round(a.t, 4)})/${span})`;
+    const eased = `(${p}*${p}*(3-2*${p}))`;
+    const segment = delta === 0 ? String(from) : `${from}+${delta}*${eased}`;
+    expr = `if(lt(it,${round(b.t, 4)}),${segment},${expr})`;
+  }
+
+  return expr;
+}
+
 export function buildCropExpression(
   keyframes: Array<{ t: number; v: number }>,
   precision = 2,
@@ -86,6 +122,13 @@ export interface RenderOptions {
   /** ffmpeg preset — faster for previews, slower for exports. */
   preset?: 'ultrafast' | 'veryfast' | 'fast' | 'medium';
   crf?: number;
+  /**
+   * The source's own dimensions. Only needed for an animated zoom, which has
+   * to declare its output size; without them the zoom falls back to the
+   * constant crop.
+   */
+  sourceWidth?: number;
+  sourceHeight?: number;
 }
 
 export interface RenderResult {
@@ -105,6 +148,10 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
   try {
     const filters: string[] = [];
     let label = '0:v';
+    // What the frame measures at this point in the chain. The reframe crop
+    // changes it, and zoompan has to be told its output size explicitly.
+    let frameWidth = options.sourceWidth ?? 0;
+    let frameHeight = options.sourceHeight ?? 0;
 
     // --- 1. Reframe -------------------------------------------------------
     const plan = spec.reframe;
@@ -124,6 +171,8 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
 
       const cw = plan.keyframes[0].w;
       const ch = plan.keyframes[0].h;
+      frameWidth = cw;
+      frameHeight = ch;
       const isStatic = xs.every((p) => p.v === xs[0].v) && ys.every((p) => p.v === ys[0].v);
 
       if (isStatic) {
@@ -137,14 +186,40 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     }
 
     // --- 2. Zoom ----------------------------------------------------------
-    const zoom = clamp(spec.zoom || 1, 1, 3);
-    if (zoom > 1.001) {
-      // Crop inwards by 1/zoom around the centre, then let the scale below
-      // blow it back up to the canvas size.
+    const autoKeys = spec.autoZoom?.keyframes ?? [];
+    const animated = autoKeys.length > 1 && autoKeys.some((k) => Math.abs(k.z - autoKeys[0].z) > 0.005);
+
+    if (animated && frameWidth > 0 && frameHeight > 0) {
+      // `crop` fixes its output size when the filter is built, so a zoom that
+      // changes over time cannot be a crop — the frame would have to resize
+      // mid-stream. zoompan exists for exactly this: it renders a moving
+      // window into a fixed output.
+      const zExpr = buildZoomExpression(autoKeys);
+
+      // The `fps` before and the `setpts` after are not decoration. zoompan
+      // emits one frame per frame it is given and stamps them at its declared
+      // rate, so if the two disagree the clip is silently stretched or
+      // squashed against its own audio. Worse, the timestamps it produces make
+      // a downstream `fps` filter duplicate frames without bound: measured
+      // here, an eight-second clip came out as 3403 seconds and took seven
+      // minutes to encode. Normalising the rate going in makes the 1:1 output
+      // match, and regenerating timestamps on the way out gives the rest of
+      // the chain something sane to read.
       filters.push(
-        `[${label}]crop=w='iw/${zoom.toFixed(4)}':h='ih/${zoom.toFixed(4)}':x='(iw-ow)/2':y='(ih-oh)/2'[zoomed]`,
+        `[${label}]fps=30,zoompan=z='${zExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':` +
+          `d=1:s=${frameWidth}x${frameHeight}:fps=30,setpts=N/FRAME_RATE/TB[zoomed]`,
       );
       label = 'zoomed';
+    } else {
+      const zoom = clamp(spec.zoom || 1, 1, 3);
+      if (zoom > 1.001) {
+        // Crop inwards by 1/zoom around the centre, then let the scale below
+        // blow it back up to the canvas size.
+        filters.push(
+          `[${label}]crop=w='iw/${zoom.toFixed(4)}':h='ih/${zoom.toFixed(4)}':x='(iw-ow)/2':y='(ih-oh)/2'[zoomed]`,
+        );
+        label = 'zoomed';
+      }
     }
 
     // --- 3. Fit to the output canvas -------------------------------------

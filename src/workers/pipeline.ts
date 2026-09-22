@@ -31,7 +31,10 @@ import { notificationService } from '@/services/notifications';
 import { usageService } from '@/services/usage';
 import { detectScenes, extractFrame, hasFfmpeg } from '@/video/ffmpeg';
 import { getSubjectDetector } from '@/video/subject';
+import { fromJsonOr } from '@/lib/json';
 import { nicheProfile } from '@/ai/niche';
+import { planAutoZoom, type ZoomPlan } from '@/ai/zoom';
+import { sampleAudioEnergy } from '@/video/audio-energy';
 import { planReframe } from '@/video/reframe';
 import { CommandCancelledError } from '@/video/process';
 import { buildClipCaptions } from '@/lib/captions/build';
@@ -414,10 +417,11 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
         // should hold still and ignore small movement, the other has to keep
         // up or it frames the wrong half of the screen. Falls back to the
         // reframer's own defaults when no niche was established.
-        const framing =
+        const profile =
           analysis?.niche.applied && analysis.niche.niche !== 'unknown'
-            ? nicheProfile(analysis.niche.niche).reframe
+            ? nicheProfile(analysis.niche.niche)
             : null;
+        const framing = profile?.reframe ?? null;
 
         const plan = planReframe({
           aspectRatio: options.aspectRatio,
@@ -429,9 +433,46 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           ...(framing ? { smoothing: framing.responsiveness, tolerancePx: framing.tolerancePx } : {}),
         });
 
+        // Plan the punch-ins from the clip's own loudness. Failing here costs
+        // the zoom, not the clip, so it never takes the render down with it.
+        let autoZoom: ZoomPlan | null = null;
+        if (profile) {
+          try {
+            const envelope = await sampleAudioEnergy({
+              filePath: localPath,
+              start: clip.start,
+              duration: clip.end - clip.start,
+              signal: ctx.signal,
+            });
+            const planned = planAutoZoom({
+              start: clip.start,
+              end: clip.end,
+              envelope: { ...envelope, startSec: clip.start },
+              style: profile.zoom,
+              sceneCuts: scenes.map((s) => s.start),
+            });
+            if (planned.keyframes.length) autoZoom = planned;
+          } catch (err) {
+            if (err instanceof CommandCancelledError) throw err;
+            await noteDegraded(
+              `Auto-zoom could not be planned for one clip (${(err as Error).message}) — it renders without it.`,
+            );
+          }
+        }
+
         await prisma.clip.update({
           where: { id: clip.id },
-          data: { reframe: plan as unknown as object },
+          data: {
+            reframe: plan as unknown as object,
+            ...(autoZoom
+              ? {
+                  editorState: {
+                    ...(fromJsonOr<Record<string, unknown>>(clip.editorState, {})),
+                    autoZoom: { keyframes: autoZoom.keyframes, punches: autoZoom.punches },
+                  } as unknown as object,
+                }
+              : {}),
+          },
         });
 
         await report((i + 1) / clips.length);

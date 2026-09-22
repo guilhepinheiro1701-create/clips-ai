@@ -18,6 +18,7 @@
  * result is confident enough to act on.
  */
 import type { ScoreWeights } from '@/types';
+import type { ZoomStyle } from './zoom';
 
 export const NICHES = [
   'gameplay',
@@ -246,6 +247,15 @@ export interface NicheProfile {
    * crop width, so these sit either side of that.
    */
   reframe: { responsiveness: number; tolerancePx: number };
+  /**
+   * How hard the automatic zoom punches, and how often.
+   *
+   * This is where the formats differ most visibly. Gameplay lives on
+   * reactions, so it punches often and hard; a lecture punching every ten
+   * seconds would look unserious, so it barely moves.
+   */
+  zoom: ZoomStyle;
+
   /** One line, shown to the user. */
   rationale: string;
 }
@@ -256,6 +266,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
     weightBias: { surprise: 1.5, emotion: 1.35, speechIntensity: 1.3, hook: 1.2, storytelling: 0.7, context: 0.75 },
     duration: { min: 12, max: 35 },
     reframe: { responsiveness: 0.34, tolerancePx: 8 },
+    zoom: { maxZoom: 1.32, threshold: 0.45, holdSec: 0.7, rampSec: 0.35, minGapSec: 3.5, maxCoverage: 0.4 },
     rationale: 'Short and reaction-led, with framing that keeps up with the action.',
   },
   podcast: {
@@ -263,6 +274,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
     weightBias: { selfContained: 1.45, storytelling: 1.3, context: 1.25, payoff: 1.2, speechIntensity: 0.8 },
     duration: { min: 35, max: 90 },
     reframe: { responsiveness: 0.09, tolerancePx: 26 },
+    zoom: { maxZoom: 1.14, threshold: 0.72, holdSec: 1.2, rampSec: 0.6, minGapSec: 12, maxCoverage: 0.2 },
     rationale: 'Longer, complete thoughts, with the frame held still on the speaker.',
   },
   interview: {
@@ -270,6 +282,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
     weightBias: { selfContained: 1.4, surprise: 1.25, payoff: 1.2, storytelling: 1.15 },
     duration: { min: 30, max: 75 },
     reframe: { responsiveness: 0.11, tolerancePx: 22 },
+    zoom: { maxZoom: 1.16, threshold: 0.68, holdSec: 1.1, rampSec: 0.55, minGapSec: 10, maxCoverage: 0.22 },
     rationale: 'Question-and-answer pairs kept whole, framing steady between speakers.',
   },
   education: {
@@ -277,6 +290,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
     weightBias: { information: 1.5, clarity: 1.35, selfContained: 1.3, emotion: 0.8, surprise: 0.85 },
     duration: { min: 30, max: 75 },
     reframe: { responsiveness: 0.12, tolerancePx: 20 },
+    zoom: { maxZoom: 1.1, threshold: 0.8, holdSec: 1.2, rampSec: 0.6, minGapSec: 15, maxCoverage: 0.12 },
     rationale: 'Complete explanations rather than the loudest moments.',
   },
   motivation: {
@@ -284,6 +298,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
     weightBias: { hook: 1.5, emotion: 1.45, payoff: 1.3, retention: 1.2, information: 0.8 },
     duration: { min: 18, max: 45 },
     reframe: { responsiveness: 0.2, tolerancePx: 14 },
+    zoom: { maxZoom: 1.26, threshold: 0.55, holdSec: 0.8, rampSec: 0.4, minGapSec: 6, maxCoverage: 0.3 },
     rationale: 'Punchy openings and a strong closing line.',
   },
   product: {
@@ -291,6 +306,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
     weightBias: { information: 1.35, clarity: 1.3, hook: 1.2, selfContained: 1.2 },
     duration: { min: 20, max: 50 },
     reframe: { responsiveness: 0.15, tolerancePx: 16 },
+    zoom: { maxZoom: 1.18, threshold: 0.65, holdSec: 1.0, rampSec: 0.5, minGapSec: 9, maxCoverage: 0.2 },
     rationale: 'One clear claim or feature per clip.',
   },
   vlog: {
@@ -298,6 +314,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
     weightBias: { emotion: 1.3, hook: 1.25, storytelling: 1.15, information: 0.85 },
     duration: { min: 15, max: 45 },
     reframe: { responsiveness: 0.26, tolerancePx: 11 },
+    zoom: { maxZoom: 1.24, threshold: 0.55, holdSec: 0.8, rampSec: 0.4, minGapSec: 5, maxCoverage: 0.32 },
     rationale: 'Moments and reactions, with framing that follows a handheld camera.',
   },
 };
