@@ -100,6 +100,7 @@ export const SCORE_FACTORS = [
   'payoff',
   'selfContained',
   'cleanliness',
+  'action',
 ] as const;
 
 export type ScoreFactor = (typeof SCORE_FACTORS)[number];
@@ -120,6 +121,9 @@ export const DEFAULT_SCORE_WEIGHTS: ScoreWeights = {
   payoff: 1.3,
   selfContained: 1.5,
   cleanliness: 0.9,
+  // Most videos are people talking, where a loudness burst means little. The
+  // niche bias raises this for gameplay, where it is the whole signal.
+  action: 0.45,
 };
 
 export const SCORE_FACTOR_LABELS: Record<ScoreFactor, string> = {
@@ -136,6 +140,7 @@ export const SCORE_FACTOR_LABELS: Record<ScoreFactor, string> = {
   payoff: 'Payoff',
   selfContained: 'Self-contained',
   cleanliness: 'Clean audio/speech',
+  action: 'Action intensity',
 };
 
 export interface ScoreBreakdown {
@@ -288,6 +293,12 @@ export interface ProcessingOptions {
   focus: ContentFocus;
   weights: ScoreWeights;
   applyBrandKit: boolean;
+  /**
+   * Where clips are allowed to come from: 0 means transcript only, 1 means
+   * loudness peaks dominate. Left at null the detected niche decides, which is
+   * what makes a gameplay video produce clips at all when nobody is talking.
+   */
+  speechActionBalance: number | null;
 }
 
 export const DEFAULT_PROCESSING_OPTIONS: ProcessingOptions = {
@@ -302,6 +313,7 @@ export const DEFAULT_PROCESSING_OPTIONS: ProcessingOptions = {
   focus: 'auto',
   weights: DEFAULT_SCORE_WEIGHTS,
   applyBrandKit: true,
+  speechActionBalance: null,
 };
 
 export const DURATION_PRESETS: Record<DurationPreset, { min: number; max: number; label: string }> = {

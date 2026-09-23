@@ -151,6 +151,50 @@ export function ProcessingOptionsForm({
           </div>
         </OptionGroup>
 
+        <OptionGroup label="Where clips come from">
+          <div className="rounded-lg border border-border p-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {value.speechActionBalance === null
+                  ? 'Matched to the detected content. Gameplay leans on action, a podcast on speech.'
+                  : value.speechActionBalance < 0.15
+                    ? 'Clips come from what is said.'
+                    : value.speechActionBalance > 0.55
+                      ? 'Loud moments can become clips even with nothing said.'
+                      : 'Mostly speech, with room for standout moments in the audio.'}
+              </p>
+              <Button
+                type="button"
+                variant={value.speechActionBalance === null ? 'secondary' : 'ghost'}
+                size="sm"
+                disabled={disabled}
+                onClick={() => set('speechActionBalance', value.speechActionBalance === null ? 0.35 : null)}
+              >
+                {value.speechActionBalance === null ? 'Auto' : 'Use auto'}
+              </Button>
+            </div>
+
+            {value.speechActionBalance !== null && (
+              <div className="mt-3 space-y-2">
+                <Slider
+                  id="speech-action-balance"
+                  aria-label="Speech versus action"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  disabled={disabled}
+                  value={[value.speechActionBalance]}
+                  onValueChange={([next]) => set('speechActionBalance', next)}
+                />
+                <div className="flex justify-between text-xs text-muted-foreground">
+                  <span>More speech</span>
+                  <span>More action</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </OptionGroup>
+
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="language">Spoken language</Label>

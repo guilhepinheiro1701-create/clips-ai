@@ -263,7 +263,7 @@ function ThumbnailPicker({
         <DialogHeader>
           <DialogTitle>Choose a thumbnail</DialogTitle>
           <DialogDescription>
-            Scrub to the frame you want. It is captured through this clip's crop, so it matches the video.
+            Scrub to the frame you want. It is captured through this clip&apos;s crop, so it matches the video.
           </DialogDescription>
         </DialogHeader>
 

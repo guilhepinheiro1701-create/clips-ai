@@ -35,7 +35,15 @@ import {
   tokenize,
 } from './linguistics';
 
-export const SCORER_VERSION = 'v1';
+// v2 added the audio-derived `action` factor, which changes what a total means.
+export const SCORER_VERSION = 'v2';
+
+/**
+ * Factors an LLM cannot judge, because they are measured off the audio and the
+ * LLM only ever sees text. Blending a guess into a measurement would make the
+ * measurement worse, so these are never sent out and never blended back in.
+ */
+export const AUDIO_ONLY_FACTORS = new Set<ScoreFactor>(['action']);
 
 export interface ScoreInput {
   /** Full text of the candidate window. */
@@ -54,6 +62,10 @@ export interface ScoreInput {
   speakerCount?: number;
   /** Optional per-factor hints from an LLM pass, 0-1. Averaged with heuristics. */
   llmHints?: Partial<Record<ScoreFactor, number>>;
+  /** Mean normalised loudness across the window, 0-1, when audio was sampled. */
+  actionStrength?: number;
+  /** Prominence of the loudness peak this window was built around, if any. */
+  peakStrength?: number;
 }
 
 /** Saturating curve: 0 hits -> 0, 1 hit -> ~0.55, 3+ hits -> ~0.9. */
@@ -211,6 +223,24 @@ function scoreCleanliness(input: ScoreInput): number {
   return clamp((1 - filler * 2.5) * 0.45 + confidence * 0.45 - saturate(inaudible) * 0.4 + 0.1, 0, 1) * tooSparse;
 }
 
+/**
+ * How much is happening, measured off the audio.
+ *
+ * Without a sampled envelope this has to return a neutral value rather than 0:
+ * scoring it as "no action" would penalise every candidate in a pipeline run
+ * that never sampled the audio at all, quietly reshuffling ordinary videos.
+ */
+function scoreAction(input: ScoreInput): number {
+  const sustained = input.actionStrength;
+  if (sustained === undefined && input.peakStrength === undefined) return 0.5;
+
+  // A sharp peak is worth more than a uniformly loud stretch, but a stretch
+  // that is loud throughout is what carries a long fight.
+  const peak = clamp(input.peakStrength ?? 0, 0, 1);
+  const level = clamp(sustained ?? 0, 0, 1);
+  return clamp(peak * 0.6 + level * 0.55, 0, 1);
+}
+
 const FACTOR_FNS: Record<ScoreFactor, (input: ScoreInput) => number> = {
   hook: scoreHook,
   clarity: scoreClarity,
@@ -225,6 +255,7 @@ const FACTOR_FNS: Record<ScoreFactor, (input: ScoreInput) => number> = {
   payoff: scorePayoff,
   selfContained: scoreSelfContained,
   cleanliness: scoreCleanliness,
+  action: scoreAction,
 };
 
 /** Thresholds above which a factor earns a bullet point in the UI. */
@@ -240,6 +271,7 @@ const HIGHLIGHT_RULES: Array<{ factor: ScoreFactor; min: number; label: string }
   { factor: 'clarity', min: 0.7, label: 'Clear delivery' },
   { factor: 'speechIntensity', min: 0.68, label: 'Energetic pacing' },
   { factor: 'topicShift', min: 0.7, label: 'Clean topic boundary' },
+  { factor: 'action', min: 0.7, label: 'Intense action moment' },
 ];
 
 /** Weaknesses worth telling the user about. */
@@ -267,7 +299,7 @@ export function scoreCandidate(input: ScoreInput, weights?: Partial<ScoreWeights
 
   for (const f of SCORE_FACTORS) {
     let value = clamp(FACTOR_FNS[f](input), 0, 1);
-    const hint = input.llmHints?.[f];
+    const hint = AUDIO_ONLY_FACTORS.has(f) ? undefined : input.llmHints?.[f];
     if (typeof hint === 'number' && Number.isFinite(hint)) {
       // Blend: the LLM refines, the heuristic anchors.
       value = clamp(value * 0.45 + clamp(hint, 0, 1) * 0.55, 0, 1);

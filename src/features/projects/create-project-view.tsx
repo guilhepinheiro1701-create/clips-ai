@@ -110,7 +110,7 @@ export function CreateProjectView() {
     return 'Imported video';
   };
 
-  const useUrl = useCallback(() => {
+  const submitUrl = useCallback(() => {
     const trimmed = importUrl.trim();
     if (!trimmed) return;
     try {
@@ -238,11 +238,11 @@ export function CreateProjectView() {
                       id="import-url"
                       value={importUrl}
                       onChange={(e) => setImportUrl(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && useUrl()}
+                      onKeyDown={(e) => e.key === 'Enter' && submitUrl()}
                       placeholder="https://youtube.com/watch?v=… or https://example.com/talk.mp4"
                       inputMode="url"
                     />
-                    <Button onClick={useUrl} disabled={!importUrl.trim()}>
+                    <Button onClick={submitUrl} disabled={!importUrl.trim()}>
                       Continue
                     </Button>
                   </div>

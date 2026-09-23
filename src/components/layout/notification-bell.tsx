@@ -117,7 +117,7 @@ export function NotificationBell() {
           ) : items.length === 0 ? (
             <div className="px-4 py-10 text-center">
               <Bell className="mx-auto size-8 text-muted-foreground/40" />
-              <p className="mt-3 text-sm font-medium">You're all caught up</p>
+              <p className="mt-3 text-sm font-medium">You&apos;re all caught up</p>
               <p className="mt-1 text-xs text-muted-foreground">
                 Job results and render updates land here.
               </p>

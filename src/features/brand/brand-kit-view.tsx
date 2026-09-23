@@ -306,7 +306,7 @@ export function BrandKitView() {
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="none">Use the project's preset</SelectItem>
+                          <SelectItem value="none">Use the project&apos;s preset</SelectItem>
                           {styles.map((s) => (
                             <SelectItem key={s.id} value={s.id}>
                               {s.name}

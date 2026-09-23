@@ -55,6 +55,9 @@ export const processingOptionsSchema = z.object({
     .default('auto'),
   weights: scoreWeightsSchema,
   applyBrandKit: z.boolean().default(true),
+  // null means "let the detected niche decide", which is the default and not
+  // the same as 0 ("never cut on action").
+  speechActionBalance: z.number().min(0).max(1).nullable().default(null),
 });
 
 export const createProjectSchema = z.object({

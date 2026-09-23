@@ -9,6 +9,13 @@ import 'server-only';
 import { resolveAIProvider } from '@/ai/registry';
 import { ProviderError, type AnalysisSegmentOutput } from '@/ai/providers/types';
 import { buildCandidates, findSpeechPauses, snapBoundaries } from '@/ai/segmentation';
+import {
+  buildActionCandidates,
+  findActionPeaks,
+  mergeCandidates,
+  windowActionStrength,
+} from '@/ai/action';
+import type { EnergyEnvelope } from '@/video/audio-energy';
 import { scoreCandidate } from '@/ai/scoring';
 import { SELECTION_PRESETS, autoClipCount, selectClips } from '@/ai/selection';
 import { buildDocumentFrequency, generateMetadata, generateReason } from '@/ai/metadata';
@@ -20,7 +27,7 @@ import type {
   TranscriptSegmentData,
 } from '@/types';
 import { round } from '@/lib/utils';
-import { biasDuration, biasWeights, detectNiche, nicheProfile, type Niche, type NicheDetection } from '@/ai/niche';
+import { biasDuration, biasWeights, detectNiche, nicheProfile, resolveActionBalance, type Niche, type NicheDetection } from '@/ai/niche';
 
 export interface AnalyzeInput {
   segments: TranscriptSegmentData[];
@@ -32,6 +39,14 @@ export interface AnalyzeInput {
   onProgress?: (fraction: number) => void;
   /** Reported when the LLM pass is skipped or fails. */
   onDegraded?: (reason: string) => void;
+  /**
+   * Loudness over the whole video, when the audio could be sampled.
+   *
+   * Without it the analysis is transcript-only, exactly as it was before — so
+   * a run on a machine where sampling failed degrades in quality, not in
+   * behaviour.
+   */
+  energy?: EnergyEnvelope;
 }
 
 export interface AnalyzeResult {
@@ -42,6 +57,16 @@ export interface AnalyzeResult {
   llmRefined: boolean;
   /** What the video was taken to be, and what that changed. */
   niche: NicheDetection & { applied: boolean; label: string | null; rationale: string | null };
+  /** How many of the scored candidates came from loudness rather than speech. */
+  actionCandidates: number;
+  /** The speech-vs-action balance actually used. */
+  actionBalance: number;
+}
+
+/** mm:ss, for naming clips that have no words to be named after. */
+function formatClock(sec: number): string {
+  const total = Math.max(0, Math.floor(sec));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
 /** How many top candidates get sent to the LLM. Bounded to control cost. */
@@ -118,9 +143,13 @@ export class HighlightService {
   async analyze(input: AnalyzeInput): Promise<AnalyzeResult> {
     const { segments, scenes, videoDurationSec, transcriptionConfidence } = input;
 
-    if (!segments.length) {
+    // A recording with no speech at all used to stop here, which is why a
+    // silent gameplay capture produced nothing. With an energy envelope there
+    // is still something to find.
+    if (!segments.length && !input.energy?.values.length) {
       return {
         candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false,
+        actionCandidates: 0, actionBalance: 0,
         niche: { niche: 'unknown', confidence: 0, scores: {} as never, reasons: [], applied: false, label: null, rationale: null },
       };
     }
@@ -132,19 +161,15 @@ export class HighlightService {
     const { options, niche } = resolveNiche(input, segments, scenes, videoDurationSec);
 
     // --- 1. Candidate windows -------------------------------------------
-    const windows = buildCandidates(segments, {
+    const speechWindows = buildCandidates(segments, {
       minDurationSec: options.minDurationSec,
       maxDurationSec: options.maxDurationSec,
       videoDurationSec,
       scenes,
     });
 
-    if (!windows.length) {
-      return { candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false, niche };
-    }
-
     const pauses = findSpeechPauses(segments);
-    const snapped = windows.map((w) =>
+    const snapSpeech = speechWindows.map((w) =>
       snapBoundaries(w, pauses, scenes, {
         minDurationSec: options.minDurationSec,
         maxDurationSec: options.maxDurationSec,
@@ -152,10 +177,39 @@ export class HighlightService {
       }),
     );
 
+    // --- 1b. Candidates from the audio ----------------------------------
+    // Where the transcript is thin, loudness is the only thing left that says
+    // where something happened. These windows are built around a peak rather
+    // than a sentence, so they are *not* snapped to speech pauses — the pause
+    // nearest a gunshot is not where the clip should begin.
+    const actionBalance = resolveActionBalance(options.speechActionBalance, niche.applied ? niche.niche : 'unknown');
+    const actionWindows =
+      actionBalance > 0 && input.energy?.values.length
+        ? buildActionCandidates(findActionPeaks(input.energy), segments, {
+            minDurationSec: options.minDurationSec,
+            maxDurationSec: options.maxDurationSec,
+            videoDurationSec,
+            scenes,
+          })
+        : [];
+
+    const snapped = mergeCandidates(snapSpeech, actionWindows, { balance: actionBalance });
+
+    if (!snapped.length) {
+      return {
+        candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false, niche,
+        actionCandidates: 0, actionBalance,
+      };
+    }
+
     input.onProgress?.(0.25);
 
     // --- 2. Heuristic scoring -------------------------------------------
     const segmentByIndex = new Map(segments.map((s) => [s.index, s]));
+    const peakStrength = new Map<string, number>();
+    for (const w of snapped) {
+      if (w.actionStrength !== undefined) peakStrength.set(`${w.start}:${w.end}`, w.actionStrength);
+    }
     const df = buildDocumentFrequency(snapped.map((w) => w.text));
 
     let candidates: ClipCandidate[] = snapped.map((w) => {
@@ -173,11 +227,20 @@ export class HighlightService {
           transcriptionConfidence,
           sceneAlignmentSec: Number.isFinite(w.sceneAlignmentSec) ? w.sceneAlignmentSec : undefined,
           speakerCount: w.speakerCount,
+          actionStrength: windowActionStrength(input.energy, w.start, w.end),
+          peakStrength: w.actionStrength,
         },
         options.weights,
       );
 
       const meta = generateMetadata(w.text, options.focus, df, snapped.length);
+      // A window built from a loudness peak may contain no speech at all, and
+      // the text-derived title comes back empty. Name it for what it is and
+      // where it is rather than inventing words nobody said.
+      if (!meta.title.trim()) {
+        meta.title = `Action moment at ${formatClock(w.start)}`;
+        meta.hook = meta.hook?.trim() || 'A spike in the action.';
+      }
 
       return {
         start: w.start,
@@ -225,6 +288,8 @@ export class HighlightService {
           segmentByIndex,
           videoDurationSec,
           transcriptionConfidence,
+          energy: input.energy,
+          peakStrength,
           options,
         });
         llmRefined = true;
@@ -250,7 +315,16 @@ export class HighlightService {
 
     input.onProgress?.(1);
 
-    return { candidates, selected, rejected, provider: provider.id, llmRefined, niche };
+    return {
+      candidates,
+      selected,
+      rejected,
+      provider: provider.id,
+      llmRefined,
+      niche,
+      actionCandidates: snapped.filter((w) => w.source === 'action').length,
+      actionBalance,
+    };
   }
 }
 
@@ -263,6 +337,9 @@ function applyLlmOutputs(
     segmentByIndex: Map<number, TranscriptSegmentData>;
     videoDurationSec: number;
     transcriptionConfidence: number;
+    energy?: EnergyEnvelope;
+    /** Peak strength per candidate, keyed by start:end. */
+    peakStrength: Map<string, number>;
     options: ProcessingOptions;
   },
 ): ClipCandidate[] {
@@ -286,6 +363,8 @@ function applyLlmOutputs(
         videoDurationSec: context.videoDurationSec,
         transcriptionConfidence: context.transcriptionConfidence,
         speakerCount: new Set(windowSegments.map((s) => s.speaker)).size || 1,
+        actionStrength: windowActionStrength(context.energy, candidate.start, candidate.end),
+        peakStrength: context.peakStrength.get(`${candidate.start}:${candidate.end}`),
         llmHints: output.factors as Partial<Record<ScoreFactor, number>> | undefined,
       },
       context.options.weights,

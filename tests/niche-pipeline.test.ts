@@ -22,7 +22,7 @@ const options: ProcessingOptions = {
   language: 'pt', clipCount: 'auto', durationPreset: '15-30',
   minDurationSec: 15, maxDurationSec: 90, aspectRatio: '9:16',
   captionPreset: 'bold', intensity: 'balanced', focus: 'auto',
-  weights: DEFAULT_SCORE_WEIGHTS, applyBrandKit: false,
+  weights: DEFAULT_SCORE_WEIGHTS, applyBrandKit: false, speechActionBalance: null,
 };
 
 const PODCAST_LINES = Array.from({ length: 30 }, (_, i) =>

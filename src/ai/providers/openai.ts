@@ -5,7 +5,7 @@ import { env } from '@/lib/env';
 import { SCORE_FACTORS } from '@/types';
 import { ProviderError, type AIProvider, type AnalysisSegmentOutput, type AnalyzeRequest, type MetadataRequest, type MetadataResponse } from './types';
 import { fetchJsonWithRetry } from './http';
-import { ANALYZE_SYSTEM_PROMPT, METADATA_SYSTEM_PROMPT, buildAnalyzeUserPrompt, buildMetadataUserPrompt, parseAnalyzeResponse, parseMetadataResponse } from './prompts';
+import { ANALYZE_SYSTEM_PROMPT, LLM_JUDGED_FACTORS, METADATA_SYSTEM_PROMPT, buildAnalyzeUserPrompt, buildMetadataUserPrompt, parseAnalyzeResponse, parseMetadataResponse } from './prompts';
 
 export class OpenAIProvider implements AIProvider {
   readonly id = 'openai';
@@ -50,7 +50,7 @@ export class OpenAIProvider implements AIProvider {
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {
     const raw = await this.chat(
-      ANALYZE_SYSTEM_PROMPT(SCORE_FACTORS as unknown as string[]),
+      ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS),
       buildAnalyzeUserPrompt(req),
       4000,
     );

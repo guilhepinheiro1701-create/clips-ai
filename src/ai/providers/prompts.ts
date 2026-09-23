@@ -6,6 +6,7 @@
  */
 import type { ScoreFactor } from '@/types';
 import { SCORE_FACTORS } from '@/types';
+import { AUDIO_ONLY_FACTORS } from '../scoring';
 import { clamp } from '@/lib/utils';
 import { generateMetadata } from '../metadata';
 import {
@@ -15,6 +16,14 @@ import {
   type MetadataRequest,
   type MetadataResponse,
 } from './types';
+
+/**
+ * The factors worth asking an LLM about: everything except the ones measured
+ * off the audio, which it has no way to see from a transcript.
+ */
+export const LLM_JUDGED_FACTORS: string[] = SCORE_FACTORS.filter(
+  (f) => !AUDIO_ONLY_FACTORS.has(f),
+);
 
 export const ANALYZE_SYSTEM_PROMPT = (factors: string[]) => `You analyse transcript excerpts from a long-form video and judge how well each would work as a standalone short-form clip (TikTok / Reels / Shorts).
 

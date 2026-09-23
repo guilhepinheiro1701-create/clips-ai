@@ -255,6 +255,15 @@ export interface NicheProfile {
    * seconds would look unserious, so it barely moves.
    */
   zoom: ZoomStyle;
+  /**
+   * Default speech-vs-action balance, 0-1.
+   *
+   * This decides whether clips may come from loudness peaks at all, and it is
+   * the single thing that makes a near-silent gameplay recording produce
+   * clips: with a transcript-only pipeline it produced none. A podcast sits
+   * near zero, because a laugh is not a better clip than the joke before it.
+   */
+  actionBalance: number;
 
   /** One line, shown to the user. */
   rationale: string;
@@ -263,64 +272,92 @@ export interface NicheProfile {
 const PROFILES: Record<Niche, NicheProfile> = {
   gameplay: {
     label: 'Gameplay',
-    weightBias: { surprise: 1.5, emotion: 1.35, speechIntensity: 1.3, hook: 1.2, storytelling: 0.7, context: 0.75 },
+    weightBias: { surprise: 1.5, emotion: 1.35, speechIntensity: 1.3, hook: 1.2, storytelling: 0.7, context: 0.75, action: 2.4 },
     duration: { min: 12, max: 35 },
     reframe: { responsiveness: 0.34, tolerancePx: 8 },
     zoom: { maxZoom: 1.32, threshold: 0.45, holdSec: 0.7, rampSec: 0.35, minGapSec: 3.5, maxCoverage: 0.4 },
+    actionBalance: 0.6,
     rationale: 'Short and reaction-led, with framing that keeps up with the action.',
   },
   podcast: {
     label: 'Podcast',
-    weightBias: { selfContained: 1.45, storytelling: 1.3, context: 1.25, payoff: 1.2, speechIntensity: 0.8 },
+    weightBias: { selfContained: 1.45, storytelling: 1.3, context: 1.25, payoff: 1.2, speechIntensity: 0.8, action: 0.6 },
     duration: { min: 35, max: 90 },
     reframe: { responsiveness: 0.09, tolerancePx: 26 },
     zoom: { maxZoom: 1.14, threshold: 0.72, holdSec: 1.2, rampSec: 0.6, minGapSec: 12, maxCoverage: 0.2 },
+    actionBalance: 0.02,
     rationale: 'Longer, complete thoughts, with the frame held still on the speaker.',
   },
   interview: {
     label: 'Interview',
-    weightBias: { selfContained: 1.4, surprise: 1.25, payoff: 1.2, storytelling: 1.15 },
+    weightBias: { selfContained: 1.4, surprise: 1.25, payoff: 1.2, storytelling: 1.15, action: 0.6 },
     duration: { min: 30, max: 75 },
     reframe: { responsiveness: 0.11, tolerancePx: 22 },
     zoom: { maxZoom: 1.16, threshold: 0.68, holdSec: 1.1, rampSec: 0.55, minGapSec: 10, maxCoverage: 0.22 },
+    actionBalance: 0.02,
     rationale: 'Question-and-answer pairs kept whole, framing steady between speakers.',
   },
   education: {
     label: 'Education',
-    weightBias: { information: 1.5, clarity: 1.35, selfContained: 1.3, emotion: 0.8, surprise: 0.85 },
+    weightBias: { information: 1.5, clarity: 1.35, selfContained: 1.3, emotion: 0.8, surprise: 0.85, action: 0.5 },
     duration: { min: 30, max: 75 },
     reframe: { responsiveness: 0.12, tolerancePx: 20 },
     zoom: { maxZoom: 1.1, threshold: 0.8, holdSec: 1.2, rampSec: 0.6, minGapSec: 15, maxCoverage: 0.12 },
+    actionBalance: 0.02,
     rationale: 'Complete explanations rather than the loudest moments.',
   },
   motivation: {
     label: 'Motivation',
-    weightBias: { hook: 1.5, emotion: 1.45, payoff: 1.3, retention: 1.2, information: 0.8 },
+    weightBias: { hook: 1.5, emotion: 1.45, payoff: 1.3, retention: 1.2, information: 0.8, action: 1.2 },
     duration: { min: 18, max: 45 },
     reframe: { responsiveness: 0.2, tolerancePx: 14 },
     zoom: { maxZoom: 1.26, threshold: 0.55, holdSec: 0.8, rampSec: 0.4, minGapSec: 6, maxCoverage: 0.3 },
+    actionBalance: 0.12,
     rationale: 'Punchy openings and a strong closing line.',
   },
   product: {
     label: 'Product',
-    weightBias: { information: 1.35, clarity: 1.3, hook: 1.2, selfContained: 1.2 },
+    weightBias: { information: 1.35, clarity: 1.3, hook: 1.2, selfContained: 1.2, action: 0.6 },
     duration: { min: 20, max: 50 },
     reframe: { responsiveness: 0.15, tolerancePx: 16 },
     zoom: { maxZoom: 1.18, threshold: 0.65, holdSec: 1.0, rampSec: 0.5, minGapSec: 9, maxCoverage: 0.2 },
+    actionBalance: 0.05,
     rationale: 'One clear claim or feature per clip.',
   },
   vlog: {
     label: 'Vlog',
-    weightBias: { emotion: 1.3, hook: 1.25, storytelling: 1.15, information: 0.85 },
+    weightBias: { emotion: 1.3, hook: 1.25, storytelling: 1.15, information: 0.85, action: 1.4 },
     duration: { min: 15, max: 45 },
     reframe: { responsiveness: 0.26, tolerancePx: 11 },
     zoom: { maxZoom: 1.24, threshold: 0.55, holdSec: 0.8, rampSec: 0.4, minGapSec: 5, maxCoverage: 0.32 },
+    actionBalance: 0.2,
     rationale: 'Moments and reactions, with framing that follows a handheld camera.',
   },
 };
 
 export function nicheProfile(niche: Niche): NicheProfile {
   return PROFILES[niche];
+}
+
+/** With no niche detected, allow a little action but let speech lead. */
+const UNKNOWN_ACTION_BALANCE = 0.1;
+
+/**
+ * Resolve the speech-vs-action balance actually used for a run.
+ *
+ * An explicit user choice always wins — that is the point of the control.
+ * Only when it is left alone does the detected niche decide, and an undetected
+ * niche falls back to mostly-speech, which is what the pipeline did before this
+ * existed.
+ */
+export function resolveActionBalance(
+  requested: number | null | undefined,
+  niche: Niche | 'unknown',
+): number {
+  if (typeof requested === 'number' && Number.isFinite(requested)) {
+    return Math.min(1, Math.max(0, requested));
+  }
+  return niche === 'unknown' ? UNKNOWN_ACTION_BALANCE : PROFILES[niche].actionBalance;
 }
 
 /**

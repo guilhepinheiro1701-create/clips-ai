@@ -34,7 +34,7 @@ import { getSubjectDetector } from '@/video/subject';
 import { fromJsonOr } from '@/lib/json';
 import { nicheProfile } from '@/ai/niche';
 import { planAutoZoom, type ZoomPlan } from '@/ai/zoom';
-import { sampleAudioEnergy } from '@/video/audio-energy';
+import { sampleAudioEnergy, type EnergyEnvelope } from '@/video/audio-energy';
 import { planReframe } from '@/video/reframe';
 import { CommandCancelledError } from '@/video/process';
 import { buildClipCaptions } from '@/lib/captions/build';
@@ -242,8 +242,11 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     await logJob(ctx.jobId, 'info', `${speakers} speaker turn group(s) identified.`, 'speakers');
   });
 
-  // --- 5. Scenes -----------------------------------------------------------
+  // --- 5. Scenes and loudness ----------------------------------------------
+  // Both read the same file, so they share one fetch out of storage. The
+  // loudness envelope is what lets analysis find moments nobody narrated.
   let scenes: Scene[] = [];
+  let energy: EnergyEnvelope | undefined;
   const sceneResult = await step(ctx, 'scenes', async (report) => {
     const storage = getStorage();
     if (!probed.storageKey) return [] as Scene[];
@@ -251,8 +254,23 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     try {
       await report(0.1);
       const detected = await detectScenes(localPath, durationSec, { signal: ctx.signal });
-      await report(1);
+      await report(0.7);
       await logJob(ctx.jobId, 'info', `${detected.length} scenes detected.`, 'scenes');
+
+      // Best-effort: a video with no audio track, or an ffmpeg that cannot
+      // decode it, must not fail the run. Analysis falls back to transcript-only.
+      try {
+        energy = await sampleAudioEnergy({ filePath: localPath, signal: ctx.signal });
+      } catch (err) {
+        await logJob(
+          ctx.jobId,
+          'warn',
+          `Could not sample audio loudness (${(err as Error).message}). ` +
+            'Clips will be chosen from the transcript alone.',
+          'scenes',
+        );
+      }
+      await report(1);
       return detected;
     } finally {
       await cleanup();
@@ -272,6 +290,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       videoDurationSec: durationSec,
       options,
       transcriptionConfidence: transcript?.confidence ?? 0.85,
+      energy,
       signal: ctx.signal,
       onProgress: report,
       onDegraded: (reason) => void noteDegraded(reason),
@@ -292,7 +311,10 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     await logJob(
       ctx.jobId,
       'info',
-      `Evaluated ${analysis.candidates.length} candidate windows with ${analysis.provider}.`,
+      `Evaluated ${analysis.candidates.length} candidate windows with ${analysis.provider}` +
+        (analysis.actionCandidates
+          ? `, ${analysis.actionCandidates} of them found in the audio rather than the transcript.`
+          : '.'),
       'analyze',
     );
   });

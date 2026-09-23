@@ -14,7 +14,6 @@
  * which is what makes a small local model usable here at all.
  */
 import { env } from '@/lib/env';
-import { SCORE_FACTORS } from '@/types';
 import {
   ProviderError,
   type AIProvider,
@@ -25,6 +24,7 @@ import {
 } from './types';
 import {
   ANALYZE_SYSTEM_PROMPT,
+  LLM_JUDGED_FACTORS,
   METADATA_SYSTEM_PROMPT,
   buildAnalyzeUserPrompt,
   buildMetadataUserPrompt,
@@ -35,7 +35,9 @@ import {
 /** Mirrors what parseAnalyzeResponse reads, so the model cannot drift from it. */
 function analyzeSchema() {
   const factorProps: Record<string, unknown> = {};
-  for (const f of SCORE_FACTORS) {
+  // Only the factors the prompt asks for: constraining the model to emit a
+  // field we deliberately did not ask about would force it to invent one.
+  for (const f of LLM_JUDGED_FACTORS) {
     factorProps[f] = { type: 'number', minimum: 0, maximum: 1 };
   }
   return {
@@ -169,7 +171,7 @@ export class OllamaProvider implements AIProvider {
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {
     const raw = await this.chat(
-      ANALYZE_SYSTEM_PROMPT(SCORE_FACTORS as unknown as string[]),
+      ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS),
       buildAnalyzeUserPrompt(req),
       analyzeSchema(),
       // Judging clips wants consistency, not flair.
