@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { FolderKanban, Plus, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import AnimatedTabs from '@/components/smoothui/animated-tabs';
+import { BlurFade } from '@/components/magicui/blur-fade';
 import { ProjectCardSkeleton } from '@/components/ui/skeleton';
 import { PageHeader } from '@/components/common/page-header';
 import { EmptyState } from '@/components/common/empty-state';
@@ -97,15 +98,18 @@ export function ProjectsView() {
       />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <Tabs value={status} onValueChange={(v) => { setStatus(v); setPage(1); }}>
-          <TabsList className="w-full overflow-x-auto no-scrollbar sm:w-auto">
-            {FILTERS.map((f) => (
-              <TabsTrigger key={f.value} value={f.value}>
-                {f.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <div className="w-full overflow-x-auto no-scrollbar sm:w-auto">
+          <AnimatedTabs
+            variant="pill"
+            layoutId="project-status"
+            activeTab={status}
+            onChange={(v) => {
+              setStatus(v);
+              setPage(1);
+            }}
+            tabs={FILTERS.map((f) => ({ id: f.value, label: f.label }))}
+          />
+        </div>
 
         <div className="relative sm:w-64">
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -172,12 +176,13 @@ export function ProjectsView() {
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {items.map((project) => (
-              <ProjectCard
-                key={project.id}
-                project={project}
-                onDeleted={(id) => setItems((prev) => prev.filter((p) => p.id !== id))}
-              />
+            {items.map((project, i) => (
+              <BlurFade key={project.id} delay={Math.min(i, 8) * 0.04}>
+                <ProjectCard
+                  project={project}
+                  onDeleted={(id) => setItems((prev) => prev.filter((p) => p.id !== id))}
+                />
+              </BlurFade>
             ))}
           </div>
 
