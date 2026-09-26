@@ -7,6 +7,9 @@
  * child element, so a naive boolean flickers as the cursor moves over the
  * zone's contents.
  */
+import { motion } from 'motion/react';
+import { DotPattern } from '@/components/magicui/dot-pattern';
+import { BorderBeam } from '@/components/magicui/border-beam';
 import { useCallback, useRef, useState } from 'react';
 import { FileVideo, UploadCloud } from 'lucide-react';
 import { cn, formatBytes } from '@/lib/utils';
@@ -99,29 +102,39 @@ export function Dropzone({
           handleFile(e.dataTransfer.files?.[0]);
         }}
         className={cn(
-          'relative flex flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-14 text-center transition-all',
+          'group relative flex flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-dashed px-6 py-14 text-center transition-all',
           disabled
             ? 'cursor-not-allowed border-border bg-muted/30 opacity-60'
             : 'cursor-pointer border-border bg-card/40 hover:border-primary/50 hover:bg-accent/30',
           dragging && 'scale-[1.01] border-primary bg-primary/5 shadow-lg shadow-primary/10',
         )}
       >
-        <span
+        <DotPattern
           className={cn(
-            'grid size-14 place-items-center rounded-2xl transition-colors',
-            dragging ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+            'rounded-xl transition-opacity duration-300 [mask-image:radial-gradient(260px_circle_at_center,white,transparent)]',
+            dragging ? 'text-primary/40 opacity-100' : 'text-muted-foreground/25 opacity-70',
           )}
+        />
+        {dragging && <BorderBeam size={120} duration={3} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />}
+
+        <motion.span
+          className={cn(
+            'relative grid size-14 place-items-center rounded-2xl shadow-sm transition-colors',
+            dragging ? 'bg-primary text-primary-foreground shadow-primary/30' : 'bg-muted text-muted-foreground group-hover:text-primary',
+          )}
+          animate={dragging ? { y: -6, scale: 1.08 } : { y: 0, scale: 1 }}
+          transition={{ type: 'spring', stiffness: 300, damping: 18 }}
         >
           {dragging ? <FileVideo className="size-6" /> : <UploadCloud className="size-6" />}
-        </span>
+        </motion.span>
 
-        <p className="mt-4 text-base font-medium">
+        <p className="relative mt-4 text-base font-medium">
           {dragging ? 'Drop to upload' : 'Drag and drop your video'}
         </p>
-        <p className="mt-1 text-sm text-muted-foreground">
+        <p className="relative mt-1 text-sm text-muted-foreground">
           or <span className="font-medium text-primary">browse your files</span>
         </p>
-        <p className="mt-4 text-xs text-muted-foreground">
+        <p className="relative mt-4 text-xs text-muted-foreground">
           MP4, MOV, MKV, WebM, AVI · up to {formatBytes(maxBytes)}
         </p>
 

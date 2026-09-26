@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { BorderBeam } from '@/components/magicui/border-beam';
 import { useState } from 'react';
 import {
   Copy,
@@ -92,7 +93,8 @@ export function ClipCard({
 
   return (
     <>
-      <article className="group flex flex-col overflow-hidden rounded-xl border border-border bg-card card-hover">
+      <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card card-hover">
+        {isRendering && <BorderBeam size={80} duration={4} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />}
         <Link
           href={`/clips/${clip.id}`}
           className="relative block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"

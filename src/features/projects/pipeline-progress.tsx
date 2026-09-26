@@ -23,6 +23,11 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
+import { AnimatePresence, motion } from 'motion/react';
+import { AnimatedCircularProgressBar } from '@/components/magicui/animated-circular-progress-bar';
+import { AnimatedShinyText } from '@/components/magicui/animated-shiny-text';
+import { BorderBeam } from '@/components/magicui/border-beam';
+import SiriOrb from '@/components/smoothui/siri-orb';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { formatStage } from './project-card';
 import { useAsync } from '@/hooks/use-async';
@@ -53,53 +58,89 @@ export function PipelineProgress({
   const failed = job.status === 'FAILED';
   const cancelled = job.status === 'CANCELLED';
 
+  const title = running
+    ? job.status === 'PENDING'
+      ? 'Waiting for a worker…'
+      : `${formatStage(job.stage)}…`
+    : failed
+      ? 'Processing failed'
+      : cancelled
+        ? 'Processing cancelled'
+        : 'Analysis complete';
+  // The newest informational line, shown live under the title: what the
+  // worker is actually doing, not just which stage it is in.
+  const latest = [...job.logs].reverse().find((l) => l.level === 'info' || l.level === 'warn');
+
   return (
-    <Card className={cn(failed && 'border-destructive/30', cancelled && 'border-warning/30')}>
+    <Card className={cn('relative overflow-hidden', failed && 'border-destructive/30', cancelled && 'border-warning/30')}>
+      {running && <BorderBeam size={140} duration={6} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />}
       <CardContent className="space-y-5 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              {running && <Loader2 className="size-4 shrink-0 animate-spin text-primary" />}
-              {failed && <AlertCircle className="size-4 shrink-0 text-destructive" />}
-              {cancelled && <Ban className="size-4 shrink-0 text-warning" />}
-              <h2 className="text-base font-semibold">
-                {running
-                  ? job.status === 'PENDING'
-                    ? 'Waiting for a worker…'
-                    : `${formatStage(job.stage)}…`
-                  : failed
-                    ? 'Processing failed'
-                    : cancelled
-                      ? 'Processing cancelled'
-                      : 'Analysis complete'}
-              </h2>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-4">
+            <AnimatedCircularProgressBar
+              value={Math.round(job.progress)}
+              gaugePrimaryColor={failed ? 'hsl(var(--destructive))' : cancelled ? 'hsl(var(--warning))' : 'hsl(var(--primary))'}
+              gaugeSecondaryColor="hsl(var(--muted))"
+              className="size-16 shrink-0 text-sm [&_[data-current-value]]:after:text-[10px] [&_[data-current-value]]:after:content-['%']"
+            />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                {running && <SiriOrb size="22px" state="thinking" />}
+                {failed && <AlertCircle className="size-4 shrink-0 text-destructive" />}
+                {cancelled && <Ban className="size-4 shrink-0 text-warning" />}
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.h2
+                    key={title}
+                    className="text-base font-semibold"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.2 }}
+                  >
+                    {title}
+                  </motion.h2>
+                </AnimatePresence>
+              </div>
+              {running && latest && (
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.p
+                    key={latest.id}
+                    className="mt-1 line-clamp-1 max-w-xl text-xs text-muted-foreground"
+                    initial={{ opacity: 0, x: -6 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.25 }}
+                    title={latest.message}
+                  >
+                    {latest.message}
+                  </motion.p>
+                </AnimatePresence>
+              )}
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                <span className="tabular">Elapsed {formatDuration(job.elapsedSec)}</span>
+                {job.attempts > 1 && (
+                  <span>
+                    Attempt {job.attempts} of {job.maxAttempts}
+                  </span>
+                )}
+                {running && (
+                  <span className="inline-flex items-center gap-1">
+                    {streaming ? (
+                      <>
+                        <Wifi className="size-3 text-success" />
+                        Live
+                      </>
+                    ) : (
+                      <>
+                        <WifiOff className="size-3" />
+                        Polling
+                      </>
+                    )}
+                  </span>
+                )}
+              </p>
             </div>
-
-            <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span className="tabular">Elapsed {formatDuration(job.elapsedSec)}</span>
-              {job.attempts > 1 && (
-                <span>
-                  Attempt {job.attempts} of {job.maxAttempts}
-                </span>
-              )}
-              {running && (
-                <span className="inline-flex items-center gap-1">
-                  {streaming ? (
-                    <>
-                      <Wifi className="size-3 text-success" />
-                      Live
-                    </>
-                  ) : (
-                    <>
-                      <WifiOff className="size-3" />
-                      Polling
-                    </>
-                  )}
-                </span>
-              )}
-            </p>
           </div>
-
           <div className="flex shrink-0 gap-2">
             {running && (
               <Button variant="outline" size="sm" onClick={() => setConfirmCancel(true)}>
@@ -116,19 +157,6 @@ export function PipelineProgress({
           </div>
         </div>
 
-        {/* Overall progress */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium">Progress</span>
-            <span className="tabular text-muted-foreground">{Math.round(job.progress)}%</span>
-          </div>
-          <Progress
-            value={job.progress}
-            indeterminate={job.status === 'PENDING'}
-            indicatorClassName={cn(failed && 'bg-destructive bg-none', cancelled && 'bg-warning bg-none')}
-          />
-        </div>
-
         {/* Error */}
         {job.errorMessage && (
           <div className="rounded-lg border border-destructive/25 bg-destructive/10 p-3">
@@ -140,9 +168,9 @@ export function PipelineProgress({
         )}
 
         {/* Steps */}
-        <ol className="space-y-1">
-          {job.steps.map((step) => (
-            <StepRow key={step.key} step={step} />
+        <ol className="relative space-y-0.5">
+          {job.steps.map((step, i) => (
+            <StepRow key={step.key} step={step} last={i === job.steps.length - 1} />
           ))}
         </ol>
 
@@ -207,41 +235,63 @@ export function PipelineProgress({
   );
 }
 
-function StepRow({ step }: { step: JobDto['steps'][number] }) {
-  const icon =
-    step.status === 'COMPLETED' ? (
-      <Check className="size-3.5 text-success" />
-    ) : step.status === 'RUNNING' ? (
-      <Loader2 className="size-3.5 animate-spin text-primary" />
-    ) : step.status === 'FAILED' ? (
-      <AlertCircle className="size-3.5 text-destructive" />
-    ) : step.status === 'SKIPPED' ? (
-      <Circle className="size-3.5 text-warning" />
-    ) : step.status === 'CANCELLED' ? (
-      <Ban className="size-3.5 text-muted-foreground" />
-    ) : (
-      <Circle className="size-3.5 text-muted-foreground/40" />
-    );
+function StepRow({ step, last }: { step: JobDto['steps'][number]; last: boolean }) {
+  const done = step.status === 'COMPLETED';
+  const active = step.status === 'RUNNING';
+  const icon = done ? (
+    <Check className="size-3 text-white" strokeWidth={3} />
+  ) : active ? (
+    <Loader2 className="size-3 animate-spin text-primary" />
+  ) : step.status === 'FAILED' ? (
+    <AlertCircle className="size-3.5 text-destructive" />
+  ) : step.status === 'SKIPPED' ? (
+    <Circle className="size-3 text-warning" />
+  ) : step.status === 'CANCELLED' ? (
+    <Ban className="size-3 text-muted-foreground" />
+  ) : (
+    <span className="size-1.5 rounded-full bg-muted-foreground/40" />
+  );
 
   return (
-    <li className="flex items-center gap-2.5 rounded-md px-1 py-1">
-      <span className="grid size-5 shrink-0 place-items-center">{icon}</span>
+    <li className="relative flex items-center gap-3 rounded-md py-1.5 pl-1 pr-1">
+      {/* The rail between steps, filled once the step above it is done. */}
+      {!last && (
+        <span
+          className={cn(
+            'absolute left-[13px] top-[26px] h-[calc(100%-14px)] w-px transition-colors duration-500',
+            done ? 'bg-success/60' : 'bg-border',
+          )}
+          aria-hidden
+        />
+      )}
+      <motion.span
+        className={cn(
+          'relative z-10 grid size-5 shrink-0 place-items-center rounded-full',
+          done && 'bg-success',
+          active && 'bg-primary/15 ring-2 ring-primary/40',
+          !done && !active && 'bg-muted',
+        )}
+        initial={false}
+        animate={done ? { scale: [1.25, 1] } : { scale: 1 }}
+        transition={{ duration: 0.3 }}
+      >
+        {icon}
+      </motion.span>
 
       <span
         className={cn(
           'flex-1 text-sm',
-          step.status === 'COMPLETED' && 'text-muted-foreground',
-          step.status === 'RUNNING' && 'font-medium text-foreground',
+          done && 'text-muted-foreground',
           step.status === 'PENDING' && 'text-muted-foreground/60',
           step.status === 'FAILED' && 'font-medium text-destructive',
         )}
       >
-        {step.label}
+        {active ? <AnimatedShinyText className="mx-0 font-medium text-foreground/80">{step.label}</AnimatedShinyText> : step.label}
         {step.status === 'SKIPPED' && <span className="ml-2 text-xs text-warning">skipped</span>}
       </span>
 
-      {step.status === 'RUNNING' && step.progress > 0 && (
-        <span className="w-20 shrink-0">
+      {active && step.progress > 0 && (
+        <span className="w-24 shrink-0">
           <Progress value={step.progress * 100} className="h-1" />
         </span>
       )}

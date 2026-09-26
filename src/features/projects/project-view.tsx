@@ -7,7 +7,7 @@
  * a finished set of clips. The transition between them is driven by real job
  * state, and the clip grid refreshes itself while anything is rendering.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -32,6 +32,7 @@ import { ErrorState } from '@/components/common/error-state';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { ProjectStatusBadge } from './status-badge';
 import { PipelineProgress } from './pipeline-progress';
+import { BlurFade } from '@/components/magicui/blur-fade';
 import { ClipCard } from './clip-card';
 import { TranscriptPanel } from './transcript-panel';
 import { useJob } from '@/hooks/use-job';
@@ -104,10 +105,24 @@ export function ProjectView({ projectId }: { projectId: string }) {
   }, [projectId]);
 
   const jobId = data?.project.job?.id ?? null;
+  // Celebrate a finished analysis only if it finished while this page was
+  // watching: the hook also reports completion for a job that was already
+  // done when the page opened, and for failures.
+  const sawRunning = useRef(false);
   const { job, streaming, cancel, retry } = useJob(jobId, {
     // A finished job means new clips exist — reload rather than guess.
-    onComplete: () => void load(),
+    onComplete: (finished) => {
+      void load();
+      if (finished.status === 'COMPLETED' && sawRunning.current) {
+        void import('canvas-confetti').then(({ default: confetti }) =>
+          confetti({ particleCount: 140, spread: 80, origin: { y: 0.35 }, colors: ['#7c5cf5', '#a855f7', '#22d3ee', '#ffffff'] }),
+        );
+      }
+    },
   });
+  useEffect(() => {
+    if (job && (job.status === 'RUNNING' || job.status === 'PENDING')) sawRunning.current = true;
+  }, [job]);
 
   // Refresh while any clip is rendering so its progress bar is real.
   const hasRendering = useMemo(
@@ -152,7 +167,11 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const { project, clips, transcript } = data;
   const video = project.video;
   const poster = video?.posterKey ? localFileUrl(video.posterKey) : null;
-  const jobActive = job && (job.status === 'RUNNING' || job.status === 'PENDING');
+  // Until the job hook has fetched, fall back to the job status that came with
+  // the project. Without it, a project that had just been queued rendered as
+  // "Ready to analyse" and offered to start a second analysis.
+  const jobStatus = job?.status ?? project.job?.status ?? null;
+  const jobActive = jobStatus === 'RUNNING' || jobStatus === 'PENDING';
   const canStart = video && video.status !== 'UPLOADING' && !jobActive;
 
   return (
@@ -285,17 +304,18 @@ export function ProjectView({ projectId }: { projectId: string }) {
               />
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {clips.map((clip) => (
-                  <ClipCard
-                    key={clip.id}
-                    clip={clip}
-                    onChanged={() => void load()}
-                    onDeleted={(id) =>
-                      setData((prev) =>
-                        prev ? { ...prev, clips: prev.clips.filter((c) => c.id !== id) } : prev,
-                      )
-                    }
-                  />
+                {clips.map((clip, i) => (
+                  <BlurFade key={clip.id} delay={Math.min(i, 8) * 0.05}>
+                    <ClipCard
+                      clip={clip}
+                      onChanged={() => void load()}
+                      onDeleted={(id) =>
+                        setData((prev) =>
+                          prev ? { ...prev, clips: prev.clips.filter((c) => c.id !== id) } : prev,
+                        )
+                      }
+                    />
+                  </BlurFade>
                 ))}
               </div>
             )}

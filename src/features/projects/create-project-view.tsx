@@ -9,14 +9,18 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowLeft, ArrowRight, Check, FileVideo, Link2, Loader2, Sparkles, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Check, FileVideo, Link2, Sparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input, Textarea } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { AnimatePresence, motion } from 'motion/react';
+import AnimatedTabs from '@/components/smoothui/animated-tabs';
+import SiriOrb from '@/components/smoothui/siri-orb';
+import { BorderBeam } from '@/components/magicui/border-beam';
+import { BlurFade } from '@/components/magicui/blur-fade';
 import { PageHeader } from '@/components/common/page-header';
 import { InlineError } from '@/components/common/error-state';
 import { Dropzone } from '@/features/upload/dropzone';
@@ -40,6 +44,7 @@ export function CreateProjectView() {
 
   const [file, setFile] = useState<File | null>(null);
   const [importUrl, setImportUrl] = useState('');
+  const [sourceTab, setSourceTab] = useState<'upload' | 'url'>('upload');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [options, setOptions] = useState<ProcessingOptions>(DEFAULT_PROCESSING_OPTIONS);
@@ -204,61 +209,72 @@ export function CreateProjectView() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
+      <BlurFade>
       <PageHeader
         title="Transform your long videos into viral clips"
         description="Upload a file or paste a direct link, choose how you want it analysed, and ClipForge takes it from there."
       />
+      </BlurFade>
 
       <Stepper step={step} hasSource={hasSource} />
 
       {step === 'source' ? (
         <Card>
-          <CardContent className="p-5">
-            <Tabs defaultValue="upload">
-              <TabsList className="grid w-full grid-cols-2 sm:w-auto sm:inline-grid">
-                <TabsTrigger value="upload">
-                  <FileVideo className="size-4" />
-                  Upload file
-                </TabsTrigger>
-                <TabsTrigger value="url">
-                  <Link2 className="size-4" />
-                  From URL
-                </TabsTrigger>
-              </TabsList>
+          <CardContent className="space-y-5 p-5">
+            <AnimatedTabs
+              variant="segment"
+              className="w-fit [&_button]:whitespace-nowrap"
+              layoutId="source-tabs"
+              activeTab={sourceTab}
+              onChange={(id) => setSourceTab(id as 'upload' | 'url')}
+              tabs={[
+                { id: 'upload', label: 'Upload file', icon: <FileVideo className="size-4" /> },
+                { id: 'url', label: 'From a link', icon: <Link2 className="size-4" /> },
+              ]}
+            />
 
-              <TabsContent value="upload">
-                <Dropzone onFile={pickFile} maxBytes={limits.maxUploadBytes} />
-              </TabsContent>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={sourceTab}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.18 }}
+              >
+                {sourceTab === 'upload' ? (
+                  <Dropzone onFile={pickFile} maxBytes={limits.maxUploadBytes} />
+                ) : (
+                  <div className="space-y-4">
+                    <div className="space-y-1.5">
+                      <Label htmlFor="import-url">Video link</Label>
+                      <div className="flex gap-2">
+                        <Input
+                          id="import-url"
+                          value={importUrl}
+                          onChange={(e) => setImportUrl(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && submitUrl()}
+                          placeholder="https://youtube.com/watch?v=… or https://example.com/talk.mp4"
+                          inputMode="url"
+                        />
+                        <Button onClick={submitUrl} disabled={!importUrl.trim()}>
+                          Continue
+                        </Button>
+                      </div>
+                    </div>
 
-              <TabsContent value="url" className="space-y-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="import-url">Video link</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      id="import-url"
-                      value={importUrl}
-                      onChange={(e) => setImportUrl(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && submitUrl()}
-                      placeholder="https://youtube.com/watch?v=… or https://example.com/talk.mp4"
-                      inputMode="url"
-                    />
-                    <Button onClick={submitUrl} disabled={!importUrl.trim()}>
-                      Continue
-                    </Button>
+                    <div className="flex gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                      <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+                      <p>
+                        YouTube, Vimeo, TikTok, Twitch and similar links work, as does a link straight to a video
+                        file. Import content you own or have the rights to use.
+                      </p>
+                    </div>
+
+                    {failure && <InlineError message={failure.message} />}
                   </div>
-                </div>
-
-                <div className="flex gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-                  <p>
-                    YouTube, Vimeo, TikTok, Twitch and similar links work, as does a link straight to a video
-                    file. Import content you own or have the rights to use.
-                  </p>
-                </div>
-
-                {failure && <InlineError message={failure.message} />}
-              </TabsContent>
-            </Tabs>
+                )}
+              </motion.div>
+            </AnimatePresence>
           </CardContent>
         </Card>
       ) : (
@@ -332,11 +348,12 @@ export function CreateProjectView() {
           )}
 
           {busy && (
-            <Card>
+            <Card className="relative overflow-hidden">
+              <BorderBeam size={100} duration={4} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />
               <CardContent className="space-y-3 p-5">
                 <div className="flex items-center justify-between text-sm">
                   <span className="inline-flex items-center gap-2 font-medium">
-                    <Loader2 className="size-3.5 animate-spin text-primary" />
+                    <SiriOrb size="20px" />
                     {uploadState === 'creating' && 'Creating project…'}
                     {uploadState === 'uploading' && (file ? 'Uploading video…' : 'Downloading from URL…')}
                     {uploadState === 'starting' && 'Queueing analysis…'}
@@ -411,7 +428,17 @@ function Stepper({ step, hasSource }: { step: Step; hasSource: boolean }) {
             <span className={cn('text-sm font-medium', active ? 'text-foreground' : 'text-muted-foreground')}>
               {s.label}
             </span>
-            {i < steps.length - 1 && <span className="h-px flex-1 bg-border" aria-hidden />}
+            {i < steps.length - 1 && (
+              <span className="relative h-0.5 flex-1 overflow-hidden rounded-full bg-border" aria-hidden>
+                {/* Fills in as the first step is completed. */}
+                <motion.span
+                  className="absolute inset-y-0 left-0 w-full origin-left bg-brand-gradient"
+                  initial={false}
+                  animate={{ scaleX: step === 'configure' ? 1 : s.done ? 0.5 : 0 }}
+                  transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                />
+              </span>
+            )}
           </li>
         );
       })}
