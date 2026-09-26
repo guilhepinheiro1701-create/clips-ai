@@ -174,9 +174,15 @@ export function buildAudioFilter(
     );
   }
 
-  // Safety net after everything that adds gain. `level=0` matters: alimiter
-  // otherwise re-levels its own output, which would undo the normalisation.
-  if (settings.normalize || settings.enhanceVoice) {
+  // A safety net for gain nothing else is policing: the voice chain's makeup
+  // gain when loudness is not being normalised. After a measured loudnorm it
+  // is not needed — loudnorm only applies its fixed gain if the true-peak
+  // ceiling holds, and limits the peaks itself when it cannot — and it is not
+  // free either: measured on a clip whose peaks sat well under its ceiling, it
+  // still took 0.2 LU off, landing a -16 target at -16.2 before encoding.
+  // `level=0` matters: alimiter otherwise re-levels its own output.
+  const normalised = settings.normalize && measured !== null;
+  if (settings.enhanceVoice && !normalised) {
     chain.push('alimiter=limit=0.891:attack=5:release=50:level=0');
   }
 

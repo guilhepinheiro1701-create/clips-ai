@@ -61,7 +61,7 @@ describe('buildAudioFilter', () => {
     expect(buildAudioFilter(off, 30, null)).toBeNull();
   });
 
-  it('runs clean → shape → level → limit → fade, in that order', () => {
+  it('runs clean → shape → level → fade, in that order', () => {
     const chain = buildAudioFilter(
       settings({ normalize: true, denoise: 'light', enhanceVoice: true }),
       30,
@@ -73,8 +73,7 @@ describe('buildAudioFilter', () => {
     expect(at('highpass')).toBeLessThan(at('afftdn'));
     expect(at('afftdn')).toBeLessThan(at('acompressor'));
     expect(at('acompressor')).toBeLessThan(at('loudnorm'));
-    expect(at('loudnorm')).toBeLessThan(at('alimiter'));
-    expect(at('alimiter')).toBeLessThan(at('afade=t=in'));
+    expect(at('loudnorm')).toBeLessThan(at('afade=t=in'));
     expect(chain.endsWith('aresample=48000')).toBe(true);
   });
 
@@ -89,9 +88,17 @@ describe('buildAudioFilter', () => {
     expect(chain).not.toContain('loudnorm');
   });
 
-  it('keeps the limiter from re-levelling its own output', () => {
-    // alimiter's `level` defaults to on, which would undo the normalisation.
-    expect(buildAudioFilter(settings({ normalize: true }), 30, MEASURED)).toContain('level=0');
+  it('limits the voice chain when nothing else polices its gain', () => {
+    // alimiter's `level` defaults to on, which would re-level its own output.
+    const chain = buildAudioFilter(settings({ normalize: false, enhanceVoice: true }), 30, null)!;
+    expect(chain).toContain('alimiter');
+    expect(chain).toContain('level=0');
+  });
+
+  it('leaves peaks to loudnorm when it is levelling', () => {
+    // A limiter after a measured loudnorm cost 0.2 LU on a clip whose peaks
+    // never reached it; loudnorm already holds the true-peak ceiling.
+    expect(buildAudioFilter(settings({ normalize: true, enhanceVoice: true }), 30, MEASURED)).not.toContain('alimiter');
   });
 
   it('never lets fades eat a short clip', () => {
@@ -170,7 +177,7 @@ beforeAll(async () => {
   await runCommand('ffmpeg', [
     '-hide_banner', '-loglevel', 'error', '-y',
     '-f', 'lavfi', '-i', 'color=c=black:s=320x180:d=20:r=30',
-    '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=1:duration=20:sample_rate=48000',
+    '-f', 'lavfi', '-i', 'anoisesrc=color=pink:amplitude=1:duration=20:sample_rate=48000:seed=7',
     '-filter_complex', "[1:a]volume='0.02+0.6*between(t,11,12.5)':eval=frame[a]",
     '-map', '0:v', '-map', '[a]',
     '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
