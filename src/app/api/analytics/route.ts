@@ -92,8 +92,29 @@ export const GET = route(async ({ user }) => {
   }));
   const totalClipSeconds = bucketRows.reduce((sum, r) => sum + (r.total ?? 0), 0);
 
+  // Clips created per day this calendar year, for the activity calendar.
+  // Grouped in SQL for the same reason as the buckets above, and by UTC day
+  // because that is how the calendar keys its cells.
+  const yearStart = new Date(Date.UTC(new Date().getUTCFullYear(), 0, 1));
+  const dayRows = await prisma.$queryRaw<Array<{ day: string; count: bigint }>>(
+    Prisma.sql`
+      SELECT to_char(c."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*)::bigint AS count
+      FROM "Clip" c
+      JOIN "Project" p ON p."id" = c."projectId"
+      WHERE p."userId" = ${user.id} AND c."createdAt" >= ${yearStart}
+      GROUP BY 1
+    `,
+  );
+  const busiest = dayRows.reduce((max, r) => Math.max(max, Number(r.count)), 0);
+  const activity = dayRows.map((r) => {
+    const count = Number(r.count);
+    // Four shades, relative to this account's busiest day.
+    return { date: r.day, count, level: busiest ? Math.max(1, Math.ceil((count / busiest) * 4)) : 0 };
+  });
+
   return json({
     hasData,
+    activity: { year: yearStart.getUTCFullYear(), days: activity },
     summary: {
       projects: projectCount,
       clips: totalClips,

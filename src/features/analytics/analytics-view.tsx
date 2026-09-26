@@ -29,12 +29,18 @@ import { PageHeader } from '@/components/common/page-header';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
 import { ScoreRing } from '@/features/projects/score-ring';
+import { MagicCard } from '@/components/magicui/magic-card';
+import { NumberTicker } from '@/components/magicui/number-ticker';
+import { BlurFade } from '@/components/magicui/blur-fade';
+import { ContributionGraph } from '@/components/smoothui/contribution-graph';
+import { ClipLengthChart, MonthlyCharts } from './charts';
 import { api, describeError } from '@/lib/client/api';
 import { localFileUrl } from '@/lib/client/media';
 import { cn, formatBytes, formatDuration, formatNumber, percent } from '@/lib/utils';
 
 interface AnalyticsData {
   hasData: boolean;
+  activity: { year: number; days: Array<{ date: string; count: number; level: number }> };
   summary: {
     projects: number;
     clips: number;
@@ -143,8 +149,6 @@ export function AnalyticsView() {
   }
 
   const { summary, monthly, history, durationBuckets, topClips } = data;
-  const maxHistory = Math.max(1, ...history.map((h) => Math.max(h.clipsGenerated, h.videosProcessed)));
-  const maxBucket = Math.max(1, ...durationBuckets.map((b) => b.count));
 
   return (
     <div className="mx-auto max-w-7xl space-y-8">
@@ -155,13 +159,15 @@ export function AnalyticsView() {
 
       {/* Headline stats */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat icon={FolderKanban} label="Videos processed" value={formatNumber(summary.projects)} hint={`${summary.sourceMinutes} minutes of source`} />
-        <Stat icon={Clapperboard} label="Clips generated" value={formatNumber(summary.clips)} hint={`${summary.clipMinutes} minutes of output`} />
-        <Stat icon={Video} label="Clips rendered" value={formatNumber(summary.rendered)} hint={`${formatNumber(summary.exports)} exported`} />
+        <Stat index={0} icon={FolderKanban} label="Videos processed" value={summary.projects} hint={`${summary.sourceMinutes} minutes of source`} />
+        <Stat index={1} icon={Clapperboard} label="Clips generated" value={summary.clips} hint={`${summary.clipMinutes} minutes of output`} />
+        <Stat index={2} icon={Video} label="Clips rendered" value={summary.rendered} hint={`${formatNumber(summary.exports)} exported`} />
         <Stat
+          index={3}
           icon={Award}
           label="Average score"
-          value={summary.averageScore !== null ? summary.averageScore.toFixed(1) : '—'}
+          value={summary.averageScore}
+          decimals={1}
           hint={summary.bestScore !== null ? `Best ${summary.bestScore.toFixed(0)} across ${summary.scoredClips} clips` : 'No scored clips yet'}
         />
       </div>
@@ -207,20 +213,7 @@ export function AnalyticsView() {
             {durationBuckets.every((b) => b.count === 0) ? (
               <p className="py-8 text-center text-sm text-muted-foreground">No clips to measure yet.</p>
             ) : (
-              durationBuckets.map((bucket) => (
-                <div key={bucket.label} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">{bucket.label}</span>
-                    <span className="font-medium tabular">{bucket.count}</span>
-                  </div>
-                  <div className="h-2 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-brand-gradient transition-[width] duration-700"
-                      style={{ width: `${(bucket.count / maxBucket) * 100}%` }}
-                    />
-                  </div>
-                </div>
-              ))
+              <ClipLengthChart buckets={durationBuckets} />
             )}
           </CardContent>
         </Card>
@@ -234,41 +227,21 @@ export function AnalyticsView() {
             <CardDescription>Videos processed and clips generated, per billing period.</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="flex items-end gap-4 overflow-x-auto pb-2">
-              {history.map((month) => (
-                <div key={month.period} className="flex min-w-[4.5rem] flex-1 flex-col items-center gap-2">
-                  <div className="flex h-32 w-full items-end justify-center gap-1.5">
-                    <Bar
-                      value={month.videosProcessed}
-                      max={maxHistory}
-                      className="bg-primary/70"
-                      label={`${month.videosProcessed} videos`}
-                    />
-                    <Bar
-                      value={month.clipsGenerated}
-                      max={maxHistory}
-                      className="bg-cyan-500/70"
-                      label={`${month.clipsGenerated} clips`}
-                    />
-                  </div>
-                  <span className="text-[11px] tabular text-muted-foreground">{month.period}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="mt-4 flex justify-center gap-5 border-t border-border pt-3 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-sm bg-primary/70" aria-hidden />
-                Videos processed
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rounded-sm bg-cyan-500/70" aria-hidden />
-                Clips generated
-              </span>
-            </div>
+            <MonthlyCharts history={history} />
           </CardContent>
         </Card>
       )}
+
+      {/* Activity */}
+      <Card>
+        <CardHeader className="pb-4">
+          <CardTitle>Activity in {data.activity.year}</CardTitle>
+          <CardDescription>Clips generated per day. Hover a day for its count.</CardDescription>
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          <ContributionGraph year={data.activity.year} data={data.activity.days} showTooltips showLegend className="min-w-[46rem]" />
+        </CardContent>
+      </Card>
 
       {/* Top clips */}
       {topClips.length > 0 && (
@@ -278,9 +251,9 @@ export function AnalyticsView() {
             <CardDescription>Ranked by the analysis score, across every project.</CardDescription>
           </CardHeader>
           <CardContent className="divide-y divide-border p-0">
-            {topClips.map((clip) => (
+            {topClips.map((clip, i) => (
+              <BlurFade key={clip.id} delay={i * 0.05}>
               <Link
-                key={clip.id}
                 href={`/clips/${clip.id}`}
                 className="flex items-center gap-4 px-5 py-3 transition-colors hover:bg-accent/40"
               >
@@ -308,6 +281,7 @@ export function AnalyticsView() {
 
                 {clip.score && <ScoreRing score={clip.score.total} size={40} strokeWidth={3.5} />}
               </Link>
+              </BlurFade>
             ))}
           </CardContent>
         </Card>
@@ -317,27 +291,37 @@ export function AnalyticsView() {
 }
 
 function Stat({
+  index,
   icon: Icon,
   label,
   value,
+  decimals = 0,
   hint,
 }: {
+  index: number;
   icon: React.ComponentType<{ className?: string }>;
   label: string;
-  value: string;
+  value: number | null;
+  decimals?: number;
   hint?: string;
 }) {
   return (
-    <Card>
-      <CardContent className="p-5">
-        <div className="flex items-start justify-between">
-          <span className="text-xs font-medium text-muted-foreground">{label}</span>
-          <Icon className="size-4 text-muted-foreground/60" />
+    <BlurFade delay={index * 0.05} className="h-full">
+      <MagicCard className="h-full rounded-xl border border-border" gradientColor="hsl(255 86% 62% / 0.1)">
+        <div className="p-5">
+          <div className="flex items-start justify-between">
+            <span className="text-xs font-medium text-muted-foreground">{label}</span>
+            <span className="grid size-7 place-items-center rounded-lg bg-primary/10 text-primary">
+              <Icon className="size-3.5" />
+            </span>
+          </div>
+          <p className="mt-2 text-2xl font-semibold tracking-tight">
+            {value === null ? '—' : value > 0 ? <NumberTicker value={value} decimalPlaces={decimals} /> : '0'}
+          </p>
+          {hint && <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
         </div>
-        <p className="mt-2 text-2xl font-semibold tabular tracking-tight">{value}</p>
-        {hint && <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
-      </CardContent>
-    </Card>
+      </MagicCard>
+    </BlurFade>
   );
 }
 
@@ -381,25 +365,3 @@ function MiniStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Bar({
-  value,
-  max,
-  className,
-  label,
-}: {
-  value: number;
-  max: number;
-  className: string;
-  label: string;
-}) {
-  const height = max > 0 ? Math.max(value > 0 ? 4 : 0, (value / max) * 100) : 0;
-  return (
-    <div
-      className={cn('w-4 rounded-t transition-[height] duration-700', className)}
-      style={{ height: `${height}%` }}
-      title={label}
-      role="img"
-      aria-label={label}
-    />
-  );
-}
