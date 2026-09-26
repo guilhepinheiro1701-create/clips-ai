@@ -43,6 +43,23 @@ export const scoreWeightsSchema = z
   .partial()
   .default({});
 
+const layoutRectSchema = z.object({
+  x: z.number().min(0).max(20000),
+  y: z.number().min(0).max(20000),
+  w: z.number().min(1).max(20000),
+  h: z.number().min(1).max(20000),
+});
+
+export const layoutSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('full') }),
+  z.object({
+    kind: z.literal('split'),
+    cam: layoutRectSchema,
+    camShare: z.number().min(0.2).max(0.55),
+    camPosition: z.enum(['top', 'bottom']),
+  }),
+]);
+
 export const audioSettingsSchema = z
   .object({
     normalize: z.boolean(),
@@ -194,6 +211,7 @@ export const updateClipSchema = z.object({
       zoom: z.number().min(1).max(3).optional(),
       overlays: z.array(textOverlaySchema).max(30).optional(),
       audio: audioSettingsSchema.nullable().optional(),
+      layout: layoutSchema.nullable().optional(),
       // The auto-zoom plan is written by the pipeline. The editor may only
       // switch it off, never supply one.
       autoZoom: z.null().optional(),

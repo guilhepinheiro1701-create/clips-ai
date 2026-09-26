@@ -35,6 +35,8 @@ import { fromJsonOr } from '@/lib/json';
 import { nicheProfile } from '@/ai/niche';
 import { planAutoZoom, type ZoomPlan } from '@/ai/zoom';
 import { sampleAudioEnergy, type EnergyEnvelope } from '@/video/audio-energy';
+import { detectFacecam, insideRegion, type FacecamRegion } from '@/video/facecam';
+import { DEFAULT_CAM_SHARE, layoutSupported } from '@/lib/layout';
 import { planReframe } from '@/video/reframe';
 import { CommandCancelledError } from '@/video/process';
 import { buildClipCaptions } from '@/lib/captions/build';
@@ -413,8 +415,41 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     const storage = getStorage();
     const { path: localPath, cleanup } = await storage.toLocalPath(probed.storageKey);
     const detector = getSubjectDetector();
+    const isGameplay = analysis?.niche.applied === true && analysis.niche.niche === 'gameplay';
 
     try {
+      // A stream recording puts the player's face in a corner, and a face
+      // tracker frames the face: the vertical crop came out as the webcam
+      // corner and a sliver of the game. Finding the cam once, up front, lets
+      // every clip leave it out of the tracking and give it a panel instead.
+      let facecam: FacecamRegion | null = null;
+      if (isGameplay) {
+        try {
+          facecam = await detectFacecam({
+            filePath: localPath,
+            durationSec,
+            sourceWidth: probed.width,
+            sourceHeight: probed.height,
+            signal: ctx.signal,
+          });
+          if (facecam) {
+            await logJob(
+              ctx.jobId,
+              'info',
+              `Found a facecam (${facecam.w}×${facecam.h} at ${facecam.x},${facecam.y}` +
+                `${facecam.bordered ? '' : ', estimated from the face'}). ` +
+                (options.aspectRatio === '9:16'
+                  ? 'Clips get a split layout: the cam on top, the game below.'
+                  : 'It is left out of the tracking so the crop follows the game.'),
+              'reframe',
+            );
+          }
+        } catch (err) {
+          if (err instanceof CommandCancelledError) throw err;
+          await noteDegraded(`Facecam detection failed (${(err as Error).message}) — clips use full-frame tracking.`);
+        }
+      }
+
       for (let i = 0; i < clips.length; i++) {
         await ctx.checkCancelled();
         const clip = clips[i];
@@ -433,6 +468,12 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           await noteDegraded(
             `Subject detection failed for one clip (${(err as Error).message}) — that clip uses a centred crop.`,
           );
+        }
+
+        // The cam has a panel of its own; the crop follows everything else.
+        if (facecam) {
+          const cam = facecam;
+          detections = detections.filter((d) => !insideRegion(d.x, d.y, cam, probed.width!, probed.height!));
         }
 
         // A talking head and a gameplay capture want opposite tracking: one
@@ -482,15 +523,34 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           }
         }
 
+        // The cam region is kept even when the layout is full frame, so the
+        // editor can offer the split without detecting again.
+        const layoutState = facecam
+          ? {
+              facecam: { x: facecam.x, y: facecam.y, w: facecam.w, h: facecam.h },
+              ...(layoutSupported(options.aspectRatio)
+                ? {
+                    layout: {
+                      kind: 'split',
+                      cam: { x: facecam.x, y: facecam.y, w: facecam.w, h: facecam.h },
+                      camShare: DEFAULT_CAM_SHARE,
+                      camPosition: 'top',
+                    },
+                  }
+                : {}),
+            }
+          : {};
+
         await prisma.clip.update({
           where: { id: clip.id },
           data: {
             reframe: plan as unknown as object,
-            ...(autoZoom
+            ...(autoZoom || facecam
               ? {
                   editorState: {
                     ...(fromJsonOr<Record<string, unknown>>(clip.editorState, {})),
-                    autoZoom: { keyframes: autoZoom.keyframes, punches: autoZoom.punches },
+                    ...(autoZoom ? { autoZoom: { keyframes: autoZoom.keyframes, punches: autoZoom.punches } } : {}),
+                    ...layoutState,
                   } as unknown as object,
                 }
               : {}),

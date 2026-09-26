@@ -58,6 +58,8 @@ import { ReframePanel } from './reframe-panel';
 import { ScorePanel } from './score-panel';
 import { useEditorState, type EditorState } from './use-editor-state';
 import { AudioPanel } from './audio-panel';
+import { LayoutPanel } from './layout-panel';
+import { FULL_LAYOUT, type LayoutRect } from '@/lib/layout';
 import { DEFAULT_AUDIO_SETTINGS, resolveAudioSettings } from '@/lib/audio-settings';
 import { useKeyboardShortcuts, SHORTCUTS } from './use-keyboard-shortcuts';
 import { useAsync } from '@/hooks/use-async';
@@ -94,6 +96,8 @@ export function ClipEditor({ clipId }: { clipId: string }) {
 
   const [clip, setClip] = useState<ClipDto | null>(null);
   const [projectOptions, setProjectOptions] = useState<Partial<ProcessingOptions>>({});
+  // Found by the pipeline, not edited here: the split layout's cam region.
+  const [facecam, setFacecam] = useState<LayoutRect | null>(null);
   const [source, setSource] = useState<{ url: string; poster?: string; width: number; height: number; duration: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ title: string; message: string } | null>(null);
@@ -119,6 +123,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
     overlays: [],
     thumbnailTime: 0,
     audio: DEFAULT_AUDIO_SETTINGS,
+    layout: FULL_LAYOUT,
   });
 
   const { state, commit, reset, undo, redo, canUndo, canRedo, dirty, markSaved } = editor;
@@ -172,7 +177,9 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         overlays: loaded.editorState.overlays ?? [],
         thumbnailTime: loaded.thumbnailTime,
         audio: resolveAudioSettings(loaded.editorState.audio),
+        layout: loaded.editorState.layout ?? FULL_LAYOUT,
       });
+      setFacecam(loaded.editorState.facecam ?? null);
       setCurrentTime(0);
     } catch (err) {
       setLoadError(describeError(err));
@@ -209,7 +216,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         captions: state.captions,
         captionOverrides: state.captionStyle,
         reframe: state.reframe,
-        editorState: { zoom: state.zoom, overlays: state.overlays, audio: state.audio },
+        editorState: { zoom: state.zoom, overlays: state.overlays, audio: state.audio, layout: state.layout },
       };
       const result = await api.patch<ClipResponse>(`/api/clips/${clipId}`, payload);
       setClip(result.clip);
@@ -487,6 +494,14 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                     onZoom={(zoom) => commit((prev) => ({ ...prev, zoom }), 'zoom')}
                     onReframe={(plan) => commit((prev) => ({ ...prev, reframe: plan }))}
                   />
+                  <div className="mt-4">
+                    <LayoutPanel
+                      aspectRatio={state.aspectRatio}
+                      layout={state.layout}
+                      facecam={facecam}
+                      onChange={(layout, tag) => commit((prev) => ({ ...prev, layout }), tag)}
+                    />
+                  </div>
                 </TabsContent>
 
                 <TabsContent value="audio">
@@ -519,6 +534,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 zoom={state.zoom}
                 sourceWidth={source.width}
                 sourceHeight={source.height}
+                layout={state.layout}
                 currentTime={currentTime}
                 onTimeChange={setCurrentTime}
                 playing={playing}

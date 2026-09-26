@@ -12,6 +12,7 @@
  * with no intermediate files.
  */
 import { buildAudioFilter, measureLoudness, resolveAudioSettings } from './audio-chain';
+import { gameCrop, resolveLayout, splitPanels } from '@/lib/layout';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -151,12 +152,49 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     let label = '0:v';
     // What the frame measures at this point in the chain. The reframe crop
     // changes it, and zoompan has to be told its output size explicitly.
-    let frameWidth = options.sourceWidth ?? 0;
-    let frameHeight = options.sourceHeight ?? 0;
+    let frameWidth = options.sourceWidth ?? spec.sourceWidth ?? 0;
+    let frameHeight = options.sourceHeight ?? spec.sourceHeight ?? 0;
+
+    // --- 0. Layout -------------------------------------------------------
+    // A split layout renders two panels from one source: the webcam on its
+    // own, and the game in the remaining space. The source is split into two
+    // streams here and stacked back together at the canvas stage.
+    const plan = spec.reframe;
+    const srcW = options.sourceWidth ?? spec.sourceWidth ?? plan?.sourceWidth ?? 0;
+    const srcH = options.sourceHeight ?? spec.sourceHeight ?? plan?.sourceHeight ?? 0;
+    const layout = resolveLayout(spec.layout, spec.aspectRatio, srcW, srcH);
+    const panels = layout.kind === 'split' ? splitPanels(layout, spec.aspectRatio) : null;
 
     // --- 1. Reframe -------------------------------------------------------
-    const plan = spec.reframe;
-    if (plan && plan.keyframes.length) {
+    if (layout.kind === 'split' && panels) {
+      filters.push(`[0:v]split=2[gamesrc][camsrc]`);
+      label = 'gamesrc';
+
+      // Same centre path as the full-frame crop, in a squatter window.
+      const sampleCount = plan?.keyframes.length ? clamp(Math.round(duration * 2), 2, 90) : 1;
+      const xs: Array<{ t: number; v: number }> = [];
+      let crop = gameCrop(srcW, srcH, panels, srcW / 2, layout.cam);
+      for (let i = 0; i < sampleCount; i++) {
+        const outT = sampleCount > 1 ? (duration * i) / (sampleCount - 1) : 0;
+        const centre = plan?.keyframes.length
+          ? (() => {
+              const w = windowAt(plan, spec.start + outT);
+              return w.x + w.w / 2;
+            })()
+          : srcW / 2;
+        crop = gameCrop(srcW, srcH, panels, centre, layout.cam);
+        xs.push({ t: round(outT, 3), v: crop.x });
+      }
+      frameWidth = crop.w;
+      frameHeight = crop.h;
+
+      if (xs.every((p) => p.v === xs[0].v)) {
+        filters.push(`[${label}]crop=${crop.w}:${crop.h}:${xs[0].v}:${crop.y}[cropped]`);
+      } else {
+        filters.push(`[${label}]crop=w=${crop.w}:h=${crop.h}:x='${buildCropExpression(xs)}':y=${crop.y}[cropped]`);
+      }
+      label = 'cropped';
+    } else if (plan && plan.keyframes.length) {
       // Rebase keyframe times to output time and sample the smoothed path so
       // the expression matches what the browser preview interpolates.
       const sampleCount = clamp(Math.round(duration * 2), 2, 90);
@@ -226,10 +264,30 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     // --- 3. Fit to the output canvas -------------------------------------
     // `increase` + centre crop guarantees the frame is filled with no bars,
     // which is what every short-form platform expects.
-    filters.push(
-      `[${label}]scale=${target.width}:${target.height}:force_original_aspect_ratio=increase:flags=bicubic,` +
-        `crop=${target.width}:${target.height},setsar=1,fps=30[canvas]`,
-    );
+    if (layout.kind === 'split' && panels) {
+      const { cam } = layout;
+      filters.push(
+        `[${label}]scale=${panels.width}:${panels.gameHeight}:force_original_aspect_ratio=increase:flags=bicubic,` +
+          `crop=${panels.width}:${panels.gameHeight},setsar=1,fps=30[gamepanel]`,
+      );
+      // The cam is cropped exactly and scaled to *cover* its panel: a webcam
+      // is rarely the panel's shape, and bars around a face look unfinished.
+      filters.push(
+        `[camsrc]crop=${cam.w}:${cam.h}:${cam.x}:${cam.y},` +
+          `scale=${panels.width}:${panels.camHeight}:force_original_aspect_ratio=increase:flags=bicubic,` +
+          `crop=${panels.width}:${panels.camHeight},setsar=1,fps=30[campanel]`,
+      );
+      filters.push(
+        layout.camPosition === 'top'
+          ? `[campanel][gamepanel]vstack=inputs=2[canvas]`
+          : `[gamepanel][campanel]vstack=inputs=2[canvas]`,
+      );
+    } else {
+      filters.push(
+        `[${label}]scale=${target.width}:${target.height}:force_original_aspect_ratio=increase:flags=bicubic,` +
+          `crop=${target.width}:${target.height},setsar=1,fps=30[canvas]`,
+      );
+    }
     label = 'canvas';
 
     // --- 4. Captions ------------------------------------------------------
@@ -359,16 +417,45 @@ export async function renderPoster(options: {
   const filters: string[] = [];
   let label = '0:v';
 
-  if (spec.reframe?.keyframes.length) {
-    const w = windowAt(spec.reframe, absoluteTime);
-    filters.push(`[${label}]crop=${w.w}:${w.h}:${w.x}:${w.y}[cropped]`);
-    label = 'cropped';
-  }
+  const srcW = spec.sourceWidth ?? spec.reframe?.sourceWidth ?? 0;
+  const srcH = spec.sourceHeight ?? spec.reframe?.sourceHeight ?? 0;
+  const layout = resolveLayout(spec.layout, spec.aspectRatio, srcW, srcH);
 
-  filters.push(
-    `[${label}]scale=${Math.round(target.width / 2)}:${Math.round(target.height / 2)}:force_original_aspect_ratio=increase:flags=bicubic,` +
-      `crop=${Math.round(target.width / 2)}:${Math.round(target.height / 2)}[out]`,
-  );
+  if (layout.kind === 'split') {
+    // The thumbnail has to show the layout the clip plays in, or a split clip
+    // is advertised with a full-frame picture of the stream.
+    const panels = splitPanels(layout, spec.aspectRatio);
+    const centre = spec.reframe?.keyframes.length
+      ? (() => {
+          const w = windowAt(spec.reframe!, absoluteTime);
+          return w.x + w.w / 2;
+        })()
+      : srcW / 2;
+    const game = gameCrop(srcW, srcH, panels, centre, layout.cam);
+    const half = (n: number) => Math.max(2, Math.round(n / 4) * 2);
+    const { cam } = layout;
+    filters.push(`[0:v]split=2[g][c]`);
+    filters.push(
+      `[g]crop=${game.w}:${game.h}:${game.x}:${game.y},scale=${half(panels.width)}:${half(panels.gameHeight)}:` +
+        `force_original_aspect_ratio=increase:flags=bicubic,crop=${half(panels.width)}:${half(panels.gameHeight)}[gp]`,
+    );
+    filters.push(
+      `[c]crop=${cam.w}:${cam.h}:${cam.x}:${cam.y},scale=${half(panels.width)}:${half(panels.camHeight)}:` +
+        `force_original_aspect_ratio=increase:flags=bicubic,crop=${half(panels.width)}:${half(panels.camHeight)}[cp]`,
+    );
+    filters.push(layout.camPosition === 'top' ? `[cp][gp]vstack=inputs=2[out]` : `[gp][cp]vstack=inputs=2[out]`);
+  } else {
+    if (spec.reframe?.keyframes.length) {
+      const w = windowAt(spec.reframe, absoluteTime);
+      filters.push(`[${label}]crop=${w.w}:${w.h}:${w.x}:${w.y}[cropped]`);
+      label = 'cropped';
+    }
+
+    filters.push(
+      `[${label}]scale=${Math.round(target.width / 2)}:${Math.round(target.height / 2)}:force_original_aspect_ratio=increase:flags=bicubic,` +
+        `crop=${Math.round(target.width / 2)}:${Math.round(target.height / 2)}[out]`,
+    );
+  }
 
   await runFfmpeg(
     [

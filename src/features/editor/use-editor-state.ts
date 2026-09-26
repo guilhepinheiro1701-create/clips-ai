@@ -11,6 +11,7 @@
  * that, one drag would fill the undo stack with a hundred entries.
  */
 import type { AudioSettings } from '@/lib/audio-settings';
+import type { ClipLayout } from '@/lib/layout';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { AspectRatio, CaptionCue, CaptionStyleConfig, ReframePlan, TextOverlay } from '@/types';
 
@@ -29,6 +30,7 @@ export interface EditorState {
   overlays: TextOverlay[];
   thumbnailTime: number;
   audio: AudioSettings;
+  layout: ClipLayout;
 }
 
 const MAX_HISTORY = 60;

@@ -68,6 +68,9 @@ export class RenderingService {
       zoom: editorState.zoom ?? 1,
       autoZoom: editorState.autoZoom ?? null,
       audio: editorState.audio ?? null,
+      layout: editorState.layout ?? null,
+      sourceWidth: video.width || undefined,
+      sourceHeight: video.height || undefined,
     };
   }
 
@@ -158,6 +161,8 @@ export class RenderingService {
         outputPath,
         spec,
         watermarkPath: watermark?.path ?? null,
+        sourceWidth: spec.sourceWidth,
+        sourceHeight: spec.sourceHeight,
         signal: options.signal,
         onProgress: options.onProgress ? (p) => options.onProgress!(p.fraction) : undefined,
       });

@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { CaptionOverlay } from './caption-overlay';
 import { windowAt } from '@/video/reframe';
+import { gameCrop, splitPanels, type ClipLayout } from '@/lib/layout';
 import { ASPECT_DIMENSIONS, type AspectRatio, type CaptionCue, type CaptionStyleConfig, type ReframePlan, type TextOverlay } from '@/types';
 import { cn, clamp, formatTimecode } from '@/lib/utils';
 
@@ -33,6 +34,8 @@ export interface ClipPreviewProps {
   zoom: number;
   sourceWidth: number;
   sourceHeight: number;
+  /** Full frame, or the webcam and the game stacked — drawn the way the render stacks them. */
+  layout?: ClipLayout;
   /** Clip-relative seconds, controlled by the timeline. */
   currentTime: number;
   onTimeChange: (time: number) => void;
@@ -59,6 +62,7 @@ export function ClipPreview({
   zoom,
   sourceWidth,
   sourceHeight,
+  layout,
   currentTime,
   onTimeChange,
   playing,
@@ -67,6 +71,7 @@ export function ClipPreview({
 }: ClipPreviewProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
+  const camRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);
   const seekingRef = useRef(false);
 
@@ -162,18 +167,71 @@ export function ClipPreview({
     video.currentTime = start + clamp(currentTime, 0, duration);
   }, [start, currentTime, duration]);
 
+  // Split layout: the same panel sizes and game crop the renderer computes, so
+  // the preview is the render rather than an approximation of it.
+  const split = layout?.kind === 'split' && sourceWidth > 0 && sourceHeight > 0 ? layout : null;
+  const panels = split ? splitPanels(split, aspectRatio) : null;
+  const camFraction = panels ? panels.camHeight / canvas.height : 0;
+  const gameBox = { width: frameSize.width, height: frameSize.height * (1 - camFraction) };
+  const camOnTop = split?.camPosition !== 'bottom';
+
   // Compute the crop transform: scale the source so the crop window fills the
   // preview, then translate so the window's top-left lands at the origin.
-  const crop = reframe ? windowAt(reframe, start + currentTime) : null;
+  const reframeWindow = reframe ? windowAt(reframe, start + currentTime) : null;
+  const crop =
+    split && panels
+      ? gameCrop(
+          sourceWidth,
+          sourceHeight,
+          panels,
+          reframeWindow ? reframeWindow.x + reframeWindow.w / 2 : sourceWidth / 2,
+          split.cam,
+        )
+      : reframeWindow;
   const cropWidth = crop?.w ?? sourceWidth;
   const cropHeight = crop?.h ?? sourceHeight;
   const cropX = crop?.x ?? 0;
   const cropY = crop?.y ?? 0;
 
   const fitScale =
-    cropWidth > 0 && cropHeight > 0 && frameSize.width > 0
-      ? Math.max(frameSize.width / cropWidth, frameSize.height / cropHeight)
+    cropWidth > 0 && cropHeight > 0 && gameBox.width > 0 && gameBox.height > 0
+      ? Math.max(gameBox.width / cropWidth, gameBox.height / cropHeight)
       : 1;
+
+  // The cam panel is drawn from the one <video> element onto a canvas every
+  // frame. A second <video> would have to be kept in sync with the first
+  // through every seek, stall and trim; a canvas copy cannot drift.
+  useEffect(() => {
+    if (!split) return;
+    let id = 0;
+    const draw = () => {
+      const video = videoRef.current;
+      const target = camRef.current;
+      if (video && target && video.readyState >= 2 && target.width > 0 && target.height > 0) {
+        const ctx = target.getContext('2d');
+        if (ctx) {
+          // Cover-fit, centred: what ffmpeg's `increase` scale plus centre crop does.
+          const { cam } = split;
+          const panelAspect = target.width / target.height;
+          let sw = cam.w;
+          let sh = cam.h;
+          if (cam.w / cam.h > panelAspect) sw = cam.h * panelAspect;
+          else sh = cam.w / panelAspect;
+          const sx = cam.x + (cam.w - sw) / 2;
+          const sy = cam.y + (cam.h - sh) / 2;
+          // The cam region is in source pixels, but the element may be playing
+          // the smaller browser proxy (854×480 for a 720p source): drawImage
+          // reads the element's own pixels, so the rectangle is scaled to them.
+          const kx = video.videoWidth / sourceWidth;
+          const ky = video.videoHeight / sourceHeight;
+          ctx.drawImage(video, sx * kx, sy * ky, sw * kx, sh * ky, 0, 0, target.width, target.height);
+        }
+      }
+      id = requestAnimationFrame(draw);
+    };
+    id = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(id);
+  }, [split, sourceWidth, sourceHeight]);
   const effectiveScale = fitScale * clamp(zoom, 1, 3);
 
   const videoStyle: React.CSSProperties = {
@@ -206,6 +264,23 @@ export function ClipPreview({
           width: `min(100%, calc(${PREVIEW_MAX_HEIGHT} * ${canvas.width / canvas.height}))`,
         }}
       >
+        {split && (
+          <canvas
+            ref={camRef}
+            aria-label="Webcam panel"
+            className="absolute inset-x-0 block w-full bg-black"
+            width={Math.round(frameSize.width * (typeof window !== 'undefined' ? window.devicePixelRatio : 1))}
+            height={Math.round(frameSize.height * camFraction * (typeof window !== 'undefined' ? window.devicePixelRatio : 1))}
+            style={{
+              height: frameSize.height * camFraction,
+              top: camOnTop ? 0 : gameBox.height,
+            }}
+          />
+        )}
+        <div
+          className="absolute inset-x-0 overflow-hidden"
+          style={split ? { top: camOnTop ? frameSize.height * camFraction : 0, height: gameBox.height } : { top: 0, bottom: 0 }}
+        >
         <video
           ref={videoRef}
           src={src}
@@ -227,6 +302,7 @@ export function ClipPreview({
             setError('The source video could not be loaded. It may still be uploading, or the file is missing.')
           }
         />
+        </div>
 
         {frameSize.height > 0 && (
           <CaptionOverlay

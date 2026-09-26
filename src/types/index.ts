@@ -423,6 +423,15 @@ export interface RenderSpec {
    * they get the defaults, which is what a fresh render would get too.
    */
   audio?: Partial<import('@/lib/audio-settings').AudioSettings> | null;
+  /** Full frame, or the webcam and the game stacked. Optional for older specs. */
+  layout?: import('@/lib/layout').ClipLayout | null;
+  /**
+   * The source's dimensions. The animated zoom and the split layout both need
+   * them, and without a reframe plan to borrow them from, the zoom used to fall
+   * back to a constant crop without saying so.
+   */
+  sourceWidth?: number;
+  sourceHeight?: number;
 }
 
 // ---------------------------------------------------------------------------
