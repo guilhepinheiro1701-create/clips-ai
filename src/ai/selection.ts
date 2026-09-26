@@ -38,6 +38,20 @@ export interface SelectionResult {
   rejected: Array<{ candidate: ClipCandidate; reason: string }>;
 }
 
+/**
+ * How alike two clips are in what is *said* in them.
+ *
+ * This used to fall back to the title when a clip had no transcript. A clip
+ * with no words has a generated name — "Action moment at 1:05" — and generated
+ * names resemble each other by construction, so separate moments were being
+ * thrown out as duplicates of each other. With nothing said, there is no
+ * content to compare; overlap in time is still checked separately.
+ */
+function contentSimilarity(a: ClipCandidate, b: ClipCandidate): number {
+  if (!a.transcript.trim() || !b.transcript.trim()) return 0;
+  return textSimilarity(a.transcript, b.transcript);
+}
+
 export function selectClips(
   candidates: ClipCandidate[],
   options: SelectionOptions,
@@ -89,7 +103,7 @@ export function selectClips(
           hardReject = 'Mostly contained in an already-selected clip';
           break;
         }
-        const sim = textSimilarity(cand.transcript || cand.title, picked.transcript || picked.title);
+        const sim = contentSimilarity(cand, picked);
         if (sim > maxTextSimilarity) {
           hardReject = 'Too similar in content to an already-selected clip';
           break;
@@ -122,7 +136,7 @@ export function selectClips(
       (s) =>
         timeIoU(c.start, c.end, s.start, s.end) > maxTimeIoU ||
         overlapSeconds(c.start, c.end, s.start, s.end) / (c.end - c.start) > maxCoveredFraction ||
-        textSimilarity(c.transcript || c.title, s.transcript || s.title) > maxTextSimilarity,
+        contentSimilarity(c, s) > maxTextSimilarity,
     );
     rejected.push({
       candidate: c,

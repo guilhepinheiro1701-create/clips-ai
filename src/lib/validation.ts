@@ -43,6 +43,17 @@ export const scoreWeightsSchema = z
   .partial()
   .default({});
 
+export const audioSettingsSchema = z
+  .object({
+    normalize: z.boolean(),
+    targetLufs: z.number().min(-24).max(-8),
+    denoise: z.enum(['off', 'light', 'strong']),
+    enhanceVoice: z.boolean(),
+    fadeInSec: z.number().min(0).max(3),
+    fadeOutSec: z.number().min(0).max(3),
+  })
+  .partial();
+
 export const processingOptionsSchema = z.object({
   language: z.string().trim().min(2).max(10).default('auto'),
   clipCount: z.enum(['auto', '3', '5', '10']).default('auto'),
@@ -182,6 +193,10 @@ export const updateClipSchema = z.object({
     .object({
       zoom: z.number().min(1).max(3).optional(),
       overlays: z.array(textOverlaySchema).max(30).optional(),
+      audio: audioSettingsSchema.nullable().optional(),
+      // The auto-zoom plan is written by the pipeline. The editor may only
+      // switch it off, never supply one.
+      autoZoom: z.null().optional(),
     })
     .optional(),
 });

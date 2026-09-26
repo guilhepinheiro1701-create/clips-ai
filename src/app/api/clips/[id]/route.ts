@@ -5,7 +5,8 @@ import { errors } from '@/lib/errors';
 import { updateClipSchema } from '@/lib/validation';
 import { clipSelect, toClipDto } from '@/services/clips';
 import { requireOwnedClip } from '@/services/projects';
-import { toJson } from '@/lib/json';
+import { fromJsonOr, toJson } from '@/lib/json';
+import { mergeEditorState, type EditorState } from '@/lib/editor-state';
 import { getStorage, storageKeys } from '@/storage';
 import { usageService } from '@/services/usage';
 import { Prisma } from '@prisma/client';
@@ -64,7 +65,19 @@ export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
       ...(body.reframe !== undefined
         ? { reframe: body.reframe === null ? Prisma.JsonNull : toJson(body.reframe) }
         : {}),
-      ...(body.editorState !== undefined ? { editorState: toJson(body.editorState) } : {}),
+      // Merged, not replaced: the editor does not send the fields the pipeline
+      // owns, and a replace would delete them. A trim also moves the zoom plan.
+      ...(body.editorState !== undefined || timingChanged
+        ? {
+            editorState: toJson(
+              mergeEditorState(
+                fromJsonOr<EditorState>(existing.editorState, {}),
+                body.editorState,
+                timingChanged ? { oldStart: existing.start, newStart: start, newEnd: end } : undefined,
+              ),
+            ),
+          }
+        : {}),
       // Any edit invalidates a completed render: the file no longer matches.
       ...(existing.status === ClipStatus.RENDERED ? { status: ClipStatus.READY } : {}),
       // Re-deriving captions after a trim is handled by clearing manual cues.

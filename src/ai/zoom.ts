@@ -93,7 +93,16 @@ export function planAutoZoom(options: PlanAutoZoomOptions): ZoomPlan {
 
   const sorted = [...samples].sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)];
-  const loud = sorted[Math.floor(sorted.length * 0.9)];
+  const p90 = sorted[Math.floor(sorted.length * 0.9)];
+  const peak = sorted[sorted.length - 1];
+
+  // The loud reference is the 90th percentile — robust when loudness is spread
+  // through the clip, as it is in speech. But one short event, the typical
+  // gameplay highlight, fills less than a tenth of the clip, and there the 90th
+  // percentile is still the quiet bed: the clip read as flat and the one moment
+  // worth a punch got none. When the 90th percentile sees nothing, the
+  // (already smoothed) peak is what says whether anything happened.
+  const loud = p90 - median >= 0.05 ? p90 : peak;
   // A clip with no dynamics at all has nothing to emphasise.
   if (loud - median < 0.05) return { keyframes: [], punches: [], coverage: 0 };
 
@@ -178,4 +187,44 @@ export function zoomAt(plan: ZoomPlan, t: number): number {
     return a.z + (b.z - a.z) * eased;
   }
   return 1;
+}
+
+/**
+ * Carry a zoom plan across a trim.
+ *
+ * Keyframes are stored relative to the clip's start, so moving the start by
+ * five seconds would otherwise land every punch five seconds away from the
+ * moment it was planned for — the zoom emphasising a pause instead of the line.
+ * `shiftSec` is how far the start moved (new start minus old start).
+ *
+ * Keyframes that fall outside the new clip are dropped and the edges are
+ * pinned to whatever zoom the old plan had at those instants, so a punch cut
+ * in half by the trim still eases out rather than jumping.
+ */
+export function rebaseZoomPlan(
+  plan: Pick<ZoomPlan, 'keyframes'> & { punches?: number[] },
+  shiftSec: number,
+  newDurationSec: number,
+): { keyframes: ZoomKeyframe[]; punches: number[] } | null {
+  if (!plan.keyframes.length || newDurationSec <= 0) return null;
+
+  const source: ZoomPlan = { keyframes: plan.keyframes, punches: [], coverage: 0 };
+  const inside = plan.keyframes
+    .map((k) => ({ t: round(k.t - shiftSec, 3), z: k.z }))
+    .filter((k) => k.t > 0 && k.t < newDurationSec);
+
+  const keyframes: ZoomKeyframe[] = [
+    { t: 0, z: round(zoomAt(source, shiftSec), 4) },
+    ...inside,
+    { t: round(newDurationSec, 3), z: round(zoomAt(source, shiftSec + newDurationSec), 4) },
+  ];
+
+  // Nothing left that moves: say so, rather than keep a plan of flat lines.
+  if (keyframes.every((k) => Math.abs(k.z - 1) < 0.005)) return null;
+
+  const punches = (plan.punches ?? [])
+    .map((p) => round(p - shiftSec, 3))
+    .filter((p) => p >= 0 && p < newDurationSec);
+
+  return { keyframes, punches };
 }

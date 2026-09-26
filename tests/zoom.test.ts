@@ -229,3 +229,29 @@ describe('rendering it', () => {
     expect(during / before).toBeLessThan(1.55);
   }, 240_000);
 });
+
+describe('a single short event', () => {
+  it('punches in on one brief burst in an otherwise quiet clip', () => {
+    // The shape of a gameplay highlight: a quiet stretch, one explosion lasting
+    // a second and a half, quiet again. Judging dynamics by the 90th percentile
+    // missed it entirely — the burst is under a tenth of the clip, so the 90th
+    // percentile is still the quiet bed and the clip was called "flat".
+    const hz = 20;
+    const duration = 20;
+    const values = new Float32Array(duration * hz);
+    for (let i = 0; i < values.length; i++) {
+      const t = i / hz;
+      values[i] = t >= 12 && t < 13.5 ? 1 : 0.03;
+    }
+    const plan = planAutoZoom({
+      start: 0,
+      end: duration,
+      envelope: { values, hz, startSec: 0, durationSec: duration },
+      style: nicheProfile('gameplay').zoom,
+    });
+
+    expect(plan.punches).toHaveLength(1);
+    expect(plan.punches[0]).toBeGreaterThan(11);
+    expect(plan.punches[0]).toBeLessThan(13.5);
+  });
+});

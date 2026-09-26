@@ -262,3 +262,18 @@ describe('snapBoundaries', () => {
     })).toEqual(base);
   });
 });
+
+describe('clips with nothing said in them', () => {
+  it('does not call separate action moments duplicates because their titles look alike', () => {
+    // Wordless windows are named after their timestamp, so the names share
+    // most of their words. Names are not content; three different fights are
+    // three different clips.
+    const wordless = [25, 60, 95, 140].map((t) => ({
+      ...candidate(t - 10, t + 8, 70, ''),
+      title: `Action moment at ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`,
+    }));
+
+    const result = selectClips(wordless, { limit: 4 });
+    expect(result.selected).toHaveLength(4);
+  });
+});

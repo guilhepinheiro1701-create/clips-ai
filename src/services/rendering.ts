@@ -12,7 +12,8 @@ import { getStorage, storageKeys } from '@/storage';
 import { hasFfmpeg, probeMedia } from '@/video/ffmpeg';
 import { renderClip, renderPoster } from '@/video/render';
 import { CommandCancelledError } from '@/video/process';
-import type { AspectRatio, RenderSpec, ReframePlan, TextOverlay } from '@/types';
+import type { AspectRatio, RenderSpec, ReframePlan } from '@/types';
+import type { EditorState } from '@/lib/editor-state';
 import { fromJson, fromJsonOr, toJson } from '@/lib/json';
 import { captionService } from './caption';
 import { renderDedupeKey } from './jobs';
@@ -39,11 +40,7 @@ export class RenderingService {
       captionService.resolveStyle(clipId),
     ]);
 
-    const editorState = fromJsonOr<{
-      zoom?: number;
-      overlays?: TextOverlay[];
-      autoZoom?: { keyframes: Array<{ t: number; z: number }> } | null;
-    }>(clip.editorState, {});
+    const editorState = fromJsonOr<EditorState>(clip.editorState, {});
     const brandKit = clip.project.brandKit;
     const options = clip.project.options as { applyBrandKit?: boolean } | null;
 
@@ -70,6 +67,7 @@ export class RenderingService {
       watermark,
       zoom: editorState.zoom ?? 1,
       autoZoom: editorState.autoZoom ?? null,
+      audio: editorState.audio ?? null,
     };
   }
 

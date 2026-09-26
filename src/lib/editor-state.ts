@@ -1,0 +1,52 @@
+/**
+ * The clip's editor state, and the one place that decides how it is updated.
+ *
+ * Several writers share this JSON column: the editor (zoom, overlays, audio)
+ * and the pipeline (the auto-zoom plan). A PATCH used to replace the whole
+ * object with what the editor sent — and the editor never sends `autoZoom`,
+ * because it does not own it — so saving any edit silently deleted the zoom
+ * plan. Updates are merged here instead, field by field.
+ */
+import type { TextOverlay } from '@/types';
+import type { AudioSettings } from '@/lib/audio-settings';
+import { rebaseZoomPlan, type ZoomKeyframe } from '@/ai/zoom';
+
+export interface EditorState {
+  zoom?: number;
+  overlays?: TextOverlay[];
+  autoZoom?: { keyframes: ZoomKeyframe[]; punches?: number[] } | null;
+  audio?: Partial<AudioSettings> | null;
+}
+
+export type EditorStatePatch = Pick<EditorState, 'zoom' | 'overlays' | 'audio'> & {
+  /** The editor may clear the auto-zoom, never write one. */
+  autoZoom?: null;
+};
+
+export function mergeEditorState(
+  existing: EditorState,
+  patch: EditorStatePatch | undefined,
+  timing?: { oldStart: number; newStart: number; newEnd: number },
+): EditorState {
+  const next: EditorState = { ...existing };
+
+  if (patch) {
+    if (patch.zoom !== undefined) next.zoom = patch.zoom;
+    if (patch.overlays !== undefined) next.overlays = patch.overlays;
+    if (patch.audio !== undefined) {
+      next.audio = patch.audio === null ? null : { ...(existing.audio ?? {}), ...patch.audio };
+    }
+    if (patch.autoZoom === null) next.autoZoom = null;
+  }
+
+  // A trim moves the clip under the plan; move the plan with it.
+  if (timing && next.autoZoom?.keyframes?.length) {
+    const shift = timing.newStart - timing.oldStart;
+    const duration = timing.newEnd - timing.newStart;
+    if (Math.abs(shift) > 0.0005 || next.autoZoom.keyframes.some((k) => k.t > duration)) {
+      next.autoZoom = rebaseZoomPlan(next.autoZoom, shift, duration);
+    }
+  }
+
+  return next;
+}

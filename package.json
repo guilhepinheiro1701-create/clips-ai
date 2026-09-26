@@ -16,7 +16,7 @@
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
-    "worker": "tsx src/workers/standalone.ts",
+    "worker": "tsx --conditions=react-server src/workers/standalone.ts",
     "doctor": "tsx scripts/doctor.ts",
     "restart": "bash scripts/restart-dev-server.sh",
     "setup": "node scripts/setup.mjs",

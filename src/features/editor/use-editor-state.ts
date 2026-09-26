@@ -10,6 +10,7 @@
  * Rapid changes of the same kind (dragging a slider) are coalesced: without
  * that, one drag would fill the undo stack with a hundred entries.
  */
+import type { AudioSettings } from '@/lib/audio-settings';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { AspectRatio, CaptionCue, CaptionStyleConfig, ReframePlan, TextOverlay } from '@/types';
 
@@ -27,6 +28,7 @@ export interface EditorState {
   reframe: ReframePlan | null;
   overlays: TextOverlay[];
   thumbnailTime: number;
+  audio: AudioSettings;
 }
 
 const MAX_HISTORY = 60;

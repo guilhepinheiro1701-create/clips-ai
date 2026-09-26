@@ -418,6 +418,11 @@ export interface RenderSpec {
    * crop nobody asked for.
    */
   autoZoom?: { keyframes: Array<{ t: number; z: number }> } | null;
+  /**
+   * Audio processing. Optional so specs frozen before it existed still render —
+   * they get the defaults, which is what a fresh render would get too.
+   */
+  audio?: Partial<import('@/lib/audio-settings').AudioSettings> | null;
 }
 
 // ---------------------------------------------------------------------------

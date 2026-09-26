@@ -29,6 +29,7 @@ import {
   Sparkles,
   Type,
   Undo2,
+  Volume2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -56,6 +57,8 @@ import { CaptionStylePanel } from './caption-style-panel';
 import { ReframePanel } from './reframe-panel';
 import { ScorePanel } from './score-panel';
 import { useEditorState, type EditorState } from './use-editor-state';
+import { AudioPanel } from './audio-panel';
+import { DEFAULT_AUDIO_SETTINGS, resolveAudioSettings } from '@/lib/audio-settings';
 import { useKeyboardShortcuts, SHORTCUTS } from './use-keyboard-shortcuts';
 import { useAsync } from '@/hooks/use-async';
 import { api, describeError } from '@/lib/client/api';
@@ -115,6 +118,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
     reframe: null,
     overlays: [],
     thumbnailTime: 0,
+    audio: DEFAULT_AUDIO_SETTINGS,
   });
 
   const { state, commit, reset, undo, redo, canUndo, canRedo, dirty, markSaved } = editor;
@@ -167,6 +171,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         reframe: loaded.reframe,
         overlays: loaded.editorState.overlays ?? [],
         thumbnailTime: loaded.thumbnailTime,
+        audio: resolveAudioSettings(loaded.editorState.audio),
       });
       setCurrentTime(0);
     } catch (err) {
@@ -204,7 +209,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         captions: state.captions,
         captionOverrides: state.captionStyle,
         reframe: state.reframe,
-        editorState: { zoom: state.zoom, overlays: state.overlays },
+        editorState: { zoom: state.zoom, overlays: state.overlays, audio: state.audio },
       };
       const result = await api.patch<ClipResponse>(`/api/clips/${clipId}`, payload);
       setClip(result.clip);
@@ -438,7 +443,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
           <Card>
             <CardContent className="p-4">
               <Tabs defaultValue="captions">
-                <TabsList className="grid w-full grid-cols-2">
+                <TabsList className="grid w-full grid-cols-3">
                   <TabsTrigger value="captions">
                     <Captions className="size-4" />
                     Style
@@ -446,6 +451,10 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                   <TabsTrigger value="frame">
                     <Crop className="size-4" />
                     Frame
+                  </TabsTrigger>
+                  <TabsTrigger value="audio">
+                    <Volume2 className="size-4" />
+                    Audio
                   </TabsTrigger>
                 </TabsList>
 
@@ -477,6 +486,15 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                     onAspectRatio={(ratio) => commit((prev) => ({ ...prev, aspectRatio: ratio }))}
                     onZoom={(zoom) => commit((prev) => ({ ...prev, zoom }), 'zoom')}
                     onReframe={(plan) => commit((prev) => ({ ...prev, reframe: plan }))}
+                  />
+                </TabsContent>
+
+                <TabsContent value="audio">
+                  <AudioPanel
+                    audio={state.audio}
+                    onChange={(patch, tag) =>
+                      commit((prev) => ({ ...prev, audio: { ...prev.audio, ...patch } }), tag)
+                    }
                   />
                 </TabsContent>
               </Tabs>

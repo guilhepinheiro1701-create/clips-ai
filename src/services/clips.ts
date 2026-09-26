@@ -1,9 +1,10 @@
 /**
  * Clip read models.
  */
+import type { EditorState } from '@/lib/editor-state';
 import 'server-only';
 import { Prisma } from '@prisma/client';
-import type { CaptionCue, ReframePlan, ScoreBreakdown, TextOverlay } from '@/types';
+import type { CaptionCue, ReframePlan, ScoreBreakdown } from '@/types';
 import { fromJson } from '@/lib/json';
 
 export const clipSelect = {
@@ -78,7 +79,7 @@ export function toClipDto(row: ClipRow) {
     captionOverrides: row.captionOverrides ?? null,
     thumbnailKey: row.thumbnailKey,
     thumbnailTime: row.thumbnailTime,
-    editorState: fromJson<{ zoom?: number; overlays?: TextOverlay[] }>(row.editorState) ?? {},
+    editorState: fromJson<EditorState>(row.editorState) ?? {},
     selected: row.selected,
     errorMessage: row.errorMessage,
     createdAt: row.createdAt,

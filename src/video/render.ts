@@ -11,6 +11,7 @@
  * `if(lt(t,..), lerp, ...)` expression — real motion, evaluated per frame,
  * with no intermediate files.
  */
+import { buildAudioFilter, measureLoudness, resolveAudioSettings } from './audio-chain';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -294,12 +295,24 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
 
     filters.push(`[${label}]format=yuv420p[vout]`);
 
+    // --- 7. Audio ---------------------------------------------------------
+    // A plain -af rather than part of the filter graph: with the stream mapped
+    // as optional below, a source with no audio track still renders, where a
+    // [0:a] label in the graph would fail the whole command.
+    const audio = resolveAudioSettings(spec.audio);
+    const measured =
+      audio.normalize
+        ? await measureLoudness({ inputPath, start: spec.start, duration, settings: audio, signal })
+        : null;
+    const audioFilter = buildAudioFilter(audio, duration, measured);
+
     const args = [
       ...inputs,
       '-filter_complex', filters.join(';'),
       '-map', '[vout]',
       // The source may have no audio track; `?` makes the mapping optional.
       '-map', '0:a?',
+      ...(audioFilter ? ['-af', audioFilter] : []),
       '-c:v', 'libx264',
       '-preset', preset,
       '-crf', String(crf),
