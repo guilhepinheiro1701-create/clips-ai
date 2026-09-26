@@ -293,6 +293,10 @@ model Clip {
   /// Free-form editor state (zoom, trims, text overlays).
   editorState      Json?
   selected         Boolean       @default(true)
+  /// Created by the pipeline and not changed by the user since. Re-running the
+  /// analysis replaces these and keeps the rest. Defaults to false so clips
+  /// that predate the column count as the user's and are never deleted.
+  untouched        Boolean       @default(false)
   errorMessage     String?
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt

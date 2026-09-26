@@ -55,6 +55,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
   const updated = await prisma.clip.update({
     where: { id: clip.id },
     data: {
+      untouched: false,
       title: merged.title,
       description: merged.description,
       hook: merged.hook,

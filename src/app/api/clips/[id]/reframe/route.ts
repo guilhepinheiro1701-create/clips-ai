@@ -51,7 +51,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
     const plan = manualPlan(video.width, video.height, aspectRatio, body.centerX, body.centerY, clip.start);
     const updated = await prisma.clip.update({
       where: { id: clip.id },
-      data: { reframe: toJson(plan), aspectRatio },
+      data: { untouched: false, reframe: toJson(plan), aspectRatio },
       select: clipSelect,
     });
     return json({ clip: toClipDto(updated) });
@@ -87,7 +87,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
 
     const updated = await prisma.clip.update({
       where: { id: clip.id },
-      data: { reframe: toJson(plan), aspectRatio },
+      data: { untouched: false, reframe: toJson(plan), aspectRatio },
       select: clipSelect,
     });
 

@@ -87,6 +87,15 @@ export async function requireOwnedProject(projectId: string, userId: string) {
   return project;
 }
 
+/**
+ * Record that the user has changed a clip, so re-running the analysis keeps
+ * it. Called from the routes a user drives, not from the services: the
+ * pipeline writes through the same services and must not mark its own work.
+ */
+export async function markEdited(clipId: string): Promise<void> {
+  await prisma.clip.update({ where: { id: clipId }, data: { untouched: false } });
+}
+
 export async function requireOwnedClip(clipId: string, userId: string) {
   const clip = await prisma.clip.findFirst({
     where: { id: clipId, project: { userId } },

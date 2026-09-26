@@ -59,7 +59,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
     const previousKey = clip.thumbnailKey;
     const updated = await prisma.clip.update({
       where: { id: clip.id },
-      data: { thumbnailKey: key, thumbnailTime: clip.start + relative },
+      data: { untouched: false, thumbnailKey: key, thumbnailTime: clip.start + relative },
       select: clipSelect,
     });
 

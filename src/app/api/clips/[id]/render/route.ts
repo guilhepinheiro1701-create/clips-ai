@@ -4,7 +4,7 @@ import { json, parseBody, route } from '@/lib/api';
 import { AppError, errors } from '@/lib/errors';
 import { renderSchema } from '@/lib/validation';
 import { renderingService } from '@/services/rendering';
-import { requireOwnedClip } from '@/services/projects';
+import { markEdited, requireOwnedClip } from '@/services/projects';
 import { getCapabilities } from '@/ai/registry';
 import type { AspectRatio } from '@/types';
 
@@ -29,6 +29,8 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
     clip.id,
     (aspectRatio as AspectRatio | undefined) ?? undefined,
   );
+  // A clip someone renders is one they want: a re-run of the analysis keeps it.
+  await markEdited(clip.id);
 
   return json({ renderJobId: jobId, created }, { status: created ? 202 : 200 });
 }, { rateLimit: 'render' });

@@ -48,6 +48,7 @@ export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
   const updated = await prisma.clip.update({
     where: { id: params.id },
     data: {
+      untouched: false,
       title: body.title,
       description: body.description,
       hook: body.hook,

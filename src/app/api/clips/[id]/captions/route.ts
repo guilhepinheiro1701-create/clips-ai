@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { json, parseBody, route } from '@/lib/api';
 import { captionCueSchema } from '@/lib/validation';
 import { captionService } from '@/services/caption';
-import { requireOwnedClip } from '@/services/projects';
+import { markEdited, requireOwnedClip } from '@/services/projects';
 import { buildSrt, buildVtt } from '@/lib/captions/ass';
 import type { CaptionCue } from '@/types';
 
@@ -30,6 +30,7 @@ export const PUT = route<{ id: string }>(async ({ req, user, params }) => {
   await requireOwnedClip(params.id, user.id);
   const { cues } = await parseBody(req, saveSchema);
   const saved = await captionService.saveCues(params.id, cues as CaptionCue[]);
+  await markEdited(params.id);
   return json({ cues: saved });
 });
 
@@ -37,6 +38,7 @@ export const PUT = route<{ id: string }>(async ({ req, user, params }) => {
 export const DELETE = route<{ id: string }>(async ({ user, params }) => {
   await requireOwnedClip(params.id, user.id);
   await captionService.resetCues(params.id);
+  await markEdited(params.id);
   const cues = await captionService.resolveCues(params.id);
   return json({ cues });
 });

@@ -357,18 +357,54 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
   const clipIds: string[] = [];
 
   await step(ctx, 'clips', async (report) => {
-    // A retry must not duplicate clips: clear anything from a previous attempt
-    // that the user has not since edited.
-    await prisma.clip.deleteMany({ where: { projectId: project.id, status: ClipStatus.DRAFT } });
+    // Re-running the analysis replaces the clips it made last time, and keeps
+    // the ones that have become the user's: edited, rendered or exported.
+    // This used to delete only DRAFT clips — but every clip leaves the
+    // pipeline READY, so nothing was ever deleted and each re-run added a
+    // second set of the same clips.
+    await prisma.clip.deleteMany({
+      where: {
+        projectId: project.id,
+        OR: [
+          // Left behind by an attempt that failed half-way.
+          { status: ClipStatus.DRAFT },
+          { untouched: true, status: { not: ClipStatus.RENDERED }, exports: { none: {} } },
+        ],
+      },
+    });
 
-    for (let i = 0; i < selected.length; i++) {
+    // The clips that survive keep their place; new ones go after them, and a
+    // new clip covering the same moment as a kept one is not made twice.
+    const kept = await prisma.clip.findMany({
+      where: { projectId: project.id },
+      select: { start: true, end: true, index: true },
+    });
+    const baseIndex = kept.reduce((max, c) => Math.max(max, c.index + 1), 0);
+    const covered = (start: number, end: number) =>
+      kept.some((c) => {
+        const inter = Math.min(end, c.end) - Math.max(start, c.start);
+        const union = Math.max(end, c.end) - Math.min(start, c.start);
+        return inter > 0 && inter / union > 0.6;
+      });
+    const toCreate = selected.filter((c) => !covered(c.start, c.end));
+    if (toCreate.length < selected.length) {
+      await logJob(
+        ctx.jobId,
+        'info',
+        `Kept ${kept.length} clip(s) you had edited or rendered; skipped ${selected.length - toCreate.length} new one(s) covering the same moments.`,
+        'clips',
+      );
+    }
+
+    for (let i = 0; i < toCreate.length; i++) {
       await ctx.checkCancelled();
-      const candidate = selected[i];
+      const candidate = toCreate[i];
 
       const clip = await prisma.clip.create({
         data: {
           projectId: project.id,
-          index: i,
+          index: baseIndex + i,
+          untouched: true,
           start: candidate.start,
           end: candidate.end,
           title: candidate.title,
@@ -394,16 +430,18 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       });
 
       clipIds.push(clip.id);
-      await report((i + 1) / selected.length);
+      await report((i + 1) / toCreate.length);
     }
 
     await logJob(ctx.jobId, 'info', `Created ${clipIds.length} clips.`, 'clips');
   });
 
-  // On a resumed run the clips already exist; pick them up.
+  // On a resumed run the clips already exist; pick them up. Only the
+  // pipeline's own — the steps below rewrite framing and captions, and a clip
+  // the user has made their own must come through a re-run untouched.
   const clips = clipIds.length
     ? await prisma.clip.findMany({ where: { id: { in: clipIds } }, orderBy: { index: 'asc' } })
-    : await prisma.clip.findMany({ where: { projectId: project.id }, orderBy: { index: 'asc' } });
+    : await prisma.clip.findMany({ where: { projectId: project.id, untouched: true }, orderBy: { index: 'asc' } });
 
   // --- 10. Reframe ---------------------------------------------------------
   await step(ctx, 'reframe', async (report) => {
