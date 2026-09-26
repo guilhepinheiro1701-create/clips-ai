@@ -143,10 +143,12 @@ export function ThumbnailsView() {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-            {items.map((clip) => (
+            {items.map((clip, i) => (
               <div
                 key={clip.id}
-                className="group relative overflow-hidden rounded-xl border border-border bg-card transition-all hover:border-primary/40"
+                // Staggered entrance; `backwards` keeps each card hidden until its turn.
+                style={{ animationDelay: `${Math.min(i, 12) * 40}ms` }}
+                className="group relative animate-fade-in overflow-hidden rounded-xl border border-border bg-card transition-all [animation-fill-mode:backwards] hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg hover:shadow-primary/10"
               >
                 <div className="relative aspect-[9/16] overflow-hidden bg-muted">
                   {clip.thumbnailKey ? (

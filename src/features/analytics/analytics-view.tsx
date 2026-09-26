@@ -33,7 +33,13 @@ import { MagicCard } from '@/components/magicui/magic-card';
 import { NumberTicker } from '@/components/magicui/number-ticker';
 import { BlurFade } from '@/components/magicui/blur-fade';
 import { ContributionGraph } from '@/components/smoothui/contribution-graph';
-import { ClipLengthChart, MonthlyCharts } from './charts';
+import dynamic from 'next/dynamic';
+
+// recharts is most of this page's JavaScript; the charts sit below the
+// headline numbers, so they load after them instead of holding them up.
+const chartFallback = () => <Skeleton className="h-56 w-full rounded-lg" />;
+const ClipLengthChart = dynamic(() => import('./charts').then((m) => m.ClipLengthChart), { ssr: false, loading: chartFallback });
+const MonthlyCharts = dynamic(() => import('./charts').then((m) => m.MonthlyCharts), { ssr: false, loading: chartFallback });
 import { api, describeError } from '@/lib/client/api';
 import { localFileUrl } from '@/lib/client/media';
 import { cn, formatBytes, formatDuration, formatNumber, percent } from '@/lib/utils';

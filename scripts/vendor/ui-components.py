@@ -21,12 +21,12 @@ SRC = Path(sys.argv[1])
 ROOT = Path(__file__).resolve().parents[2]
 
 MAGIC = ['blur-fade', 'number-ticker', 'shimmer-button', 'rainbow-button', 'border-beam', 'magic-card',
-         'marquee', 'bento-grid', 'animated-shiny-text', 'animated-gradient-text', 'word-rotate',
-         'text-animate', 'dot-pattern', 'flickering-grid', 'particles', 'animated-beam',
-         'animated-circular-progress-bar', 'animated-list', 'confetti', 'animated-theme-toggler',
+         'marquee', 'bento-grid', 'animated-shiny-text', 'word-rotate',
+         'text-animate', 'dot-pattern', 'flickering-grid', 'animated-beam',
+         'animated-circular-progress-bar', 'animated-list', 'animated-theme-toggler',
          'shine-border', 'interactive-hover-button', 'meteors', 'retro-grid']
 SMOOTH = ['ai-core', 'animated-tabs', 'siri-orb', 'notification-badge', 'button-copy', 'contribution-graph']
-SHADCN = ['command', 'sheet', 'scroll-area', 'table', 'textarea', 'chart', 'kbd', 'hover-card', 'breadcrumb']
+SHADCN = ['command', 'sheet', 'chart', 'kbd']
 
 HEADERS = {
     'magic': '// Vendored from Magic UI (MIT) — https://github.com/magicuidesign/magicui\n'

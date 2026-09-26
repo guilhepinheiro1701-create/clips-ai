@@ -58,6 +58,7 @@ import { ReframePanel } from './reframe-panel';
 import { ScorePanel } from './score-panel';
 import { useEditorState, type EditorState } from './use-editor-state';
 import { AudioPanel } from './audio-panel';
+import ButtonCopy from '@/components/smoothui/button-copy';
 import { LayoutPanel } from './layout-panel';
 import { PausePanel } from './pause-panel';
 import { DEFAULT_MIN_PAUSE_SEC, clipRemovals, type PauseSettings } from '@/lib/pauses';
@@ -635,7 +636,10 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 <TabsContent value="details" className="space-y-4">
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <Label htmlFor="clip-title">Title</Label>
+                      <span className="flex items-center gap-1">
+                        <Label htmlFor="clip-title">Title</Label>
+                        <CopyField text={state.title} label="Title" />
+                      </span>
                       <Hint label="Generate a new title, hook and hashtags">
                         <Button
                           variant="ghost"
@@ -658,7 +662,10 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="clip-hook">Hook</Label>
+                    <span className="flex items-center gap-1">
+                      <Label htmlFor="clip-hook">Hook</Label>
+                      <CopyField text={state.hook} label="Hook" />
+                    </span>
                     <Textarea
                       id="clip-hook"
                       value={state.hook}
@@ -669,7 +676,10 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="clip-description">Description</Label>
+                    <span className="flex items-center gap-1">
+                      <Label htmlFor="clip-description">Description</Label>
+                      <CopyField text={state.description} label="Description" />
+                    </span>
                     <Textarea
                       id="clip-description"
                       value={state.description}
@@ -680,7 +690,10 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="clip-hashtags">Hashtags</Label>
+                    <span className="flex items-center gap-1">
+                      <Label htmlFor="clip-hashtags">Hashtags</Label>
+                      <CopyField text={state.hashtags.join(' ')} label="Hashtags" />
+                    </span>
                     <Input
                       id="clip-hashtags"
                       value={state.hashtags.join(' ')}
@@ -836,5 +849,29 @@ function EditorSkeleton() {
         <Skeleton className="order-3 h-[32rem] rounded-xl" />
       </div>
     </div>
+  );
+}
+
+/**
+ * Copy a field to the clipboard, for pasting into the platform when posting.
+ * SmoothUI's button shows a spinner for a second before confirming; copying
+ * is instant, so that wait is switched off rather than faked.
+ */
+function CopyField({ text, label }: { text: string; label: string }) {
+  return (
+    <span
+      title={`Copy ${label}`}
+      className="[&_button]:min-h-0 [&_button]:min-w-0 [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-1.5 [&_button]:text-muted-foreground hover:[&_button]:text-foreground [&_svg]:size-3.5"
+    >
+      <ButtonCopy
+        loadingDuration={0}
+        duration={1500}
+        disabled={!text.trim()}
+        onCopy={async () => {
+          await navigator.clipboard.writeText(text);
+          toast.success(`${label} copied`);
+        }}
+      />
+    </span>
   );
 }

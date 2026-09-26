@@ -165,9 +165,10 @@ export function TemplatesView() {
             <section className="space-y-3">
               <h2 className="text-sm font-semibold">Built-in presets</h2>
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {systemStyles.map((style) => (
+                {systemStyles.map((style, i) => (
                   <PresetCard
                     key={style.id}
+                    index={i}
                     style={style}
                     cues={cues}
                     time={time}
@@ -186,9 +187,10 @@ export function TemplatesView() {
               <section className="space-y-3">
                 <h2 className="text-sm font-semibold">Your styles</h2>
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                  {customStyles.map((style) => (
+                  {customStyles.map((style, i) => (
                     <PresetCard
                       key={style.id}
+                      index={i}
                       style={style}
                       cues={cues}
                       time={time}
@@ -272,6 +274,7 @@ export function TemplatesView() {
 }
 
 function PresetCard({
+  index = 0,
   style,
   cues,
   time,
@@ -280,6 +283,7 @@ function PresetCard({
   onSelect,
   onDelete,
 }: {
+  index?: number;
   style: StyleRow;
   cues: CaptionCue[];
   time: number;
@@ -292,8 +296,9 @@ function PresetCard({
 
   return (
     <div
+      style={{ animationDelay: `${Math.min(index, 12) * 50}ms` }}
       className={cn(
-        'group relative overflow-hidden rounded-xl border transition-all',
+        'group relative animate-fade-in overflow-hidden rounded-xl border transition-all [animation-fill-mode:backwards] hover:-translate-y-0.5',
         selected ? 'border-primary ring-1 ring-primary/30' : 'border-border hover:border-primary/40',
       )}
     >
