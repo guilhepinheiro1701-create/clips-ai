@@ -12,6 +12,7 @@ import {
   Plus,
   Settings,
 } from 'lucide-react';
+import { motion } from 'motion/react';
 import { cn } from '@/lib/utils';
 
 export interface NavItem {
@@ -20,18 +21,21 @@ export interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
   /** Match nested routes too, e.g. /projects/abc. */
   prefix?: boolean;
+  section: 'Create' | 'Library' | 'Workspace';
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { href: '/dashboard', label: 'Home', icon: Home },
-  { href: '/projects/new', label: 'New project', icon: Plus },
-  { href: '/projects', label: 'Projects', icon: FolderKanban, prefix: true },
-  { href: '/templates', label: 'Templates', icon: LayoutTemplate },
-  { href: '/thumbnails', label: 'Thumbnails', icon: ImageIcon },
-  { href: '/brand-kit', label: 'Brand Kit', icon: Palette },
-  { href: '/analytics', label: 'Analytics', icon: BarChart3 },
-  { href: '/settings', label: 'Settings', icon: Settings },
+  { href: '/dashboard', label: 'Home', icon: Home, section: 'Create' },
+  { href: '/projects/new', label: 'New project', icon: Plus, section: 'Create' },
+  { href: '/projects', label: 'Projects', icon: FolderKanban, prefix: true, section: 'Library' },
+  { href: '/templates', label: 'Templates', icon: LayoutTemplate, section: 'Library' },
+  { href: '/thumbnails', label: 'Thumbnails', icon: ImageIcon, section: 'Library' },
+  { href: '/brand-kit', label: 'Brand Kit', icon: Palette, section: 'Workspace' },
+  { href: '/analytics', label: 'Analytics', icon: BarChart3, section: 'Workspace' },
+  { href: '/settings', label: 'Settings', icon: Settings, section: 'Workspace' },
 ];
+
+const SECTIONS = ['Create', 'Library', 'Workspace'] as const;
 
 /**
  * Which nav item the current route belongs to.
@@ -64,31 +68,48 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const current = activeHref(pathname);
 
   return (
-    <nav className="flex flex-col gap-0.5" aria-label="Main">
-      {NAV_ITEMS.map((item) => {
-        const active = current === item.href;
-        const Icon = item.icon;
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onNavigate}
-            aria-current={active ? 'page' : undefined}
-            className={cn(
-              'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-              active
-                ? 'bg-accent text-accent-foreground'
-                : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
-            )}
-          >
-            {active && (
-              <span className="absolute left-0 top-1/2 h-5 w-0.5 -translate-y-1/2 rounded-r-full bg-primary" aria-hidden />
-            )}
-            <Icon className={cn('size-4 shrink-0 transition-colors', active && 'text-primary')} />
-            <span className="truncate">{item.label}</span>
-          </Link>
-        );
-      })}
+    <nav className="flex flex-col gap-5" aria-label="Main">
+      {SECTIONS.map((section) => (
+        <div key={section} className="flex flex-col gap-0.5">
+          <p className="px-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/70">
+            {section}
+          </p>
+          {NAV_ITEMS.filter((item) => item.section === section).map((item) => {
+            const active = current === item.href;
+            const Icon = item.icon;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={onNavigate}
+                aria-current={active ? 'page' : undefined}
+                className={cn(
+                  'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+                  active ? 'text-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+                )}
+              >
+                {/* One highlight, shared across items: it slides to the new
+                    page instead of blinking off here and on there. */}
+                {active && (
+                  <motion.span
+                    layoutId="sidebar-active"
+                    className="absolute inset-0 rounded-lg border border-primary/20 bg-primary/10 shadow-[inset_0_1px_0_hsl(var(--primary)/0.15)]"
+                    transition={{ type: 'spring', bounce: 0.15, duration: 0.45 }}
+                    aria-hidden
+                  />
+                )}
+                <Icon
+                  className={cn(
+                    'relative size-4 shrink-0 transition-transform duration-200 group-hover:scale-110',
+                    active && 'text-primary',
+                  )}
+                />
+                <span className="relative truncate">{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 }

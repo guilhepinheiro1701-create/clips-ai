@@ -10,7 +10,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, Menu, Moon, Plus, Sun, User as UserIcon, X } from 'lucide-react';
+import { LogOut, Menu, Plus, User as UserIcon } from 'lucide-react';
+import { motion } from 'motion/react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -21,7 +22,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { ShimmerButton } from '@/components/magicui/shimmer-button';
+import { AnimatedThemeToggler } from '@/components/magicui/animated-theme-toggler';
+import { BorderBeam } from '@/components/magicui/border-beam';
 import { Logo } from './logo';
+import { CommandPalette, CommandPaletteTrigger } from './command-palette';
 import { SidebarNav } from './sidebar-nav';
 import { NotificationBell } from './notification-bell';
 import { DemoModeBanner } from './demo-mode-banner';
@@ -53,25 +59,13 @@ export function AppShell({
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
 
-  // Close the drawer whenever the route changes.
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  // Close the drawer whenever the route changes. Escape, focus trapping and the
+  // scroll lock come with the Sheet.
   useEffect(() => {
     setDrawerOpen(false);
   }, [pathname]);
-
-  // Escape closes it, and body scroll is locked while it is open.
-  useEffect(() => {
-    if (!drawerOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawerOpen(false);
-    };
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = previous;
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [drawerOpen]);
 
   const signOut = useCallback(async () => {
     await api.post('/api/auth/logout').catch(() => {});
@@ -93,25 +87,24 @@ export function AppShell({
         <Link href="/dashboard" className="rounded-md focus-visible:ring-2 focus-visible:ring-ring">
           <Logo />
         </Link>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className="lg:hidden"
-          onClick={() => setDrawerOpen(false)}
-          aria-label="Close menu"
-        >
-          <X className="size-4" />
-        </Button>
       </div>
 
-      <Button asChild variant="gradient" className="w-full justify-start">
-        <Link href="/projects/new">
-          <Plus className="size-4" />
-          Create new project
-        </Link>
-      </Button>
+      <ShimmerButton
+        onClick={() => {
+          setDrawerOpen(false);
+          router.push('/projects/new');
+        }}
+        background="linear-gradient(135deg, hsl(255 86% 62%) 0%, hsl(268 84% 58%) 55%, hsl(200 90% 52%) 100%)"
+        shimmerColor="#ffffff"
+        shimmerDuration="2.6s"
+        borderRadius="0.75rem"
+        className="w-full justify-start gap-2 px-4 py-2.5 text-sm font-semibold shadow-lg shadow-primary/25"
+      >
+        <Plus className="size-4" />
+        Create new project
+      </ShimmerButton>
 
-      <div className="flex-1 overflow-y-auto">
+      <div className="-mx-1 flex-1 overflow-y-auto px-1">
         <SidebarNav onNavigate={() => setDrawerOpen(false)} />
       </div>
 
@@ -127,23 +120,12 @@ export function AppShell({
       </aside>
 
       {/* Mobile drawer */}
-      {drawerOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden">
-          <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-in fade-in-0"
-            onClick={() => setDrawerOpen(false)}
-            aria-hidden
-          />
-          <aside
-            className="absolute inset-y-0 left-0 w-[17rem] border-r border-border bg-surface shadow-2xl animate-in slide-in-from-left duration-200"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Navigation"
-          >
-            {sidebar}
-          </aside>
-        </div>
-      )}
+      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <SheetContent side="left" className="w-[17rem] border-r border-border bg-surface p-0 sm:max-w-[17rem]">
+          <SheetTitle className="sr-only">Navigation</SheetTitle>
+          {sidebar}
+        </SheetContent>
+      </Sheet>
 
       <div className="lg:pl-64">
         <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur-md sm:px-6">
@@ -161,16 +143,16 @@ export function AppShell({
             <Logo showWordmark={false} />
           </Link>
 
-          <div className="flex-1" />
+          <div className="flex flex-1 justify-center md:justify-start">
+            <CommandPaletteTrigger onOpen={() => setPaletteOpen(true)} />
+          </div>
 
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+          <AnimatedThemeToggler
+            theme={resolvedTheme}
+            onThemeChange={setTheme}
             aria-label={`Switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} theme`}
-          >
-            {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
-          </Button>
+            className="grid size-9 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-4"
+          />
 
           <NotificationBell />
 
@@ -211,6 +193,8 @@ export function AppShell({
           </DropdownMenu>
         </header>
 
+        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onSignOut={() => void signOut()} />
+
         {/* One container for every page, so content lines up from screen to
             screen instead of each page choosing its own width and gutter. */}
         <main className="min-h-[calc(100dvh-3.5rem)] px-4 py-6 sm:px-6 lg:px-8">
@@ -219,7 +203,16 @@ export function AppShell({
                 is doing something, and a standing advisory pushes the timeline
                 off the bottom of the screen. It is on every other page. */}
             {!isEditor && <DemoModeBanner capabilities={capabilities} />}
-            {children}
+            {/* A short fade-and-rise between pages, keyed on the route so it
+                plays on navigation and nowhere else. */}
+            <motion.div
+              key={pathname}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+            >
+              {children}
+            </motion.div>
           </div>
         </main>
       </div>
@@ -229,7 +222,7 @@ export function AppShell({
 
 function PlanCard({ plan }: { plan: string }) {
   return (
-    <div className="rounded-lg border border-border bg-background/60 p-3">
+    <div className="relative overflow-hidden rounded-xl border border-border bg-background/60 p-3">
       <div className="flex items-center justify-between">
         <span className="text-xs font-medium text-muted-foreground">Plan</span>
         <span
@@ -246,6 +239,7 @@ function PlanCard({ plan }: { plan: string }) {
           ? '10 videos per month, 5 GB of storage.'
           : 'Higher limits and watermark-free exports.'}
       </p>
+      <BorderBeam size={60} duration={9} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />
     </div>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import NotificationBadge from '@/components/smoothui/notification-badge';
 import { AlertTriangle, Bell, CheckCircle2, Info, Trash2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -88,12 +89,16 @@ export function NotificationBell() {
     >
       <PopoverTrigger asChild>
         <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`}>
-          <Bell className="size-4" />
-          {unread > 0 && (
-            <span className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">
-              {unread > 9 ? '9+' : unread}
-            </span>
-          )}
+          <NotificationBadge
+            variant="count"
+            count={unread}
+            max={9}
+            ping={unread > 0}
+            // Pushed out past the icon's corner and a size down, so it marks the bell instead of covering it.
+            className="-right-2.5 -top-2 h-4 min-w-4 px-1 text-[10px]"
+          >
+            <Bell className="size-4" />
+          </NotificationBadge>
         </Button>
       </PopoverTrigger>
 
