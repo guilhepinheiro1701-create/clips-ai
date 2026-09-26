@@ -36,6 +36,8 @@ export interface ClipPreviewProps {
   sourceHeight: number;
   /** Full frame, or the webcam and the game stacked — drawn the way the render stacks them. */
   layout?: ClipLayout;
+  /** Clip-relative ranges the render cuts out; playback jumps over them. */
+  skipRanges?: Array<{ start: number; end: number }>;
   /** Clip-relative seconds, controlled by the timeline. */
   currentTime: number;
   onTimeChange: (time: number) => void;
@@ -63,6 +65,7 @@ export function ClipPreview({
   sourceWidth,
   sourceHeight,
   layout,
+  skipRanges,
   currentTime,
   onTimeChange,
   playing,
@@ -74,6 +77,9 @@ export function ClipPreview({
   const camRef = useRef<HTMLCanvasElement>(null);
   const rafRef = useRef<number | null>(null);
   const seekingRef = useRef(false);
+  // A ref, so a change to the cuts does not restart the playback loop.
+  const skipRangesRef = useRef(skipRanges ?? []);
+  skipRangesRef.current = skipRanges ?? [];
 
   const [ready, setReady] = useState(false);
   const [buffering, setBuffering] = useState(false);
@@ -106,7 +112,12 @@ export function ClipPreview({
     const tick = () => {
       if (!video.paused && !video.ended && !seekingRef.current) {
         const relative = video.currentTime - start;
-        if (relative >= duration) {
+        // Play the clip as it will render: jump the pauses that are cut.
+        const cut = skipRangesRef.current.find((r) => relative >= r.start && relative < r.end - 0.02);
+        if (cut) {
+          video.currentTime = start + cut.end;
+          onTimeChange(cut.end);
+        } else if (relative >= duration) {
           // Reaching the trim end stops playback rather than running on.
           video.pause();
           video.currentTime = start;

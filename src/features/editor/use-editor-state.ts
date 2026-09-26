@@ -12,6 +12,7 @@
  */
 import type { AudioSettings } from '@/lib/audio-settings';
 import type { ClipLayout } from '@/lib/layout';
+import type { PauseSettings } from '@/lib/pauses';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { AspectRatio, CaptionCue, CaptionStyleConfig, ReframePlan, TextOverlay } from '@/types';
 
@@ -31,6 +32,7 @@ export interface EditorState {
   thumbnailTime: number;
   audio: AudioSettings;
   layout: ClipLayout;
+  pauses: PauseSettings;
 }
 
 const MAX_HISTORY = 60;

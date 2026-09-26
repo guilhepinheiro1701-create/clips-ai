@@ -69,6 +69,7 @@ export class RenderingService {
       autoZoom: editorState.autoZoom ?? null,
       audio: editorState.audio ?? null,
       layout: editorState.layout ?? null,
+      pauses: editorState.pauses ?? null,
       sourceWidth: video.width || undefined,
       sourceHeight: video.height || undefined,
     };

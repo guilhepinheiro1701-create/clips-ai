@@ -13,6 +13,18 @@
  */
 import { buildAudioFilter, measureLoudness, resolveAudioSettings } from './audio-chain';
 import { gameCrop, resolveLayout, splitPanels } from '@/lib/layout';
+import {
+  clipRemovals,
+  joinTimes,
+  keptSegments,
+  outputDuration,
+  remapCues,
+  remapOverlays,
+  remapZoomKeyframes,
+  toSourceTime,
+  type TimeRange,
+} from '@/lib/pauses';
+import { zoomAt } from '@/ai/zoom';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -140,10 +152,33 @@ export interface RenderResult {
   height: number;
 }
 
+/** `select` expression keeping everything outside the removed ranges. */
+function keepExpression(duration: number, removed: TimeRange[]): string {
+  return keptSegments(duration, removed)
+    .map((k) => `between(t,${round(k.start, 3)},${round(k.end, 3)})`)
+    .join('+');
+}
+
+/** Volume 0 at each join, back to 1 within 8 ms either side. */
+function joinDuckExpression(joins: number[]): string {
+  if (!joins.length) return '1';
+  const distance = joins.reduce<string>(
+    (acc, j) => (acc ? `min(${acc},abs(t-${round(j, 4)}))` : `abs(t-${round(j, 4)})`),
+    '',
+  );
+  return `min(1,${distance}/0.008)`;
+}
+
 export async function renderClip(options: RenderOptions): Promise<RenderResult> {
   const { inputPath, outputPath, spec, watermarkPath, onProgress, signal, preset = 'veryfast', crf = 21 } = options;
 
   const duration = Math.max(0.2, spec.end - spec.start);
+  // Pauses cut out of the clip, in clip seconds. Everything placed on the
+  // timeline — crop path, zoom, captions, overlays — is mapped onto the
+  // shorter output that is left, which is `outDuration` long.
+  const removed = spec.pauses?.enabled ? clipRemovals(spec.pauses.ranges ?? [], spec.start, spec.end) : [];
+  const outDuration = removed.length ? outputDuration(duration, removed) : duration;
+  const sourceAt = (outT: number) => (removed.length ? toSourceTime(outT, removed) : outT);
   const target = ASPECT_DIMENSIONS[spec.aspectRatio] ?? ASPECT_DIMENSIONS['9:16'];
   const workDir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-render-'));
 
@@ -165,20 +200,29 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     const layout = resolveLayout(spec.layout, spec.aspectRatio, srcW, srcH);
     const panels = layout.kind === 'split' ? splitPanels(layout, spec.aspectRatio) : null;
 
+    // --- 0b. Pauses -------------------------------------------------------
+    // Cut first, so every later filter sees output time. The rate is fixed
+    // before `select` for the same reason as around zoompan: timestamps are
+    // regenerated from the frame count, which only works at a known rate.
+    if (removed.length) {
+      filters.push(`[${label}]fps=30,select='${keepExpression(duration, removed)}',setpts=N/30/TB[trimmed]`);
+      label = 'trimmed';
+    }
+
     // --- 1. Reframe -------------------------------------------------------
     if (layout.kind === 'split' && panels) {
-      filters.push(`[0:v]split=2[gamesrc][camsrc]`);
+      filters.push(`[${label}]split=2[gamesrc][camsrc]`);
       label = 'gamesrc';
 
       // Same centre path as the full-frame crop, in a squatter window.
-      const sampleCount = plan?.keyframes.length ? clamp(Math.round(duration * 2), 2, 90) : 1;
+      const sampleCount = plan?.keyframes.length ? clamp(Math.round(outDuration * 2), 2, 90) : 1;
       const xs: Array<{ t: number; v: number }> = [];
       let crop = gameCrop(srcW, srcH, panels, srcW / 2, layout.cam);
       for (let i = 0; i < sampleCount; i++) {
-        const outT = sampleCount > 1 ? (duration * i) / (sampleCount - 1) : 0;
+        const outT = sampleCount > 1 ? (outDuration * i) / (sampleCount - 1) : 0;
         const centre = plan?.keyframes.length
           ? (() => {
-              const w = windowAt(plan, spec.start + outT);
+              const w = windowAt(plan, spec.start + sourceAt(outT));
               return w.x + w.w / 2;
             })()
           : srcW / 2;
@@ -197,13 +241,13 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     } else if (plan && plan.keyframes.length) {
       // Rebase keyframe times to output time and sample the smoothed path so
       // the expression matches what the browser preview interpolates.
-      const sampleCount = clamp(Math.round(duration * 2), 2, 90);
+      const sampleCount = clamp(Math.round(outDuration * 2), 2, 90);
       const xs: Array<{ t: number; v: number }> = [];
       const ys: Array<{ t: number; v: number }> = [];
 
       for (let i = 0; i < sampleCount; i++) {
-        const outT = (duration * i) / (sampleCount - 1);
-        const w = windowAt(plan, spec.start + outT);
+        const outT = (outDuration * i) / (sampleCount - 1);
+        const w = windowAt(plan, spec.start + sourceAt(outT));
         xs.push({ t: round(outT, 3), v: w.x });
         ys.push({ t: round(outT, 3), v: w.y });
       }
@@ -225,7 +269,10 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     }
 
     // --- 2. Zoom ----------------------------------------------------------
-    const autoKeys = spec.autoZoom?.keyframes ?? [];
+    const plannedKeys = spec.autoZoom?.keyframes ?? [];
+    const autoKeys = removed.length
+      ? remapZoomKeyframes(plannedKeys, removed, (t) => zoomAt({ keyframes: plannedKeys, punches: [], coverage: 0 }, t))
+      : plannedKeys;
     const animated = autoKeys.length > 1 && autoKeys.some((k) => Math.abs(k.z - autoKeys[0].z) > 0.005);
 
     if (animated && frameWidth > 0 && frameHeight > 0) {
@@ -291,8 +338,9 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     label = 'canvas';
 
     // --- 4. Captions ------------------------------------------------------
-    if (spec.captions.length) {
-      const ass = buildAssSubtitles(spec.captions, spec.captionStyle, {
+    const captions = remapCues(spec.captions, removed);
+    if (captions.length) {
+      const ass = buildAssSubtitles(captions, spec.captionStyle, {
         aspectRatio: spec.aspectRatio,
         width: target.width,
         height: target.height,
@@ -304,7 +352,7 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     }
 
     // --- 5. Text overlays -------------------------------------------------
-    spec.overlays.forEach((overlay, i) => {
+    remapOverlays(spec.overlays, removed).forEach((overlay, i) => {
       if (!overlay.text.trim()) return;
       const fontSize = Math.round(clamp(overlay.fontSize, 8, 400));
       const x = `(w-text_w)*${clamp(overlay.x, 0, 1).toFixed(4)}`;
@@ -362,7 +410,19 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
       audio.normalize
         ? await measureLoudness({ inputPath, start: spec.start, duration, settings: audio, signal })
         : null;
-    const audioFilter = buildAudioFilter(audio, duration, measured);
+    const chain = buildAudioFilter(audio, outDuration, measured);
+    const audioFilter = removed.length
+      ? [
+          `aselect='${keepExpression(duration, removed)}'`,
+          'asetpts=N/SR/TB',
+          // A hard join in a waveform clicks. Ducking a few milliseconds
+          // either side of each join removes it; small frames are what let
+          // a per-frame volume move that fast.
+          'asetnsamples=n=64:p=0',
+          `volume=eval=frame:volume='${joinDuckExpression(joinTimes(removed))}'`,
+          ...(chain ? [chain] : []),
+        ].join(',')
+      : chain;
 
     const args = [
       ...inputs,
@@ -388,12 +448,12 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
 
     await runFfmpeg(args, {
       signal,
-      totalDurationSec: duration,
+      totalDurationSec: outDuration,
       onProgress,
       timeoutMs: 2 * 60 * 60 * 1000,
     });
 
-    return { outputPath, durationSec: duration, width: target.width, height: target.height };
+    return { outputPath, durationSec: outDuration, width: target.width, height: target.height };
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
@@ -412,7 +472,14 @@ export async function renderPoster(options: {
 }): Promise<void> {
   const { inputPath, outputPath, spec, timeSec, signal } = options;
   const target = ASPECT_DIMENSIONS[spec.aspectRatio] ?? ASPECT_DIMENSIONS['9:16'];
-  const absoluteTime = clamp(spec.start + timeSec, spec.start, Math.max(spec.start, spec.end - 0.05));
+  // `timeSec` is a moment in the finished clip; with pauses cut out, that is
+  // later in the source than it looks.
+  const removed = spec.pauses?.enabled ? clipRemovals(spec.pauses.ranges ?? [], spec.start, spec.end) : [];
+  const absoluteTime = clamp(
+    spec.start + toSourceTime(timeSec, removed),
+    spec.start,
+    Math.max(spec.start, spec.end - 0.05),
+  );
 
   const filters: string[] = [];
   let label = '0:v';

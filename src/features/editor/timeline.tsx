@@ -28,6 +28,8 @@ export interface TimelineProps {
   onMoveCue: (index: number, start: number, end: number) => void;
   onSplitAtPlayhead: () => void;
   minDuration?: number;
+  /** Pauses cut out of the clip, in source seconds. Drawn hatched: they will not play. */
+  removedRanges?: Array<{ start: number; end: number }>;
 }
 
 type DragKind = 'start' | 'end' | 'playhead' | 'cue-move' | 'cue-start' | 'cue-end' | null;
@@ -45,6 +47,7 @@ export function Timeline({
   onMoveCue,
   onSplitAtPlayhead,
   minDuration = 0.5,
+  removedRanges = [],
 }: TimelineProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -211,6 +214,17 @@ export function Timeline({
               className="absolute inset-y-0 border-y-2 border-primary/60 bg-primary/15"
               style={{ left: pct(start), width: pct(end - start) }}
             />
+
+            {removedRanges
+              .filter((r) => r.end > start && r.start < end)
+              .map((r) => (
+                <div
+                  key={`${r.start}-${r.end}`}
+                  title={`Pause removed (${(r.end - r.start).toFixed(1)}s)`}
+                  className="pointer-events-none absolute inset-y-0 bg-[repeating-linear-gradient(135deg,hsl(var(--destructive)/0.45)_0_3px,transparent_3px_7px)]"
+                  style={{ left: pct(Math.max(r.start, start)), width: pct(Math.min(r.end, end) - Math.max(r.start, start)) }}
+                />
+              ))}
 
             <TrimHandle
               side="start"

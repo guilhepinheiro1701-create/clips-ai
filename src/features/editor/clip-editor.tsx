@@ -59,6 +59,9 @@ import { ScorePanel } from './score-panel';
 import { useEditorState, type EditorState } from './use-editor-state';
 import { AudioPanel } from './audio-panel';
 import { LayoutPanel } from './layout-panel';
+import { PausePanel } from './pause-panel';
+import { DEFAULT_MIN_PAUSE_SEC, clipRemovals, type PauseSettings } from '@/lib/pauses';
+
 import { FULL_LAYOUT, type LayoutRect } from '@/lib/layout';
 import { DEFAULT_AUDIO_SETTINGS, resolveAudioSettings } from '@/lib/audio-settings';
 import { useKeyboardShortcuts, SHORTCUTS } from './use-keyboard-shortcuts';
@@ -81,6 +84,9 @@ import { getPresetConfig, mergeCaptionStyle } from '@/lib/captions/presets';
 import { clamp, cn, formatDuration } from '@/lib/utils';
 import type { AspectRatio, CaptionStyleConfig, ProcessingOptions } from '@/types';
 import type { ClipDto } from '@/services/clips';
+
+/** Pause removal off: the state a clip starts in. */
+const NO_PAUSES: PauseSettings = { enabled: false, minPauseSec: DEFAULT_MIN_PAUSE_SEC, ranges: [] };
 
 interface ClipResponse {
   clip: ClipDto;
@@ -124,6 +130,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
     thumbnailTime: 0,
     audio: DEFAULT_AUDIO_SETTINGS,
     layout: FULL_LAYOUT,
+    pauses: NO_PAUSES,
   });
 
   const { state, commit, reset, undo, redo, canUndo, canRedo, dirty, markSaved } = editor;
@@ -178,6 +185,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         thumbnailTime: loaded.thumbnailTime,
         audio: resolveAudioSettings(loaded.editorState.audio),
         layout: loaded.editorState.layout ?? FULL_LAYOUT,
+        pauses: loaded.editorState.pauses ?? NO_PAUSES,
       });
       setFacecam(loaded.editorState.facecam ?? null);
       setCurrentTime(0);
@@ -216,7 +224,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         captions: state.captions,
         captionOverrides: state.captionStyle,
         reframe: state.reframe,
-        editorState: { zoom: state.zoom, overlays: state.overlays, audio: state.audio, layout: state.layout },
+        editorState: { zoom: state.zoom, overlays: state.overlays, audio: state.audio, layout: state.layout, pauses: state.pauses },
       };
       const result = await api.patch<ClipResponse>(`/api/clips/${clipId}`, payload);
       setClip(result.clip);
@@ -511,6 +519,15 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                       commit((prev) => ({ ...prev, audio: { ...prev.audio, ...patch } }), tag)
                     }
                   />
+                  <div className="mt-5">
+                    <PausePanel
+                      clipId={clipId}
+                      start={state.start}
+                      end={state.end}
+                      pauses={state.pauses}
+                      onChange={(pauses) => commit((prev) => ({ ...prev, pauses }), 'pauses')}
+                    />
+                  </div>
                 </TabsContent>
               </Tabs>
             </CardContent>
@@ -535,6 +552,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 sourceWidth={source.width}
                 sourceHeight={source.height}
                 layout={state.layout}
+                skipRanges={state.pauses.enabled ? clipRemovals(state.pauses.ranges, state.start, state.end) : undefined}
                 currentTime={currentTime}
                 onTimeChange={setCurrentTime}
                 playing={playing}
@@ -556,6 +574,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 end={state.end}
                 currentTime={currentTime}
                 captions={state.captions}
+                removedRanges={state.pauses.enabled ? state.pauses.ranges : undefined}
                 selectedCueIndex={selectedCue}
                 onTrim={(start, end) =>
                   commit((prev) => {

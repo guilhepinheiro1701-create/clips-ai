@@ -212,6 +212,14 @@ export const updateClipSchema = z.object({
       overlays: z.array(textOverlaySchema).max(30).optional(),
       audio: audioSettingsSchema.nullable().optional(),
       layout: layoutSchema.nullable().optional(),
+      pauses: z
+        .object({
+          enabled: z.boolean(),
+          minPauseSec: z.number().min(0.25).max(3),
+          ranges: z.array(z.object({ start: z.number().min(0), end: z.number().min(0) })).max(500),
+        })
+        .nullable()
+        .optional(),
       // The auto-zoom plan is written by the pipeline. The editor may only
       // switch it off, never supply one.
       autoZoom: z.null().optional(),

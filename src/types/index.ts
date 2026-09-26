@@ -432,6 +432,8 @@ export interface RenderSpec {
    */
   sourceWidth?: number;
   sourceHeight?: number;
+  /** Pauses cut out of the clip. Ranges are in source seconds. */
+  pauses?: import('@/lib/pauses').PauseSettings | null;
 }
 
 // ---------------------------------------------------------------------------

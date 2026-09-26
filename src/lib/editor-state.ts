@@ -11,6 +11,7 @@ import type { TextOverlay } from '@/types';
 import type { AudioSettings } from '@/lib/audio-settings';
 import { rebaseZoomPlan, type ZoomKeyframe } from '@/ai/zoom';
 import type { ClipLayout, LayoutRect } from '@/lib/layout';
+import type { PauseSettings } from '@/lib/pauses';
 
 export interface EditorState {
   zoom?: number;
@@ -20,9 +21,10 @@ export interface EditorState {
   layout?: ClipLayout | null;
   /** The webcam overlay the pipeline found, kept so the split can be switched back on. */
   facecam?: LayoutRect | null;
+  pauses?: PauseSettings | null;
 }
 
-export type EditorStatePatch = Pick<EditorState, 'zoom' | 'overlays' | 'audio' | 'layout'> & {
+export type EditorStatePatch = Pick<EditorState, 'zoom' | 'overlays' | 'audio' | 'layout' | 'pauses'> & {
   /** The editor may clear the auto-zoom, never write one. */
   autoZoom?: null;
 };
@@ -41,6 +43,7 @@ export function mergeEditorState(
       next.audio = patch.audio === null ? null : { ...(existing.audio ?? {}), ...patch.audio };
     }
     if (patch.layout !== undefined) next.layout = patch.layout;
+    if (patch.pauses !== undefined) next.pauses = patch.pauses;
     if (patch.autoZoom === null) next.autoZoom = null;
   }
 
