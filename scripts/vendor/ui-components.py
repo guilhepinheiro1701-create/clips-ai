@@ -65,6 +65,9 @@ def tailwind_v3(s: str) -> str:
             return m.group(0)
         return f'{prefix}-[{float(value) * 0.25:g}rem]'
     s = SPACING.sub(spacing, s)
+    # v4 takes any opacity step (bg-black/3); v3's scale moves in fives.
+    s = re.sub(r'\b((?:bg|text|border|ring|from|via|to|fill|stroke|shadow)-[a-z]+(?:-\d{2,3})?)/(\d{1,2})\b',
+               lambda m: m.group(0) if int(m.group(2)) % 5 == 0 else f'{m.group(1)}/[{int(m.group(2)) / 100:g}]', s)
     return s
 
 

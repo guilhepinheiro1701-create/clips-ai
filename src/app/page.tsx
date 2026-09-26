@@ -1,9 +1,33 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { ArrowRight, Captions, Crop, Sparkles, Waves } from 'lucide-react';
+import { FileVideo, Rocket, SlidersHorizontal } from 'lucide-react';
 import { getCurrentUser } from '@/lib/auth';
 import { Button } from '@/components/ui/button';
 import { Logo } from '@/components/layout/logo';
+import { FlickeringGrid } from '@/components/magicui/flickering-grid';
+import { RetroGrid } from '@/components/magicui/retro-grid';
+import { MagicCard } from '@/components/magicui/magic-card';
+import { BlurFade } from '@/components/magicui/blur-fade';
+import { LandingCta, LandingHero, LandingStats } from '@/features/landing/landing-hero';
+import { FeatureBento } from '@/features/landing/feature-bento';
+
+const STEPS = [
+  {
+    icon: FileVideo,
+    title: 'Bring a long video',
+    body: 'Upload an MP4, MOV, MKV or WebM, or paste a YouTube, Twitch or Vimeo link.',
+  },
+  {
+    icon: SlidersHorizontal,
+    title: 'Watch it get analysed',
+    body: 'Transcription, scoring, reframing and captions — each stage with real progress and logs.',
+  },
+  {
+    icon: Rocket,
+    title: 'Edit, render, post',
+    body: 'Trim, restyle, switch layouts, cut pauses, then render a file you can post.',
+  },
+];
 
 export default async function LandingPage() {
   // Signed-in users have no use for the marketing page.
@@ -11,105 +35,83 @@ export default async function LandingPage() {
   if (user) redirect('/dashboard');
 
   return (
-    <div className="relative min-h-dvh overflow-hidden">
-      <div className="absolute inset-0 bg-grid opacity-30" aria-hidden />
-      <div className="pointer-events-none absolute -top-40 left-1/2 size-[36rem] -translate-x-1/2 rounded-full bg-primary/20 blur-[120px]" aria-hidden />
+    <div className="relative min-h-dvh overflow-x-hidden bg-background">
+      {/* Hero backdrop: a slow flicker, faded out towards the edges. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 h-[46rem] [mask-image:radial-gradient(ellipse_at_top,#000_20%,transparent_70%)]" aria-hidden>
+        <FlickeringGrid className="absolute inset-0" squareSize={4} gridGap={6} color="#8b5cf6" maxOpacity={0.25} flickerChance={0.08} />
+      </div>
+      <div className="pointer-events-none absolute -top-40 left-1/2 size-[40rem] -translate-x-1/2 rounded-full bg-primary/20 blur-[140px]" aria-hidden />
 
-      <header className="relative mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
-        <Logo />
-        <nav className="flex items-center gap-2">
-          <Button asChild variant="ghost" size="sm">
-            <Link href="/login">Sign in</Link>
-          </Button>
-          <Button asChild variant="gradient" size="sm">
-            <Link href="/signup">Get started</Link>
-          </Button>
-        </nav>
-      </header>
-
-      <main className="relative mx-auto max-w-6xl px-6 pb-24 pt-16 sm:pt-24">
-        <div className="mx-auto max-w-3xl text-center">
-          <span className="inline-flex items-center gap-2 rounded-full border border-border bg-surface px-3 py-1 text-xs font-medium text-muted-foreground">
-            <Sparkles className="size-3 text-primary" />
-            Automatic clipping, reframing and captions
-          </span>
-
-          <h1 className="mt-6 text-4xl font-semibold leading-[1.1] tracking-tight sm:text-6xl">
-            Turn long videos into
-            <br />
-            <span className="text-brand-gradient">clips worth posting.</span>
-          </h1>
-
-          <p className="mx-auto mt-6 max-w-xl text-base leading-relaxed text-muted-foreground">
-            Upload a podcast, interview or talk. ClipForge transcribes it, scores every possible moment,
-            keeps the ones that stand alone, crops them vertically around whoever is speaking, and burns
-            in captions you can restyle.
-          </p>
-
-          <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
-            <Button asChild variant="gradient" size="lg">
-              <Link href="/signup">
-                Start free
-                <ArrowRight className="size-4" />
-              </Link>
+      <header className="sticky top-0 z-40 border-b border-transparent backdrop-blur-md supports-[backdrop-filter]:bg-background/60">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
+          <Logo />
+          <nav className="flex items-center gap-1">
+            <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+              <Link href="#features">Features</Link>
             </Button>
-            <Button asChild variant="outline" size="lg">
+            <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+              <Link href="#how">How it works</Link>
+            </Button>
+            <Button asChild variant="ghost" size="sm">
               <Link href="/login">Sign in</Link>
             </Button>
-          </div>
-
-          <p className="mt-4 text-xs text-muted-foreground">
-            No card required · Works without any AI keys in demo mode
-          </p>
+            <Button asChild variant="gradient" size="sm" className="rounded-full px-4">
+              <Link href="/signup">Get started</Link>
+            </Button>
+          </nav>
         </div>
+      </header>
 
-        <div className="mx-auto mt-20 grid max-w-5xl gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            {
-              icon: Waves,
-              title: 'Finds the moments',
-              body: 'Thirteen scored signals — hook, payoff, emotion, self-containment — not a fixed grid.',
-            },
-            {
-              icon: Crop,
-              title: 'Reframes vertically',
-              body: 'The crop tracks the subject with smoothed keyframes instead of centring blindly.',
-            },
-            {
-              icon: Captions,
-              title: 'Captions that pop',
-              body: 'Word-level timings drive karaoke, highlights and seven presets you can edit.',
-            },
-            {
-              icon: Sparkles,
-              title: 'Titles and hashtags',
-              body: 'Every clip arrives with a title, hook, description and tags — all regenerable.',
-            },
-          ].map(({ icon: Icon, title, body }) => (
-            <div key={title} className="rounded-xl border border-border bg-card/60 p-5 backdrop-blur-sm">
-              <Icon className="size-5 text-primary" />
-              <h3 className="mt-3 text-sm font-semibold">{title}</h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{body}</p>
+      <main className="relative">
+        <LandingHero />
+        <LandingStats />
+
+        <section id="features" className="mx-auto max-w-6xl scroll-mt-24 px-6 py-16">
+          <BlurFade inView>
+            <div className="mx-auto mb-10 max-w-2xl text-center">
+              <p className="text-sm font-semibold text-primary">Everything a clip needs</p>
+              <h2 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">
+                From the long version to the post, in one pass.
+              </h2>
             </div>
-          ))}
-        </div>
+          </BlurFade>
+          <FeatureBento />
+        </section>
 
-        <div className="mx-auto mt-20 max-w-3xl rounded-2xl border border-border bg-card/60 p-8 text-center backdrop-blur-sm">
-          <h2 className="text-xl font-semibold tracking-tight">How it works</h2>
-          <ol className="mt-6 grid gap-4 text-left sm:grid-cols-3">
-            {[
-              ['Upload', 'Drop in an MP4, MOV, MKV or WebM — or paste a direct link.'],
-              ['Analyse', 'Watch each pipeline stage complete, with real progress and logs.'],
-              ['Edit and export', 'Trim, restyle, re-frame, render, download.'],
-            ].map(([step, body], i) => (
-              <li key={step} className="rounded-xl border border-border bg-background/60 p-4">
-                <span className="text-xs font-semibold text-primary">Step {i + 1}</span>
-                <h3 className="mt-1 text-sm font-semibold">{step}</h3>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{body}</p>
-              </li>
+        <section id="how" className="mx-auto max-w-6xl scroll-mt-24 px-6 py-16">
+          <BlurFade inView>
+            <h2 className="text-center text-3xl font-semibold tracking-tight sm:text-4xl">How it works</h2>
+          </BlurFade>
+          <ol className="mt-10 grid gap-5 md:grid-cols-3">
+            {STEPS.map(({ icon: Icon, title, body }, i) => (
+              <BlurFade key={title} delay={0.1 * i} inView>
+                <li className="h-full list-none">
+                  <MagicCard className="h-full rounded-2xl border border-border p-6" gradientColor="hsl(255 86% 62% / 0.12)">
+                    <div className="flex items-center gap-3">
+                      <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">
+                        <Icon className="size-5" />
+                      </span>
+                      <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Step {i + 1}</span>
+                    </div>
+                    <h3 className="mt-4 text-lg font-semibold">{title}</h3>
+                    <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{body}</p>
+                  </MagicCard>
+                </li>
+              </BlurFade>
             ))}
           </ol>
-        </div>
+        </section>
+
+        <section className="relative mx-auto my-16 max-w-6xl overflow-hidden rounded-3xl border border-border px-6 py-20 text-center">
+          <RetroGrid className="opacity-60" />
+          <div className="relative">
+            <h2 className="text-balance text-3xl font-semibold tracking-tight sm:text-5xl">Your next week of posts is in that video.</h2>
+            <p className="mx-auto mt-4 max-w-xl text-muted-foreground">Free to start. Self-hosted. Bring your own AI provider or run it entirely offline.</p>
+            <div className="mt-8">
+              <LandingCta />
+            </div>
+          </div>
+        </section>
       </main>
 
       <footer className="relative border-t border-border py-8">
