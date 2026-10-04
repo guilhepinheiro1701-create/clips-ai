@@ -8,7 +8,8 @@
 import 'server-only';
 import { resolveAIProvider } from '@/ai/registry';
 import { ProviderError, type AnalysisSegmentOutput } from '@/ai/providers/types';
-import { buildCandidates, findSpeechPauses, snapBoundaries } from '@/ai/segmentation';
+import { buildCandidates, findSpeechPauses, snapBoundaries, type CandidateWindow } from '@/ai/segmentation';
+import { discoverClips } from '@/ai/discovery';
 import {
   buildActionCandidates,
   findActionPeaks,
@@ -26,7 +27,7 @@ import type {
   ScoreFactor,
   TranscriptSegmentData,
 } from '@/types';
-import { round } from '@/lib/utils';
+import { round, timeIoU } from '@/lib/utils';
 import { biasDuration, biasWeights, detectNiche, nicheProfile, resolveActionBalance, type Niche, type NicheDetection } from '@/ai/niche';
 
 export interface AnalyzeInput {
@@ -61,6 +62,8 @@ export interface AnalyzeResult {
   actionCandidates: number;
   /** The speech-vs-action balance actually used. */
   actionBalance: number;
+  /** What the AI read and proposed, when a model was available. */
+  discovery: { chunks: number; failedChunks: number; proposed: number; selected: number } | null;
 }
 
 /** mm:ss, for naming clips that have no words to be named after. */
@@ -149,7 +152,7 @@ export class HighlightService {
     if (!segments.length && !input.energy?.values.length) {
       return {
         candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false,
-        actionCandidates: 0, actionBalance: 0,
+        actionCandidates: 0, actionBalance: 0, discovery: null,
         niche: { niche: 'unknown', confidence: 0, scores: {} as never, reasons: [], applied: false, label: null, rationale: null },
       };
     }
@@ -193,12 +196,55 @@ export class HighlightService {
           })
         : [];
 
-    const snapped = mergeCandidates(snapSpeech, actionWindows, { balance: actionBalance });
+    let snapped: CandidateWindow[] = mergeCandidates(snapSpeech, actionWindows, { balance: actionBalance });
+
+    // --- 1c. Candidates the AI proposes ---------------------------------
+    // With a model available, it reads the whole transcript and points at the
+    // moments itself, choosing where each clip starts, ends and hooks. Its
+    // picks join the pool and are scored like everything else; where one
+    // covers the same moment as a heuristic window, the AI's boundaries win,
+    // since choosing them is exactly what it was asked to do.
+    const { provider } = resolveAIProvider();
+    const aiHints = new Map<string, Partial<Record<ScoreFactor, number>>>();
+    const aiMeta = new Map<string, { title: string; reason: string }>();
+    let discovery: AnalyzeResult['discovery'] = null;
+    if (provider.id !== 'heuristic' && segments.length) {
+      const found = await discoverClips(provider, segments, {
+        minSec: options.minDurationSec,
+        maxSec: options.maxDurationSec,
+        videoDurationSec,
+        language: options.language,
+        focus: options.focus,
+        signal: input.signal,
+        // A local model has one GPU to share; hosted APIs take a few at once.
+        concurrency: provider.id === 'ollama' ? 1 : 3,
+        onProgress: (f) => input.onProgress?.(0.05 + f * 0.2),
+      });
+      discovery = { chunks: found.chunks, failedChunks: found.failedChunks, proposed: found.windows.length, selected: 0 };
+      if (found.failedChunks === found.chunks && found.chunks > 0) {
+        input.onDegraded?.(
+          `${provider.label} could not read the transcript (${found.firstError ?? 'no answer'}) — clips were found by the built-in engine alone.`,
+        );
+      } else if (found.failedChunks > 0) {
+        input.onDegraded?.(
+          `${provider.label} failed on ${found.failedChunks} of ${found.chunks} parts of the transcript (${found.firstError}); the rest were read.`,
+        );
+      }
+      for (const w of found.windows) {
+        const key = `${w.start}:${w.end}`;
+        aiHints.set(key, w.ai.hints);
+        aiMeta.set(key, { title: w.ai.title, reason: w.ai.reason });
+      }
+      snapped = [
+        ...snapped.filter((h) => !found.windows.some((a) => timeIoU(h.start, h.end, a.start, a.end) >= 0.6)),
+        ...found.windows,
+      ];
+    }
 
     if (!snapped.length) {
       return {
         candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false, niche,
-        actionCandidates: 0, actionBalance,
+        actionCandidates: 0, actionBalance, discovery,
       };
     }
 
@@ -229,11 +275,14 @@ export class HighlightService {
           speakerCount: w.speakerCount,
           actionStrength: windowActionStrength(input.energy, w.start, w.end),
           peakStrength: w.actionStrength,
+          llmHints: aiHints.get(`${w.start}:${w.end}`),
         },
         options.weights,
       );
 
       const meta = generateMetadata(w.text, options.focus, df, snapped.length);
+      const ai = aiMeta.get(`${w.start}:${w.end}`);
+      if (ai?.title) meta.title = ai.title;
       // A window built from a loudness peak may contain no speech at all, and
       // the text-derived title comes back empty. Name it for what it is and
       // where it is rather than inventing words nobody said.
@@ -248,20 +297,20 @@ export class HighlightService {
         title: meta.title,
         description: meta.description,
         hook: meta.hook,
-        reason: generateReason({ score, start: w.start, end: w.end }),
+        reason: ai?.reason || generateReason({ score, start: w.start, end: w.end }),
         transcript: w.text,
         hashtags: meta.hashtags,
         keywords: meta.keywords,
         score,
         segmentIndices: w.segmentIndices,
         thumbnailTime: round(w.start + Math.min(2.5, (w.end - w.start) * 0.2), 3),
+        origin: w.source ?? 'speech',
       };
     });
 
     input.onProgress?.(0.55);
 
     // --- 3. Optional LLM refinement --------------------------------------
-    const { provider } = resolveAIProvider();
     let llmRefined = false;
 
     if (provider.id !== 'heuristic') {
@@ -290,6 +339,7 @@ export class HighlightService {
           transcriptionConfidence,
           energy: input.energy,
           peakStrength,
+          aiHints,
           options,
         });
         llmRefined = true;
@@ -312,6 +362,7 @@ export class HighlightService {
     const preset = SELECTION_PRESETS[options.intensity] ?? SELECTION_PRESETS.balanced;
 
     const { selected, rejected } = selectClips(candidates, { limit, ...preset });
+    if (discovery) discovery.selected = selected.filter((c) => c.origin === 'ai').length;
 
     input.onProgress?.(1);
 
@@ -324,6 +375,7 @@ export class HighlightService {
       niche,
       actionCandidates: snapped.filter((w) => w.source === 'action').length,
       actionBalance,
+      discovery,
     };
   }
 }
@@ -340,6 +392,8 @@ function applyLlmOutputs(
     energy?: EnergyEnvelope;
     /** Peak strength per candidate, keyed by start:end. */
     peakStrength: Map<string, number>;
+    /** What the AI said about candidates it proposed, keyed by start:end. */
+    aiHints: Map<string, Partial<Record<ScoreFactor, number>>>;
     options: ProcessingOptions;
   },
 ): ClipCandidate[] {
@@ -365,7 +419,12 @@ function applyLlmOutputs(
         speakerCount: new Set(windowSegments.map((s) => s.speaker)).size || 1,
         actionStrength: windowActionStrength(context.energy, candidate.start, candidate.end),
         peakStrength: context.peakStrength.get(`${candidate.start}:${candidate.end}`),
-        llmHints: output.factors as Partial<Record<ScoreFactor, number>> | undefined,
+        // The second look refines the first: where it gives no mark for a
+        // factor, the mark from discovery stands.
+        llmHints: {
+          ...(context.aiHints.get(`${candidate.start}:${candidate.end}`) ?? {}),
+          ...((output.factors as Partial<Record<ScoreFactor, number>> | undefined) ?? {}),
+        },
       },
       context.options.weights,
     );

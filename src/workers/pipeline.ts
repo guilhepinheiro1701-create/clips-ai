@@ -310,6 +310,16 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
         'analyze',
       );
     }
+    if (analysis.discovery && analysis.discovery.failedChunks < analysis.discovery.chunks) {
+      const d = analysis.discovery;
+      await logJob(
+        ctx.jobId,
+        'info',
+        `The AI read the transcript in ${d.chunks} part${d.chunks === 1 ? '' : 's'} and proposed ${d.proposed} clip${d.proposed === 1 ? '' : 's'}; ` +
+          `${d.selected} of the final picks came from it.`,
+        'analyze',
+      );
+    }
     await logJob(
       ctx.jobId,
       'info',

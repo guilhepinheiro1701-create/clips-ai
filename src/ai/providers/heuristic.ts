@@ -10,9 +10,11 @@ import type {
   AIProvider,
   AnalysisSegmentOutput,
   AnalyzeRequest,
+  JsonCompletionRequest,
   MetadataRequest,
   MetadataResponse,
 } from './types';
+import { ProviderError } from './types';
 import { buildDocumentFrequency, generateMetadata, generateReason } from '../metadata';
 import { scoreCandidate } from '../scoring';
 
@@ -22,6 +24,11 @@ export class HeuristicProvider implements AIProvider {
 
   isConfigured(): boolean {
     return true;
+  }
+
+  /** There is no model to ask; callers check the provider id before using this. */
+  async completeJson(_req: JsonCompletionRequest): Promise<string> {
+    throw new ProviderError('The heuristic engine cannot answer free-form requests.', this.id, 'not_configured', false);
   }
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {

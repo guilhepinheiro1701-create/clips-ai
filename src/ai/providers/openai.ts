@@ -3,7 +3,7 @@
  */
 import { env } from '@/lib/env';
 import { SCORE_FACTORS } from '@/types';
-import { ProviderError, type AIProvider, type AnalysisSegmentOutput, type AnalyzeRequest, type MetadataRequest, type MetadataResponse } from './types';
+import { ProviderError, type AIProvider, type AnalysisSegmentOutput, type AnalyzeRequest, type JsonCompletionRequest, type MetadataRequest, type MetadataResponse } from './types';
 import { fetchJsonWithRetry } from './http';
 import { ANALYZE_SYSTEM_PROMPT, LLM_JUDGED_FACTORS, METADATA_SYSTEM_PROMPT, buildAnalyzeUserPrompt, buildMetadataUserPrompt, parseAnalyzeResponse, parseMetadataResponse } from './prompts';
 
@@ -15,7 +15,7 @@ export class OpenAIProvider implements AIProvider {
     return Boolean(env.OPENAI_API_KEY);
   }
 
-  private async chat(system: string, user: string, maxTokens: number): Promise<string> {
+  private async chat(system: string, user: string, maxTokens: number, temperature = 0.4): Promise<string> {
     if (!this.isConfigured()) {
       throw new ProviderError('OPENAI_API_KEY is not set', this.id, 'not_configured', false);
     }
@@ -27,7 +27,7 @@ export class OpenAIProvider implements AIProvider {
       ],
       response_format: { type: 'json_object' as const },
       max_completion_tokens: maxTokens,
-      temperature: 0.4,
+      temperature,
     };
 
     const json = await fetchJsonWithRetry<{ choices: Array<{ message: { content: string } }> }>(
@@ -46,6 +46,10 @@ export class OpenAIProvider implements AIProvider {
     const content = json.choices?.[0]?.message?.content;
     if (!content) throw new ProviderError('Empty completion from OpenAI', this.id, 'empty_response');
     return content;
+  }
+
+  async completeJson(req: JsonCompletionRequest): Promise<string> {
+    return this.chat(req.system, req.user, req.maxTokens, req.temperature);
   }
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {

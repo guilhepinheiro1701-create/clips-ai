@@ -19,6 +19,7 @@ import {
   type AIProvider,
   type AnalysisSegmentOutput,
   type AnalyzeRequest,
+  type JsonCompletionRequest,
   type MetadataRequest,
   type MetadataResponse,
 } from './types';
@@ -82,6 +83,22 @@ interface OllamaChatResponse {
   error?: string;
 }
 
+/**
+ * The context window to ask Ollama for.
+ *
+ * Ollama's default window is small (2048 tokens on many installs), and a
+ * longer prompt is not rejected — it is cut from the *front*, which is where
+ * the instructions are. The clip-grading prompt was already past that; the
+ * model was answering without having seen what it was asked to do. Size the
+ * window to the prompt, with room for the reply, in steps Ollama can reuse.
+ */
+export function contextFor(system: string, user: string, maxTokens: number): number {
+  // ~3 characters per token is conservative for mixed English/Portuguese text.
+  const needed = Math.ceil((system.length + user.length) / 3) + maxTokens + 256;
+  for (const size of [4096, 8192, 12288, 16384, 24576, 32768]) if (needed <= size) return size;
+  return 32768;
+}
+
 export class OllamaProvider implements AIProvider {
   readonly id = 'ollama';
   readonly label = 'Local model (Ollama)';
@@ -97,7 +114,7 @@ export class OllamaProvider implements AIProvider {
     return Boolean(env.OLLAMA_MODEL);
   }
 
-  private async chat(system: string, user: string, schema: unknown, temperature: number): Promise<string> {
+  private async chat(system: string, user: string, schema: unknown, temperature: number, maxTokens = 2048): Promise<string> {
     if (!this.isConfigured()) {
       throw new ProviderError(
         'OLLAMA_MODEL is not set — run `npm run setup:ai` to configure a local model',
@@ -128,7 +145,7 @@ export class OllamaProvider implements AIProvider {
             { role: 'system', content: system },
             { role: 'user', content: user },
           ],
-          options: { temperature },
+          options: { temperature, num_ctx: contextFor(system, user, maxTokens), num_predict: maxTokens },
         }),
       });
     } catch (err) {
@@ -169,6 +186,10 @@ export class OllamaProvider implements AIProvider {
     return text;
   }
 
+  async completeJson(req: JsonCompletionRequest): Promise<string> {
+    return this.chat(req.system, req.user, req.schema ?? 'json', req.temperature ?? 0.3, req.maxTokens);
+  }
+
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {
     const raw = await this.chat(
       ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS),
@@ -176,6 +197,8 @@ export class OllamaProvider implements AIProvider {
       analyzeSchema(),
       // Judging clips wants consistency, not flair.
       0.2,
+      // Eighteen verdicts with titles and tags: the same budget the hosted providers get.
+      4000,
     );
     return parseAnalyzeResponse(raw, req, this.id);
   }
@@ -188,6 +211,7 @@ export class OllamaProvider implements AIProvider {
       // Titles and hooks are the one place a little variation earns its keep,
       // and `variation` exists so the user can ask for another take.
       0.7,
+      800,
     );
     return parseMetadataResponse(raw, this.id);
   }

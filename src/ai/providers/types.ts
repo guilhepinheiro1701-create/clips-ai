@@ -67,6 +67,17 @@ export interface AIProvider {
   isConfigured(): boolean;
   analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]>;
   generateMetadata(req: MetadataRequest): Promise<MetadataResponse>;
+  /** A free-form request whose reply is a JSON object, as raw text. */
+  completeJson(req: JsonCompletionRequest): Promise<string>;
+}
+
+export interface JsonCompletionRequest {
+  system: string;
+  user: string;
+  /** Used to constrain decoding where the provider supports it. */
+  schema?: unknown;
+  maxTokens: number;
+  temperature?: number;
 }
 
 export interface TranscriptionProvider {

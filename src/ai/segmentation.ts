@@ -17,7 +17,7 @@ export interface CandidateWindow {
   sceneAlignmentSec: number;
   speakerCount: number;
   /** Where this window came from. Speech windows grow from transcript segments. */
-  source?: 'speech' | 'action';
+  source?: 'speech' | 'action' | 'ai';
   /** For action windows: the strength of the peak they were built around, 0-1. */
   actionStrength?: number;
   /** For action windows: the time of that peak, so cuts can avoid landing on it. */
