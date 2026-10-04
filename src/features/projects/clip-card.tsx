@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { BorderBeam } from '@/components/magicui/border-beam';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { SCORE_FACTORS, SCORE_FACTOR_LABELS } from '@/types';
 import { useState } from 'react';
 import {
   Copy,
@@ -24,7 +26,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Hint } from '@/components/ui/tooltip';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { ClipStatusBadge } from './status-badge';
 import { ScoreRing } from './score-ring';
@@ -122,11 +123,11 @@ export function ClipCard({
 
             {clip.score && (
               <div className="absolute right-2 top-2">
-                <Hint label={clip.score.highlights.join(' · ') || 'Virality score'}>
+                <ScoreBreakdownCard score={clip.score}>
                   <span className="block rounded-full bg-black/50 p-0.5 backdrop-blur-sm">
                     <ScoreRing score={clip.score.total} size={36} strokeWidth={3} />
                   </span>
-                </Hint>
+                </ScoreBreakdownCard>
               </div>
             )}
 
@@ -134,7 +135,7 @@ export function ClipCard({
               {formatDuration(clip.durationSec)}
             </span>
 
-            <div className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
+            <div className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
               <span className="grid size-10 place-items-center rounded-full bg-white/95 shadow-lg">
                 <Play className="size-4 translate-x-px fill-black text-black" />
               </span>
@@ -249,5 +250,53 @@ export function ClipCard({
         onConfirm={() => void remove.run()}
       />
     </>
+  );
+}
+
+/**
+ * Why a clip scored what it did: the strongest factors as bars, and the
+ * highlights the scorer wrote. On hover or keyboard focus; a tap on a phone
+ * opens the editor, which has the full breakdown.
+ */
+function ScoreBreakdownCard({
+  score,
+  children,
+}: {
+  score: NonNullable<ClipDto['score']>;
+  children: React.ReactNode;
+}) {
+  const top = SCORE_FACTORS.map((f) => ({ factor: f, value: score.factors?.[f] ?? 0 }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 5);
+  return (
+    <HoverCard openDelay={150} closeDelay={80}>
+      <HoverCardTrigger asChild>
+        <span tabIndex={0} className="block rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Score ${Math.round(score.total)}`}>
+          {children}
+        </span>
+      </HoverCardTrigger>
+      <HoverCardContent align="end" className="w-64">
+        <div className="flex items-baseline justify-between">
+          <p className="text-sm font-semibold">Score {Math.round(score.total)}</p>
+          <p className="text-xs text-muted-foreground">of 99</p>
+        </div>
+        <ul className="mt-3 space-y-2">
+          {top.map(({ factor, value }) => (
+            <li key={factor} className="space-y-1">
+              <div className="flex justify-between text-xs">
+                <span className="text-muted-foreground">{SCORE_FACTOR_LABELS[factor]}</span>
+                <span className="font-medium tabular-nums">{Math.round(value * 100)}</span>
+              </div>
+              <Progress value={value * 100} className="h-1" />
+            </li>
+          ))}
+        </ul>
+        {score.highlights.length > 0 && (
+          <p className="mt-3 border-t border-border pt-2 text-xs leading-relaxed text-muted-foreground">
+            {score.highlights.join(' · ')}
+          </p>
+        )}
+      </HoverCardContent>
+    </HoverCard>
   );
 }

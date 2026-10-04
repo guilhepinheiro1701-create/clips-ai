@@ -1,20 +1,22 @@
 'use client';
 
-import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-
 /**
  * Confirmation for anything destructive.
  * The confirm button carries the loading state so a slow delete cannot be
  * double-submitted by an impatient click.
  */
+import { Spinner } from '@/components/ui/spinner';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
+
 export function ConfirmDialog({
   open,
   onOpenChange,
@@ -36,8 +38,11 @@ export function ConfirmDialog({
   loading?: boolean;
   onConfirm: () => void;
 }) {
+  // An alert dialog, not a plain one: it is announced as an alert, a click
+  // outside does not dismiss it, and focus starts on Cancel — the safe choice
+  // for anything destructive.
   return (
-    <Dialog
+    <AlertDialog
       open={open}
       onOpenChange={(next) => {
         // Closing mid-action would leave the user unsure whether it happened.
@@ -45,20 +50,30 @@ export function ConfirmDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          {description && <DialogDescription>{description}</DialogDescription>}
-        </DialogHeader>
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)} disabled={loading}>
+      <AlertDialogContent className="max-w-md">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          {description && <AlertDialogDescription>{description}</AlertDialogDescription>}
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel variant="ghost" disabled={loading}>
             {cancelLabel}
-          </Button>
-          <Button variant={destructive ? 'destructive' : 'default'} onClick={onConfirm} loading={loading}>
+          </AlertDialogCancel>
+          <AlertDialogAction
+            variant={destructive ? 'destructive' : 'default'}
+            disabled={loading}
+            onClick={(event) => {
+              // The action closes the dialog by default; it stays open until
+              // the caller's work finishes and closes it.
+              event.preventDefault();
+              onConfirm();
+            }}
+          >
+            {loading && <Spinner />}
             {confirmLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

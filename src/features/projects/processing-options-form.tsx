@@ -13,6 +13,10 @@ import { ChevronDown, RotateCcw, Sliders } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { Field, FieldContent, FieldDescription, FieldLabel, FieldLegend, FieldSet, FieldTitle } from '@/components/ui/field';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -130,25 +134,24 @@ export function ProcessingOptionsForm({
         </OptionGroup>
 
         <OptionGroup label="Selection intensity">
-          <div className="grid gap-2 sm:grid-cols-3">
+          <RadioGroup
+            value={value.intensity}
+            onValueChange={(v) => set('intensity', v as ProcessingOptions['intensity'])}
+            disabled={disabled}
+            className="grid gap-2 sm:grid-cols-3"
+          >
             {INTENSITY_OPTIONS.map((opt) => (
-              <button
-                key={opt.value}
-                type="button"
-                disabled={disabled}
-                onClick={() => set('intensity', opt.value as ProcessingOptions['intensity'])}
-                className={cn(
-                  'rounded-lg border p-3 text-left transition-all disabled:opacity-50',
-                  value.intensity === opt.value
-                    ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
-                    : 'border-border hover:border-primary/40 hover:bg-accent/40',
-                )}
-              >
-                <span className="block text-sm font-medium">{opt.label}</span>
-                <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{opt.hint}</span>
-              </button>
+              <FieldLabel key={opt.value} htmlFor={`intensity-${opt.value}`} className="cursor-pointer">
+                <Field orientation="horizontal" className="p-3">
+                  <FieldContent>
+                    <FieldTitle>{opt.label}</FieldTitle>
+                    <FieldDescription className="text-xs leading-relaxed">{opt.hint}</FieldDescription>
+                  </FieldContent>
+                  <RadioGroupItem value={opt.value} id={`intensity-${opt.value}`} />
+                </Field>
+              </FieldLabel>
             ))}
-          </div>
+          </RadioGroup>
         </OptionGroup>
 
         <OptionGroup label="Where clips come from">
@@ -272,13 +275,8 @@ export function ProcessingOptionsForm({
         </div>
 
         {/* Advanced: scoring weights */}
-        <div className="rounded-lg border border-border">
-          <button
-            type="button"
-            onClick={() => setShowAdvanced((v) => !v)}
-            aria-expanded={showAdvanced}
-            className="flex w-full items-center justify-between gap-3 p-3 text-left transition-colors hover:bg-accent/40"
-          >
+        <Collapsible open={showAdvanced} onOpenChange={setShowAdvanced} className="rounded-lg border border-border">
+          <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-lg p-3 text-left transition-colors hover:bg-accent/40">
             <span className="flex items-center gap-2.5">
               <Sliders className="size-4 text-muted-foreground" />
               <span>
@@ -289,9 +287,9 @@ export function ProcessingOptionsForm({
               </span>
             </span>
             <ChevronDown className={cn('size-4 shrink-0 transition-transform', showAdvanced && 'rotate-180')} />
-          </button>
+          </CollapsibleTrigger>
 
-          {showAdvanced && (
+          <CollapsibleContent>
             <div className="space-y-4 border-t border-border p-4">
               <div className="flex justify-end">
                 <Button
@@ -331,8 +329,8 @@ export function ProcessingOptionsForm({
                 ))}
               </div>
             </div>
-          )}
-        </div>
+          </CollapsibleContent>
+        </Collapsible>
       </CardContent>
     </Card>
   );
@@ -348,13 +346,15 @@ function OptionGroup({
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-2">
+    <FieldSet className="gap-2">
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <Label>{label}</Label>
-        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+        <FieldLegend variant="label" className="mb-0">
+          {label}
+        </FieldLegend>
+        {hint && <FieldDescription className="text-xs">{hint}</FieldDescription>}
       </div>
       {children}
-    </div>
+    </FieldSet>
   );
 }
 
@@ -372,27 +372,28 @@ function PillGroup({
   renderIcon?: (value: string) => React.ReactNode;
 }) {
   return (
-    <div role="radiogroup" className="flex flex-wrap gap-2">
+    <ToggleGroup
+      type="single"
+      variant="outline"
+      spacing={2}
+      value={value}
+      // A single toggle group lets the active item be switched off; an option
+      // always has a value, so that click is ignored.
+      onValueChange={(next) => next && onChange(next)}
+      disabled={disabled}
+      className="flex-wrap justify-start"
+    >
       {options.map((opt) => (
-        <button
+        <ToggleGroupItem
           key={opt.value}
-          type="button"
-          role="radio"
-          aria-checked={value === opt.value}
-          disabled={disabled}
-          onClick={() => onChange(opt.value)}
-          className={cn(
-            'inline-flex items-center gap-2 rounded-lg border px-3.5 py-2 text-sm font-medium transition-all disabled:opacity-50',
-            value === opt.value
-              ? 'border-primary bg-primary/10 text-primary ring-1 ring-primary/25'
-              : 'border-border text-muted-foreground hover:border-primary/40 hover:bg-accent/40 hover:text-foreground',
-          )}
+          value={opt.value}
+          className="h-9 gap-2 px-3.5 data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
         >
           {renderIcon?.(opt.value)}
           {opt.label}
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   );
 }
 

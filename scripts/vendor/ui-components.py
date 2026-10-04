@@ -26,7 +26,8 @@ MAGIC = ['blur-fade', 'number-ticker', 'shimmer-button', 'rainbow-button', 'bord
          'animated-circular-progress-bar', 'animated-list', 'animated-theme-toggler',
          'shine-border', 'interactive-hover-button', 'meteors', 'retro-grid']
 SMOOTH = ['ai-core', 'animated-tabs', 'siri-orb', 'notification-badge', 'button-copy', 'contribution-graph']
-SHADCN = ['command', 'sheet', 'chart', 'kbd']
+SHADCN = ['command', 'sheet', 'chart', 'kbd', 'toggle', 'toggle-group', 'radio-group', 'collapsible',
+          'scroll-area', 'alert-dialog', 'breadcrumb', 'empty', 'field', 'spinner', 'hover-card']
 
 HEADERS = {
     'magic': '// Vendored from Magic UI (MIT) — https://github.com/magicuidesign/magicui\n'
@@ -55,6 +56,9 @@ def tailwind_v3(s: str) -> str:
     s = s.replace('field-sizing-content', '[field-sizing:content]')
     s = s.replace('@container-[size]', '[container-type:size]')
     s = s.replace('**:', '[&_*]:')
+    # v4 shorthands v3 drops without a word (checked by compiling them):
+    s = re.sub(r'\bhas-data-\[([^\]]+)\]', r'has-[[data-\1]]', s)
+    s = re.sub(r'\baria-invalid:', 'aria-[invalid=true]:', s)
     s = re.sub(r'\bmask-\[(linear-gradient\([^\]]*)\]', lambda m: '[mask-image:' + m.group(1).replace(' ', '_') + ']', s)
     s = s.replace('mask-intersect', '[mask-composite:intersect]')
     s = re.sub(r'\btext-shadow-sm\b', '[text-shadow:0_1px_1px_rgb(0_0_0/0.15)]', s)
@@ -71,6 +75,43 @@ def tailwind_v3(s: str) -> str:
     return s
 
 
+def split_variants(token: str) -> list:
+    parts, depth, cur = [], 0, ''
+    for ch in token:
+        if ch in '[(':
+            depth += 1
+        elif ch in '])':
+            depth -= 1
+        if ch == ':' and depth == 0:
+            parts.append(cur)
+            cur = ''
+        else:
+            cur += ch
+    parts.append(cur)
+    return parts
+
+
+def variant_order(s: str) -> str:
+    """
+    v4 applies stacked variants left to right; v3 right to left. For most
+    pairs (dark:hover:) the order changes nothing, but where one variant moves
+    the target — `[&>*]:`, `*:` — it does: `[&>*]:data-[slot=field]:p-4` means
+    "> *[data-slot=field]" in v4 and compiled to "[data-slot=field] > *" in v3.
+    Reversing the chain keeps v4's meaning.
+    """
+    def fix(m):
+        token = m.group(0)
+        parts = split_variants(token)
+        variants, utility = parts[:-1], parts[-1]
+        if len(variants) < 2:
+            return token
+        moves = [v.startswith('[&') or v == '*' for v in variants]
+        if not any(moves) or all(moves):
+            return token
+        return ':'.join(list(reversed(variants)) + [utility])
+    return re.sub(r'[^\s"\'`]+', fix, s)
+
+
 def smooth_theme(s: str) -> str:
     # SmoothUI's theme calls its neutral surface `primary` and its accent
     # `brand`; here `primary` *is* the accent. Order matters.
@@ -82,6 +123,8 @@ def smooth_theme(s: str) -> str:
 def imports(s: str, kind: str) -> str:
     s = s.replace('@repo/shadcn-ui/lib/utils', '@/lib/utils')
     s = s.replace('from "cn"', 'from "@/lib/utils"')
+    # This project keeps Textarea beside Input.
+    s = s.replace('from "@/registry/new-york-v4/ui/textarea"', 'from "@/components/ui/input"')
     s = s.replace('@/registry/new-york-v4/ui/', '@/components/ui/')
     s = s.replace('from "../ai-core"', 'from "./ai-core"')
     # This project's DialogContent names the close-button switch `hideClose`.
@@ -108,7 +151,7 @@ def vendor(kind: str, names, dest: Path):
     for n in names:
         src = SRC / kind / f'{n}.tsx'
         s = src.read_text()
-        s = imports(tailwind_v3(s), kind)
+        s = imports(variant_order(tailwind_v3(s)), kind)
         if kind == 'smooth':
             s = smooth_theme(s)
         # keep "use client" first if present

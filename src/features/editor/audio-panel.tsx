@@ -12,13 +12,16 @@ import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { LOUDNESS_TARGETS, type AudioSettings, type DenoiseLevel } from '@/lib/audio-settings';
-import { cn } from '@/lib/utils';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
 const DENOISE_OPTIONS: Array<{ value: DenoiseLevel; label: string }> = [
   { value: 'off', label: 'Off' },
   { value: 'light', label: 'Light' },
   { value: 'strong', label: 'Strong' },
 ];
+
+/** Selected options read as selected in the brand colour, as elsewhere in the editor. */
+const ITEM = 'h-auto flex-1 py-1.5 text-xs data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary';
 
 interface AudioPanelProps {
   audio: AudioSettings;
@@ -42,24 +45,23 @@ export function AudioPanel({ audio, onChange }: AudioPanelProps) {
       />
 
       {audio.normalize && (
-        <div className="grid grid-cols-3 gap-1.5">
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          value={String(audio.targetLufs)}
+          onValueChange={(v) => v && onChange({ targetLufs: Number(v) })}
+          className="w-full"
+          aria-label="Loudness target"
+        >
           {LOUDNESS_TARGETS.map((t) => (
-            <button
-              key={t.value}
-              type="button"
-              onClick={() => onChange({ targetLufs: t.value })}
-              className={cn(
-                'rounded-md border px-2 py-1.5 text-xs transition-colors',
-                audio.targetLufs === t.value
-                  ? 'border-primary bg-primary/5 font-medium'
-                  : 'border-border text-muted-foreground hover:border-primary/40',
-              )}
-            >
-              {t.label.split(' (')[0]}
-              <span className="block text-[10px] opacity-70">{t.value} LUFS</span>
-            </button>
+            <ToggleGroupItem key={t.value} value={String(t.value)} className={ITEM}>
+              <span className="flex flex-col leading-tight">
+                {t.label.split(' (')[0]}
+                <span className="text-[10px] font-normal opacity-70">{t.value} LUFS</span>
+              </span>
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
       )}
 
       <Row
@@ -72,23 +74,20 @@ export function AudioPanel({ audio, onChange }: AudioPanelProps) {
 
       <div className="space-y-2">
         <Label className="text-sm">Noise reduction</Label>
-        <div className="grid grid-cols-3 gap-1.5">
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          value={audio.denoise}
+          onValueChange={(v) => v && onChange({ denoise: v as DenoiseLevel })}
+          className="w-full"
+          aria-label="Noise reduction"
+        >
           {DENOISE_OPTIONS.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              onClick={() => onChange({ denoise: o.value })}
-              className={cn(
-                'rounded-md border px-2 py-1.5 text-xs transition-colors',
-                audio.denoise === o.value
-                  ? 'border-primary bg-primary/5 font-medium'
-                  : 'border-border text-muted-foreground hover:border-primary/40',
-              )}
-            >
+            <ToggleGroupItem key={o.value} value={o.value} className={ITEM}>
               {o.label}
-            </button>
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
         <p className="text-xs leading-relaxed text-muted-foreground">
           For hiss and room noise under speech. Leave it off for music or game audio, which it smears.
         </p>

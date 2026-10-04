@@ -15,7 +15,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ArrowLeft,
   Captions,
   Crop,
   Download,
@@ -58,6 +57,14 @@ import { ReframePanel } from './reframe-panel';
 import { ScorePanel } from './score-panel';
 import { useEditorState, type EditorState } from './use-editor-state';
 import { AudioPanel } from './audio-panel';
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from '@/components/ui/breadcrumb';
 import ButtonCopy from '@/components/smoothui/button-copy';
 import { LayoutPanel } from './layout-panel';
 import { PausePanel } from './pause-panel';
@@ -82,7 +89,7 @@ import {
   updateCueText,
 } from '@/lib/captions/operations';
 import { getPresetConfig, mergeCaptionStyle } from '@/lib/captions/presets';
-import { clamp, cn, formatDuration } from '@/lib/utils';
+import { clamp, formatDuration } from '@/lib/utils';
 import type { AspectRatio, CaptionStyleConfig, ProcessingOptions } from '@/types';
 import type { ClipDto } from '@/services/clips';
 
@@ -402,10 +409,39 @@ export function ClipEditor({ clipId }: { clipId: string }) {
     <div className="mx-auto flex max-w-[100rem] flex-col gap-4 xl:h-[calc(100dvh-7rem)] xl:min-h-[44rem]">
       {/* Header */}
       <div className="flex flex-wrap items-center gap-3">
-        <Button variant="ghost" size="sm" className="-ml-2" onClick={() => navigate(`/projects/${clip.projectId}`)}>
-          <ArrowLeft className="size-3.5" />
-          Back to project
-        </Button>
+        <Breadcrumb className="min-w-0">
+          <BreadcrumbList className="flex-nowrap">
+            <BreadcrumbItem>
+              {/* Through `navigate`, so unsaved changes still prompt before leaving. */}
+              <BreadcrumbLink
+                href="/projects"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate('/projects');
+                }}
+              >
+                Projects
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem className="min-w-0">
+              <BreadcrumbLink
+                href={`/projects/${clip.projectId}`}
+                className="truncate"
+                onClick={(e) => {
+                  e.preventDefault();
+                  navigate(`/projects/${clip.projectId}`);
+                }}
+              >
+                {clip.projectName}
+              </BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem className="min-w-0">
+              <BreadcrumbPage className="max-w-[32ch] truncate">{state.title || clip.title}</BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
 
         <div className="flex-1" />
 

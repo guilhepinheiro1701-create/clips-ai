@@ -8,6 +8,7 @@
  */
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   DEFAULT_CAM_SHARE,
   FULL_LAYOUT,
@@ -83,23 +84,24 @@ export function LayoutPanel({ aspectRatio, layout, facecam, onChange }: LayoutPa
 
       {split && (
         <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-1.5">
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={split.camPosition}
+            onValueChange={(v) => v && onChange(toSplit({ camPosition: v as 'top' | 'bottom' }))}
+            className="w-full"
+            aria-label="Webcam position"
+          >
             {(['top', 'bottom'] as const).map((pos) => (
-              <button
+              <ToggleGroupItem
                 key={pos}
-                type="button"
-                onClick={() => onChange(toSplit({ camPosition: pos }))}
-                className={cn(
-                  'rounded-md border px-2 py-1.5 text-xs transition-colors',
-                  split.camPosition === pos
-                    ? 'border-primary bg-primary/5 font-medium'
-                    : 'border-border text-muted-foreground hover:border-primary/40',
-                )}
+                value={pos}
+                className="flex-1 text-xs data-[state=on]:border-primary data-[state=on]:bg-primary/10 data-[state=on]:text-primary"
               >
                 Cam {pos === 'top' ? 'on top' : 'at the bottom'}
-              </button>
+              </ToggleGroupItem>
             ))}
-          </div>
+          </ToggleGroup>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">

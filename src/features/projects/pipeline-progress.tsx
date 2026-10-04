@@ -23,6 +23,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { AnimatePresence, motion } from 'motion/react';
 import { AnimatedCircularProgressBar } from '@/components/magicui/animated-circular-progress-bar';
 import { AnimatedShinyText } from '@/components/magicui/animated-shiny-text';
@@ -175,21 +177,18 @@ export function PipelineProgress({
         </ol>
 
         {/* Logs */}
-        <div className="border-t border-border pt-3">
-          <button
-            onClick={() => setShowLogs((v) => !v)}
-            aria-expanded={showLogs}
-            className="flex w-full items-center justify-between text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-          >
+        <Collapsible open={showLogs} onOpenChange={setShowLogs} className="border-t border-border pt-3">
+          <CollapsibleTrigger className="flex w-full items-center justify-between text-xs font-medium text-muted-foreground transition-colors hover:text-foreground">
             <span className="inline-flex items-center gap-1.5">
               <Terminal className="size-3.5" />
               Job log ({job.logs.length})
             </span>
             <ChevronDown className={cn('size-3.5 transition-transform', showLogs && 'rotate-180')} />
-          </button>
+          </CollapsibleTrigger>
 
-          {showLogs && (
-            <div className="mt-3 max-h-64 overflow-y-auto rounded-lg border border-border bg-background/60 p-3">
+          <CollapsibleContent>
+            <ScrollArea className="mt-3 h-64 rounded-lg border border-border bg-background/60">
+              <div className="p-3">
               {job.logs.length === 0 ? (
                 <p className="text-xs text-muted-foreground">No log entries yet.</p>
               ) : (
@@ -215,9 +214,10 @@ export function PipelineProgress({
                   ))}
                 </ul>
               )}
-            </div>
-          )}
-        </div>
+              </div>
+            </ScrollArea>
+          </CollapsibleContent>
+        </Collapsible>
       </CardContent>
 
       <ConfirmDialog

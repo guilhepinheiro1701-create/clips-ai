@@ -91,7 +91,7 @@ export function ProjectCard({
             </div>
 
             {!isProcessing && (
-              <div className="absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
+              <div className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
                 <span className="grid size-11 place-items-center rounded-full bg-white/95 shadow-lg">
                   <Play className="size-4 translate-x-px fill-black text-black" />
                 </span>

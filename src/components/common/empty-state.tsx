@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 
 export function EmptyState({
   icon: Icon,
@@ -14,22 +15,17 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div
-      className={cn(
-        'flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/40 px-6 py-14 text-center',
-        className,
-      )}
-    >
-      {Icon && (
-        <div className="grid size-12 place-items-center rounded-xl bg-muted">
-          <Icon className="size-5 text-muted-foreground" />
-        </div>
-      )}
-      <h3 className="mt-4 text-base font-semibold">{title}</h3>
-      {description && (
-        <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-muted-foreground">{description}</p>
-      )}
-      {action && <div className="mt-5">{action}</div>}
-    </div>
+    <Empty className={cn('border border-dashed border-border bg-card/40', className)}>
+      <EmptyHeader>
+        {Icon && (
+          <EmptyMedia variant="icon">
+            <Icon />
+          </EmptyMedia>
+        )}
+        <EmptyTitle>{title}</EmptyTitle>
+        {description && <EmptyDescription>{description}</EmptyDescription>}
+      </EmptyHeader>
+      {action && <EmptyContent>{action}</EmptyContent>}
+    </Empty>
   );
 }

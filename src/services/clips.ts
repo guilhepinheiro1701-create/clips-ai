@@ -10,6 +10,7 @@ import { fromJson } from '@/lib/json';
 export const clipSelect = {
   id: true,
   projectId: true,
+  project: { select: { name: true } },
   index: true,
   status: true,
   start: true,
@@ -60,6 +61,7 @@ export function toClipDto(row: ClipRow) {
   return {
     id: row.id,
     projectId: row.projectId,
+    projectName: row.project.name,
     index: row.index,
     status: row.status,
     start: row.start,
