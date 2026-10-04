@@ -188,12 +188,20 @@ export function parseProposals(raw: string, chunk: TranscriptLine[]): ClipPropos
   if (!Array.isArray(list)) return [];
 
   const ids = new Set(chunk.map((l) => l.id));
+  const firstId = chunk[0]?.id ?? 0;
+  const lastId = chunk[chunk.length - 1]?.id ?? 0;
+  // A model near the edge of an excerpt often says "to six lines after" when
+  // only four remain; it means "to the end". A few lines over is pulled back
+  // to the edge. Far outside is not a near miss, and is dropped.
+  const SLACK = 5;
+  const toEdge = (id: number | null) =>
+    id === null ? null : id > lastId && id - lastId <= SLACK ? lastId : id < firstId && firstId - id <= SLACK ? firstId : id;
   const out: ClipProposal[] = [];
   for (const item of list) {
     if (!item || typeof item !== 'object') continue;
     const r = item as Record<string, unknown>;
-    let startLine = lineId(r.startLine ?? r.start_line ?? r.start);
-    let endLine = lineId(r.endLine ?? r.end_line ?? r.end);
+    let startLine = toEdge(lineId(r.startLine ?? r.start_line ?? r.start));
+    let endLine = toEdge(lineId(r.endLine ?? r.end_line ?? r.end));
     if (startLine === null || endLine === null || !ids.has(startLine) || !ids.has(endLine)) continue;
     if (endLine < startLine) [startLine, endLine] = [endLine, startLine];
     const hook = lineId(r.hookLine ?? r.hook_line);

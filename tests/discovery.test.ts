@@ -58,8 +58,15 @@ describe('reading the reply', () => {
     expect(out[0]).toMatchObject({ startLine: 3, endLine: 7, hookLine: 5 });
   });
 
-  it('drops proposals pointing outside the excerpt it was shown', () => {
+  it('drops proposals pointing far outside the excerpt it was shown', () => {
     expect(parseProposals('{"clips":[{"startLine":3,"endLine":99,"title":"x"}]}', chunk)).toEqual([]);
+  });
+
+  it('reads a few lines past the end of the excerpt as "to the end"', () => {
+    // Found running the real app: "from 22 to 28" with the transcript ending
+    // at 26 was thrown away whole.
+    const out = parseProposals('{"clips":[{"startLine":15,"endLine":22,"hookLine":17,"title":"x"}]}', chunk);
+    expect(out[0]).toMatchObject({ startLine: 15, endLine: 19, hookLine: 17 });
   });
 
   it('survives prose around the JSON, swapped bounds and scores out of 100', () => {
