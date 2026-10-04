@@ -5,6 +5,7 @@
  * says what is wrong and what to do about it.
  */
 import 'dotenv/config';
+import { ytDlpCandidates } from '../src/video/locate';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 
@@ -172,17 +173,24 @@ async function main() {
   // --- Importing from a platform -------------------------------------------
   // Optional: without it a YouTube link is refused with an explanation, and
   // uploading a file still works.
-  const ytDlpPath = process.env.YTDLP_PATH || 'yt-dlp';
-  // yt-dlp reports its version with --version, not ffmpeg's -version.
-  const ytDlpVersion = await commandExists(ytDlpPath, '--version');
-  if (ytDlpVersion) {
-    record('ok', 'yt-dlp', ytDlpVersion);
+  // The same search the app does: PATH, then where pip, winget, scoop and
+  // Homebrew put it, then `python -m yt_dlp`.
+  let ytDlpFound: { version: string; via: string; command: string } | null = null;
+  for (const inv of ytDlpCandidates(process.env.YTDLP_PATH || 'yt-dlp')) {
+    const version = await commandExists(inv.command, [...inv.prefix, '--version'], 60_000);
+    if (version) {
+      ytDlpFound = { version, via: inv.via, command: [inv.command, ...inv.prefix].join(' ') };
+      break;
+    }
+  }
+  if (ytDlpFound) {
+    record('ok', 'yt-dlp', `${ytDlpFound.version} — found via ${ytDlpFound.via} (${ytDlpFound.command})`);
   } else {
     record(
       'warn',
       'yt-dlp',
-      'not installed — YouTube and similar links cannot be imported',
-      'Install it with: pip install -U yt-dlp   (or brew/winget). Uploads work without it.',
+      'not found — YouTube and similar links cannot be imported',
+      'Install it with: pip install -U yt-dlp   (or winget install yt-dlp.yt-dlp). If it is installed, set YTDLP_PATH in .env to its full path. Uploads work without it.',
     );
   }
 

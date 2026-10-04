@@ -22,6 +22,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { env } from '@/lib/env';
 import { runCommand, CommandError } from './process';
+import { ffmpegLocationFor, ytDlpCandidates, type Invocation } from './locate';
 
 /** Platforms yt-dlp may be pointed at. */
 const SUPPORTED_HOSTS = [
@@ -77,14 +78,74 @@ const BASE_ARGS = [
   '--ignore-config',
 ];
 
-/** Is yt-dlp installed and runnable? Cached — it does not change mid-process. */
-let availability: Promise<string | null> | null = null;
-export function ytDlpVersion(force = false): Promise<string | null> {
-  if (force) availability = null;
-  availability ??= runCommand(env.YTDLP_PATH, ['--version'], { timeoutMs: 15_000 })
-    .then((r) => r.stdout.trim() || 'unknown')
-    .catch(() => null);
-  return availability;
+export interface YtDlpStatus {
+  /** yt-dlp's own version string, or null if no candidate ran. */
+  version: string | null;
+  invocation: Invocation | null;
+  /** What was tried and why each failed — shown when nothing worked. */
+  tried: Array<{ via: string; command: string; error: string }>;
+}
+
+/**
+ * How long a "not found" answer is trusted. A found yt-dlp is kept for the
+ * life of the process; a missing one is looked for again shortly, so
+ * installing it while ClipForge runs works without a restart.
+ */
+const NEGATIVE_TTL_MS = 15_000;
+
+/**
+ * The first `--version` of yt-dlp.exe can be slow on Windows: it is a bundled
+ * executable that unpacks itself, and antivirus scans it on first launch.
+ * Fifteen seconds was not always enough.
+ */
+const PROBE_TIMEOUT_MS = 60_000;
+
+/** The last lookup, and once it has settled, whether it found anything. */
+let cached: { at: number; status: Promise<YtDlpStatus>; found?: boolean } | null = null;
+
+async function probe(): Promise<YtDlpStatus> {
+  const tried: YtDlpStatus['tried'] = [];
+  for (const inv of ytDlpCandidates(env.YTDLP_PATH)) {
+    try {
+      const { stdout } = await runCommand(inv.command, [...inv.prefix, '--version'], { timeoutMs: PROBE_TIMEOUT_MS });
+      const version = stdout.trim().split(/\r?\n/).pop()?.trim() || 'unknown';
+      return { version, invocation: inv, tried };
+    } catch (err) {
+      tried.push({ via: inv.via, command: [inv.command, ...inv.prefix].join(' '), error: (err as Error).message.slice(0, 200) });
+    }
+  }
+  return { version: null, invocation: null, tried };
+}
+
+/** Where yt-dlp is and which version, looking again if it was missing. */
+export function ytDlpStatus(force = false): Promise<YtDlpStatus> {
+  const expired = cached?.found === false && Date.now() - cached.at > NEGATIVE_TTL_MS;
+  if (!cached || force || expired) {
+    const entry: NonNullable<typeof cached> = { at: Date.now(), status: probe() };
+    void entry.status.then((s) => {
+      entry.found = Boolean(s.version);
+    });
+    cached = entry;
+  }
+  return cached.status;
+}
+
+/** Is yt-dlp installed and runnable? Returns its version, or null. */
+export async function ytDlpVersion(force = false): Promise<string | null> {
+  return (await ytDlpStatus(force)).version;
+}
+
+/** The yt-dlp to run, or a clear error saying what was tried. */
+async function invocation(): Promise<Invocation> {
+  const status = await ytDlpStatus();
+  if (!status.invocation) {
+    throw new YtDlpError('yt-dlp is not installed on this machine.', 'unavailable', describeTried(status.tried));
+  }
+  return status.invocation;
+}
+
+export function describeTried(tried: YtDlpStatus['tried']): string {
+  return tried.map((t) => `${t.via}: ${t.command} — ${t.error}`).join('\n');
 }
 
 function explain(err: unknown, url: string): YtDlpError {
@@ -111,15 +172,13 @@ export async function probeRemoteVideo(
   if (!isSupportedPlatform(url)) {
     throw new YtDlpError('That site is not one ClipForge can import from.', 'unsupported');
   }
-  if (!(await ytDlpVersion())) {
-    throw new YtDlpError('yt-dlp is not installed on this machine.', 'unavailable');
-  }
+  const ytdlp = await invocation();
 
   let stdout: string;
   try {
     ({ stdout } = await runCommand(
-      env.YTDLP_PATH,
-      [...BASE_ARGS, '--dump-single-json', '--skip-download', url],
+      ytdlp.command,
+      [...ytdlp.prefix, ...BASE_ARGS, '--dump-single-json', '--skip-download', url],
       { signal: options.signal, timeoutMs: 90_000 },
     ));
   } catch (err) {
@@ -184,6 +243,7 @@ export async function downloadRemoteVideo(
     throw new YtDlpError('That site is not one ClipForge can import from.', 'unsupported');
   }
 
+  const ytdlp = await invocation();
   const dir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-ytdlp-'));
   const cleanup = async () => {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
@@ -193,7 +253,8 @@ export async function downloadRemoteVideo(
     ...BASE_ARGS.filter((a) => a !== '--no-progress'),
     '--newline',
     '--progress',
-    '--ffmpeg-location', env.FFMPEG_PATH,
+    // Only a real path: see ffmpegLocationFor for what a bare name does.
+    ...((loc) => (loc ? ['--ffmpeg-location', loc] : []))(ffmpegLocationFor(env.FFMPEG_PATH)),
     '--max-filesize', String(options.maxBytes),
     '-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b',
     '--merge-output-format', 'mp4',
@@ -202,7 +263,7 @@ export async function downloadRemoteVideo(
   ];
 
   try {
-    await runCommand(env.YTDLP_PATH, args, {
+    await runCommand(ytdlp.command, [...ytdlp.prefix, ...args], {
       signal: options.signal,
       timeoutMs: options.timeoutMs ?? 30 * 60 * 1000,
       onStdout: (chunk) => {

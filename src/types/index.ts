@@ -172,6 +172,8 @@ export interface ClipCandidate {
   /** Indices into the transcript segment array that this candidate covers. */
   segmentIndices: number[];
   thumbnailTime: number;
+  /** What proposed it: the transcript heuristics, a loudness peak, or the AI reading the transcript. */
+  origin?: 'speech' | 'action' | 'ai';
 }
 
 // ---------------------------------------------------------------------------
@@ -443,6 +445,8 @@ export interface RenderSpec {
 export interface Capabilities {
   ffmpeg: boolean;
   ffmpegVersion: string | null;
+  /** yt-dlp, for importing from YouTube and similar: where it was found, or what was tried. */
+  ytdlp: { version: string | null; via: string | null; command: string | null; tried: string[] };
   storage: 'local' | 's3';
   aiProvider: string;
   aiConfigured: boolean;

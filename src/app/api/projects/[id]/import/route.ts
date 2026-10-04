@@ -26,7 +26,7 @@ import {
   probeRemoteVideo,
   platformFor,
   YtDlpError,
-  ytDlpVersion,
+  ytDlpStatus,
 } from '@/video/ytdlp';
 import { sniffVideoMagic, validateUploadMetadata } from '@/services/video';
 import { usageService } from '@/services/usage';
@@ -196,13 +196,20 @@ async function importFromPlatform({
 }) {
   const platform = platformFor(url) ?? 'that site';
 
-  if (!(await ytDlpVersion())) {
+  const ytdlp = await ytDlpStatus();
+  if (!ytdlp.version) {
+    // Say where it looked: "not installed" on a machine where it is installed
+    // is useless, while a list of places checked points at the gap.
+    const looked = [...new Set(ytdlp.tried.map((t) => t.via))].join(', ');
     throw new AppError(
       'importer_unavailable',
-      `Importing from ${platform} needs yt-dlp, which is not installed on this machine.`,
+      `Importing from ${platform} needs yt-dlp, and ClipForge could not run it. Looked in: ${looked}.`,
       {
         action:
-          'Install it (pip install -U yt-dlp, brew install yt-dlp, or winget install yt-dlp.yt-dlp) and restart ClipForge. Until then you can upload the file directly.',
+          'Install it with pip install -U yt-dlp or winget install yt-dlp.yt-dlp — it is picked up within ' +
+          'seconds, no restart. If it is installed somewhere else, put its full path in .env as YTDLP_PATH ' +
+          'and restart ClipForge. Settings → Server capabilities shows what was found. ' +
+          'Until then you can upload the file directly.',
       },
     );
   }

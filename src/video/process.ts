@@ -143,9 +143,14 @@ export function runCommand(command: string, args: string[], options: RunOptions 
 }
 
 /** Is a binary present and runnable? Used by the capability probe. */
-export async function commandExists(command: string, versionArg = '-version'): Promise<string | null> {
+export async function commandExists(
+  command: string,
+  versionArgs: string | string[] = '-version',
+  timeoutMs = 10_000,
+): Promise<string | null> {
   try {
-    const { stdout, stderr } = await runCommand(command, [versionArg], { timeoutMs: 10_000 });
+    const args = Array.isArray(versionArgs) ? versionArgs : [versionArgs];
+    const { stdout, stderr } = await runCommand(command, args, { timeoutMs });
     const out = (stdout || stderr).split('\n')[0]?.trim();
     return out || 'available';
   } catch {

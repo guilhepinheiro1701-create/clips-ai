@@ -15,6 +15,7 @@ import {
   Database,
   HardDrive,
   LogOut,
+  Link2,
   Mic,
   Monitor,
   Moon,
@@ -361,6 +362,17 @@ export function SettingsView() {
                 caps.capabilities.ffmpeg
                   ? 'ffmpeg is available — rendering and reframing work.'
                   : 'Install ffmpeg or set FFMPEG_PATH. Without it, videos cannot be processed.'
+              }
+            />
+            <CapabilityRow
+              icon={Link2}
+              label="Link import (yt-dlp)"
+              status={caps.capabilities.ytdlp.version ? 'ok' : 'missing'}
+              value={caps.capabilities.ytdlp.version ?? 'Not found'}
+              detail={
+                caps.capabilities.ytdlp.version
+                  ? `Found via ${caps.capabilities.ytdlp.via}: ${caps.capabilities.ytdlp.command}`
+                  : `Looked in ${caps.capabilities.ytdlp.tried.join(', ')}. Installing it with pip or winget is picked up within seconds. If it lives somewhere else, set YTDLP_PATH in .env to its full path and restart ClipForge.`
               }
             />
             <CapabilityRow

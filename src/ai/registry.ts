@@ -6,6 +6,7 @@
  * `getCapabilities` tells the UI exactly what is and isn't real so the banners
  * it shows are honest.
  */
+import { ytDlpStatus } from '@/video/ytdlp';
 import { env } from '@/lib/env';
 import type { Capabilities } from '@/types';
 import { getFfmpegVersion } from '@/video/ffmpeg';
@@ -88,7 +89,7 @@ export async function getCapabilities(force = false): Promise<Capabilities> {
     return capabilitiesCache.value;
   }
 
-  const ffmpegVersion = await getFfmpegVersion();
+  const [ffmpegVersion, ytdlp] = await Promise.all([getFfmpegVersion(), ytDlpStatus()]);
   const { provider: ai } = resolveAIProvider();
   const { provider: transcription } = resolveTranscriptionProvider();
 
@@ -123,6 +124,12 @@ export async function getCapabilities(force = false): Promise<Capabilities> {
   }
 
   const value: Capabilities = {
+    ytdlp: {
+      version: ytdlp.version,
+      via: ytdlp.invocation?.via ?? null,
+      command: ytdlp.invocation ? [ytdlp.invocation.command, ...ytdlp.invocation.prefix].join(' ') : null,
+      tried: [...new Set(ytdlp.tried.map((t) => t.via))],
+    },
     ffmpeg: Boolean(ffmpegVersion),
     ffmpegVersion,
     storage: env.STORAGE_DRIVER,
