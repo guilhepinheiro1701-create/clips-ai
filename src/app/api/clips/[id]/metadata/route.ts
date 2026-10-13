@@ -15,6 +15,7 @@ import { mergeMetadata } from '@/ai/providers/prompts';
 import { clipSelect, toClipDto } from '@/services/clips';
 import type { ContentFocus, ProcessingOptions } from '@/types';
 import { fromJsonOr } from '@/lib/json';
+import { briefText, parseStoredBrief } from '@/ai/brief';
 
 export const runtime = 'nodejs';
 
@@ -26,6 +27,9 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
   const focus = (options.focus ?? 'auto') as ContentFocus;
   const language = options.language ?? 'auto';
 
+  const brief = parseStoredBrief(clip.project.video?.brief);
+  const videoContext = brief ? briefText(brief) : undefined;
+
   const { provider, fallback } = resolveAIProvider();
   let degraded: string | null = null;
   let result;
@@ -36,6 +40,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
       language,
       focus,
       variation,
+      videoContext,
     });
   } catch (err) {
     degraded =

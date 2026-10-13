@@ -451,7 +451,7 @@ export function CreateProjectView() {
 
           {busy && (
             <Card className="relative overflow-hidden">
-              <BorderBeam size={100} duration={4} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />
+              <BorderBeam size={100} duration={4} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />
               <CardContent className="space-y-3 p-5">
                 <div className="flex items-center justify-between text-sm">
                   <span className="inline-flex items-center gap-2 font-medium">

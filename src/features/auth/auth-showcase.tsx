@@ -12,7 +12,7 @@ import { TextAnimate } from '@/components/magicui/text-animate';
 
 const EVENTS = [
   { icon: Mic, title: 'Transcribed', body: '1,284 words with word-level timing' },
-  { icon: Sparkles, title: 'Scored every moment', body: '14 signals, best 8 kept' },
+  { icon: Sparkles, title: 'Scored every moment', body: '18 signals, best 8 kept' },
   { icon: Gamepad2, title: 'Found a facecam', body: 'Split layout: cam on top, game below' },
   { icon: Crop, title: 'Reframed to 9:16', body: 'Following whoever is speaking' },
   { icon: Captions, title: 'Captions burned in', body: 'Karaoke style, keywords highlighted' },
@@ -23,10 +23,10 @@ const EVENTS = [
 export function AuthShowcase() {
   return (
     <aside className="relative hidden overflow-hidden border-l border-border bg-surface lg:block">
-      <FlickeringGrid className="absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,#000_30%,transparent_75%)]" squareSize={4} gridGap={6} color="#8b5cf6" maxOpacity={0.3} flickerChance={0.1} />
+      <FlickeringGrid className="absolute inset-0 [mask-image:radial-gradient(ellipse_at_center,#000_30%,transparent_75%)]" squareSize={4} gridGap={6} color="#737373" maxOpacity={0.3} flickerChance={0.1} />
       <Meteors number={14} />
       <div className="absolute -right-24 -top-24 size-96 rounded-full bg-primary/20 blur-3xl" aria-hidden />
-      <div className="absolute -bottom-32 -left-16 size-96 rounded-full bg-cyan-500/10 blur-3xl" aria-hidden />
+      <div className="absolute -bottom-32 -left-16 size-96 rounded-full bg-foreground/5 blur-3xl" aria-hidden />
 
       <div className="relative flex h-full flex-col justify-center px-14">
         <h2 className="max-w-md text-3xl font-semibold leading-tight tracking-tight">
@@ -47,7 +47,7 @@ export function AuthShowcase() {
                   <p className="truncate text-sm font-medium">{title}</p>
                   <p className="truncate text-xs text-muted-foreground">{body}</p>
                 </div>
-                <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />
+                <CheckCircle2 className="size-4 shrink-0 text-foreground" />
               </div>
             ))}
           </AnimatedList>

@@ -140,7 +140,7 @@ export function ProjectCard({
 
         {/* A beam runs round a card while it is being worked on, so it stands
             out in a grid of finished ones. */}
-        {isProcessing && <BorderBeam size={90} duration={5} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />}
+        {isProcessing && <BorderBeam size={90} duration={5} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />}
         <div className="absolute right-2 top-2 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>

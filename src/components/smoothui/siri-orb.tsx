@@ -112,11 +112,12 @@ const SiriOrb: React.FC<SiriOrbProps> = ({
    * saturate() pass to the mesh is what makes the colour survive all that.
    */
   const defaultColors = {
-    bg: "oklch(92% 0.03 300)",
-    c1: "oklch(68% 0.21 350)", // Pink
-    c2: "oklch(70% 0.18 210)", // Blue
-    c3: "oklch(66% 0.2 285)", // Violet
-    c4: "oklch(72% 0.19 325)", // Magenta, the fourth stop for variety
+    // Greys: the app is black and white, and the orb moves rather than glows.
+    bg: "oklch(93% 0 0)",
+    c1: "oklch(35% 0 0)",
+    c2: "oklch(62% 0 0)",
+    c3: "oklch(20% 0 0)",
+    c4: "oklch(80% 0 0)",
   };
 
   const finalColors = { ...defaultColors, ...colors };

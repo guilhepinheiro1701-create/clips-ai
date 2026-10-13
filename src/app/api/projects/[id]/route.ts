@@ -10,6 +10,7 @@ import { clipSelect, toClipDto } from '@/services/clips';
 import { usageService } from '@/services/usage';
 import { errors } from '@/lib/errors';
 import { JobStatus } from '@prisma/client';
+import { parseStoredBrief } from '@/ai/brief';
 import { readVodState } from '@/vod/state';
 import { toStreamDto } from '@/vod/dto';
 
@@ -38,7 +39,7 @@ export const GET = route<{ id: string }>(async ({ user, params }) => {
         _count: { select: { segments: true } },
       },
     }),
-    prisma.video.findUnique({ where: { projectId: params.id }, select: { vod: true } }),
+    prisma.video.findUnique({ where: { projectId: params.id }, select: { vod: true, brief: true } }),
   ]);
   const vodState = readVodState(vod?.vod);
 
@@ -47,6 +48,7 @@ export const GET = route<{ id: string }>(async ({ user, params }) => {
     clips: clips.map(toClipDto),
     transcript,
     stream: vodState ? toStreamDto(vodState) : null,
+    brief: parseStoredBrief(vod?.brief),
   });
 });
 

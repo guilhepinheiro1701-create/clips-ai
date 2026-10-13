@@ -17,6 +17,7 @@ import {
   FileText,
   Play,
   Sparkles,
+  BookOpenText,
   Trash2,
   Users,
 } from 'lucide-react';
@@ -43,6 +44,8 @@ import { BlurFade } from '@/components/magicui/blur-fade';
 import { ClipCard } from './clip-card';
 import { TranscriptPanel } from './transcript-panel';
 import { VodTimeline, type ClipOnStream } from '@/features/vod/vod-timeline';
+import { BriefPanel } from './brief-panel';
+import type { ContentBrief } from '@/ai/brief';
 import { formatStreamTime, streamLinkAt, toVodTime } from '@/vod/clock';
 import type { StreamDto } from '@/vod/dto';
 import { useJob } from '@/hooks/use-job';
@@ -86,6 +89,7 @@ interface ProjectResponse {
   } | null;
   /** Set when the project was cut from a Twitch or Kick VOD. */
   stream: StreamDto | null;
+  brief: ContentBrief | null;
 }
 
 export function ProjectView({ projectId }: { projectId: string }) {
@@ -127,7 +131,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
       void load();
       if (finished.status === 'COMPLETED' && sawRunning.current) {
         void import('canvas-confetti').then(({ default: confetti }) =>
-          confetti({ particleCount: 140, spread: 80, origin: { y: 0.35 }, colors: ['#7c5cf5', '#a855f7', '#22d3ee', '#ffffff'] }),
+          confetti({ particleCount: 140, spread: 80, origin: { y: 0.35 }, colors: ['#ffffff', '#d4d4d4', '#737373', '#262626'] }),
         );
       }
     },
@@ -176,7 +180,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
     );
   }
 
-  const { project, clips, transcript, stream } = data;
+  const { project, clips, transcript, stream, brief } = data;
   // Where each clip sits in the broadcast, numbered in grid order.
   const onStream: Map<string, ClipOnStream> = new Map();
   if (stream?.sections.length) {
@@ -317,7 +321,19 @@ export function ProjectView({ projectId }: { projectId: string }) {
               <FileText className="size-4" />
               Transcript
             </TabsTrigger>
+            {brief && (
+              <TabsTrigger value="brief">
+                <BookOpenText className="size-4" />
+                AI brief
+              </TabsTrigger>
+            )}
           </TabsList>
+
+          {brief && (
+            <TabsContent value="brief">
+              <BriefPanel brief={brief} />
+            </TabsContent>
+          )}
 
           <TabsContent value="clips">
             {clips.length === 0 ? (

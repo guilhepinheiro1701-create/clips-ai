@@ -197,3 +197,29 @@ export function nudgeWindow(
   if (bounds.keep && (start > bounds.keep.start || end < bounds.keep.end)) return window;
   return { start: round(start, 3), end: round(end, 3) };
 }
+
+/**
+ * What was learned, in words a model can use: discovery and the stream judge
+ * then propose clips this user would keep, not only score them that way after.
+ */
+export function preferencePrompt(
+  learned: { taste: TasteModel | null; edges: EdgeHabit | null } | null | undefined,
+  label: (factor: string) => string,
+): string | null {
+  if (!learned) return null;
+  const parts: string[] = [];
+  if (learned.taste?.drivers.length) {
+    parts.push(
+      `this creator usually keeps clips with ${learned.taste.drivers
+        .map((d) => `${d.direction > 0 ? 'more' : 'less'} ${label(d.factor).toLowerCase()}`)
+        .join(', ')}`,
+    );
+  }
+  if (learned.edges) {
+    if (learned.edges.startOffset <= -1) parts.push('they like more setup before the moment');
+    if (learned.edges.startOffset >= 1) parts.push('they cut straight to the moment');
+    if (learned.edges.endOffset >= 1) parts.push('they let the reaction play out after it');
+    if (learned.edges.endOffset <= -1) parts.push('they end right on the payoff');
+  }
+  return parts.length ? `From their past edits: ${parts.join('; ')}.` : null;
+}

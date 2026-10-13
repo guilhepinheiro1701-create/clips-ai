@@ -23,7 +23,14 @@ export function ScoreRing({
   const offset = circumference - (clamped / 100) * circumference;
 
   const color =
-    clamped >= 80 ? 'hsl(var(--success))' : clamped >= 60 ? 'hsl(var(--primary))' : clamped >= 40 ? 'hsl(var(--warning))' : 'hsl(var(--muted-foreground))';
+    // Ink strength, not hue: the better the score, the darker (or, in dark mode, brighter) the ring.
+    clamped >= 80
+      ? 'hsl(var(--foreground))'
+      : clamped >= 60
+        ? 'hsl(var(--foreground) / 0.72)'
+        : clamped >= 40
+          ? 'hsl(var(--muted-foreground))'
+          : 'hsl(var(--muted-foreground) / 0.55)';
 
   return (
     <div

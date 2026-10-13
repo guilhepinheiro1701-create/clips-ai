@@ -195,8 +195,7 @@ export function SettingsView() {
         <CardContent className="space-y-4">
           <div className="flex items-center gap-4">
             <span
-              className="grid size-12 shrink-0 place-items-center rounded-full text-sm font-semibold text-white"
-              style={{ backgroundColor: draft.account.avatarColor }}
+              className="grid size-12 shrink-0 place-items-center rounded-full bg-foreground text-sm font-semibold text-background"
               aria-hidden
             >
               {draft.account.name.split(' ').map((p) => p[0]).filter(Boolean).slice(0, 2).join('').toUpperCase()}

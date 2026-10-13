@@ -38,7 +38,7 @@ export default async function LandingPage() {
     <div className="relative min-h-dvh overflow-x-hidden bg-background">
       {/* Hero backdrop: a slow flicker, faded out towards the edges. */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[46rem] [mask-image:radial-gradient(ellipse_at_top,#000_20%,transparent_70%)]" aria-hidden>
-        <FlickeringGrid className="absolute inset-0" squareSize={4} gridGap={6} color="#8b5cf6" maxOpacity={0.25} flickerChance={0.08} />
+        <FlickeringGrid className="absolute inset-0" squareSize={4} gridGap={6} color="#737373" maxOpacity={0.25} flickerChance={0.08} />
       </div>
       <div className="pointer-events-none absolute -top-40 left-1/2 size-[40rem] -translate-x-1/2 rounded-full bg-primary/20 blur-[140px]" aria-hidden />
 
@@ -86,7 +86,7 @@ export default async function LandingPage() {
             {STEPS.map(({ icon: Icon, title, body }, i) => (
               <BlurFade key={title} delay={0.1 * i} inView>
                 <li className="h-full list-none">
-                  <MagicCard className="h-full rounded-2xl border border-border p-6" gradientColor="hsl(255 86% 62% / 0.12)">
+                  <MagicCard className="h-full rounded-2xl border border-border p-6" gradientColor="hsl(var(--foreground) / 0.07)">
                     <div className="flex items-center gap-3">
                       <span className="grid size-10 place-items-center rounded-xl bg-primary/10 text-primary">
                         <Icon className="size-5" />

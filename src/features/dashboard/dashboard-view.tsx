@@ -18,7 +18,6 @@ import { MagicCard } from '@/components/magicui/magic-card';
 import { NumberTicker } from '@/components/magicui/number-ticker';
 import { BorderBeam } from '@/components/magicui/border-beam';
 import { DotPattern } from '@/components/magicui/dot-pattern';
-import { ShimmerButton } from '@/components/magicui/shimmer-button';
 import { BlurFade } from '@/components/magicui/blur-fade';
 import { AnimatedCircularProgressBar } from '@/components/magicui/animated-circular-progress-bar';
 import SiriOrb from '@/components/smoothui/siri-orb';
@@ -281,16 +280,10 @@ function WelcomeBanner({ firstName, stats }: { firstName: string; stats: Dashboa
             <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               Drop in a long video or paste a link. Transcription, scoring, reframing and captions run on their own.
             </p>
-            <ShimmerButton
-              onClick={() => router.push('/projects/new')}
-              background="linear-gradient(135deg, hsl(255 86% 62%) 0%, hsl(268 84% 58%) 55%, hsl(200 90% 52%) 100%)"
-              shimmerColor="#ffffff"
-              borderRadius="0.75rem"
-              className="mt-5 gap-2 px-5 py-2.5 text-sm font-semibold shadow-lg shadow-primary/25"
-            >
+            <Button onClick={() => router.push('/projects/new')} className="mt-5">
               <Plus className="size-4" />
               New project
-            </ShimmerButton>
+            </Button>
           </div>
 
           {stats && (
@@ -312,7 +305,7 @@ function WelcomeBanner({ firstName, stats }: { firstName: string; stats: Dashboa
             </div>
           )}
         </div>
-        <BorderBeam size={120} duration={12} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />
+        <BorderBeam size={120} duration={12} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />
       </section>
     </BlurFade>
   );
@@ -341,7 +334,7 @@ function StatCard({
     // h-full with the footer pushed down keeps the four cards' baselines in
     // line even though only one of them carries a progress bar.
     <BlurFade delay={0.05 * index} className="h-full">
-      <MagicCard className="h-full rounded-xl border border-border" gradientColor="hsl(255 86% 62% / 0.1)">
+      <MagicCard className="h-full rounded-xl border border-border" gradientColor="hsl(var(--foreground) / 0.06)">
         <div className="flex h-full flex-col p-5">
           <div className="flex items-center justify-between gap-2">
             <span className="text-sm font-medium text-muted-foreground">{label}</span>
@@ -382,7 +375,7 @@ function QuickAction({
 }) {
   return (
     <Link href={href} className="group block rounded-xl focus-visible:ring-2 focus-visible:ring-ring">
-      <MagicCard className="h-full rounded-xl border border-border" gradientColor="hsl(255 86% 62% / 0.12)">
+      <MagicCard className="h-full rounded-xl border border-border" gradientColor="hsl(var(--foreground) / 0.07)">
         <div className="flex items-start gap-3 p-4">
           <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary transition-transform duration-300 group-hover:scale-110">
             <Icon className="size-4" />

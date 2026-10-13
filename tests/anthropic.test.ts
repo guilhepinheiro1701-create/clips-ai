@@ -109,7 +109,7 @@ describe('Anthropic provider', () => {
     const { body } = received[0];
     expect(body.temperature).toBe(0.7);
     expect(body.output_config).toBeUndefined();
-    expect(body.system).toContain('single JSON object');
+    expect(body.system[0].text).toContain('single JSON object');
   });
 
   it('attaches frames as base64 image blocks ahead of the text', async () => {

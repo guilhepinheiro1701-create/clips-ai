@@ -20,7 +20,10 @@ import type { EnergyEnvelope } from '@/video/audio-energy';
 import { scoreCandidate } from '@/ai/scoring';
 import { SELECTION_PRESETS, autoClipCount, selectClips } from '@/ai/selection';
 import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
-import { applyTaste, nudgeWindow, type EdgeHabit, type TasteModel } from '@/ai/taste';
+import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel } from '@/ai/taste';
+import { briefText, buildBrief, type ContentBrief } from '@/ai/brief';
+import { buildLines } from '@/ai/discovery';
+import { factorLabel } from '@/types';
 import { buildDocumentFrequency, generateMetadata, generateReason } from '@/ai/metadata';
 import type {
   ClipCandidate,
@@ -52,6 +55,8 @@ export interface AnalyzeInput {
   energy?: EnergyEnvelope;
   /** What this user's past picks and trims taught (services/feedback). */
   learned?: { taste: TasteModel | null; edges: EdgeHabit | null } | null;
+  /** The project's name, for the brief. */
+  title?: string;
 }
 
 export interface AnalyzeResult {
@@ -60,6 +65,8 @@ export interface AnalyzeResult {
   rejected: Array<{ candidate: ClipCandidate; reason: string }>;
   provider: string;
   llmRefined: boolean;
+  /** What the AI understood the whole video to be, when a model read it. */
+  brief: ContentBrief | null;
   /** What the video was taken to be, and what that changed. */
   niche: NicheDetection & { applied: boolean; label: string | null; rationale: string | null };
   /** How many of the scored candidates came from loudness rather than speech. */
@@ -155,7 +162,7 @@ export class HighlightService {
     // is still something to find.
     if (!segments.length && !input.energy?.values.length) {
       return {
-        candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false,
+        candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false, brief: null,
         actionCandidates: 0, actionBalance: 0, discovery: null,
         niche: { niche: 'unknown', confidence: 0, scores: {} as never, reasons: [], applied: false, label: null, rationale: null },
       };
@@ -212,8 +219,27 @@ export class HighlightService {
     const aiHints = new Map<string, Partial<Record<ScoreFactor, number>>>();
     const aiMeta = new Map<string, { title: string; reason: string }>();
     let discovery: AnalyzeResult['discovery'] = null;
+
+    // The brief: one read of the whole transcript, carried by every later
+    // request so each slice is judged knowing what the video is.
+    let brief: ContentBrief | null = null;
+    if (provider.id !== 'heuristic' && segments.length) {
+      try {
+        brief = await buildBrief(provider, buildLines(segments), {
+          kind: 'video',
+          title: input.title,
+          extra: niche.applied && niche.label ? [`Detected format: ${niche.label}`] : [],
+          signal: input.signal,
+        });
+      } catch (err) {
+        input.onDegraded?.(`${provider.label} could not read the whole video for context (${(err as Error).message}); clips are judged excerpt by excerpt.`);
+      }
+    }
+    const context = briefText(brief, [preferencePrompt(input.learned, factorLabel)]);
+
     if (provider.id !== 'heuristic' && segments.length) {
       const found = await discoverClips(provider, segments, {
+        context: context || undefined,
         minSec: options.minDurationSec,
         maxSec: options.maxDurationSec,
         videoDurationSec,
@@ -247,7 +273,7 @@ export class HighlightService {
 
     if (!snapped.length) {
       return {
-        candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false, niche,
+        candidates: [], selected: [], rejected: [], provider: 'none', llmRefined: false, brief, niche,
         actionCandidates: 0, actionBalance, discovery,
       };
     }
@@ -279,6 +305,7 @@ export class HighlightService {
           speakerCount: w.speakerCount,
           actionStrength: windowActionStrength(input.energy, w.start, w.end),
           peakStrength: w.actionStrength,
+          scenes,
           llmHints: aiHints.get(`${w.start}:${w.end}`),
         },
         options.weights,
@@ -330,11 +357,13 @@ export class HighlightService {
           })),
           language: options.language,
           focus: options.focus,
-          videoSummary: segments
-            .slice(0, 8)
-            .map((s) => s.text)
-            .join(' ')
-            .slice(0, 700),
+          videoSummary:
+            context ||
+            segments
+              .slice(0, 8)
+              .map((s) => s.text)
+              .join(' ')
+              .slice(0, 700),
         });
 
         candidates = applyLlmOutputs(candidates, top, outputs, {
@@ -345,6 +374,7 @@ export class HighlightService {
           peakStrength,
           aiHints,
           options,
+          scenes,
         });
         llmRefined = true;
       } catch (err) {
@@ -367,7 +397,7 @@ export class HighlightService {
         const standings = await rankWithAI(
           provider,
           finalists.map((c, i) => ({ id: `c${i}`, title: c.title, text: c.transcript, durationSec: c.end - c.start })),
-          { mode: 'video', signal: input.signal },
+          { mode: 'video', signal: input.signal, context: context || undefined },
         );
         if (standings) {
           candidates = applyRanking(candidates, new Map(finalists.map((c, i) => [c, standings.get(`c${i}`)!])));
@@ -422,6 +452,7 @@ export class HighlightService {
       rejected,
       provider: provider.id,
       llmRefined,
+      brief,
       niche,
       actionCandidates: snapped.filter((w) => w.source === 'action').length,
       actionBalance,
@@ -442,6 +473,7 @@ function applyLlmOutputs(
     energy?: EnergyEnvelope;
     /** Peak strength per candidate, keyed by start:end. */
     peakStrength: Map<string, number>;
+    scenes: Scene[];
     /** What the AI said about candidates it proposed, keyed by start:end. */
     aiHints: Map<string, Partial<Record<ScoreFactor, number>>>;
     options: ProcessingOptions;
@@ -469,6 +501,7 @@ function applyLlmOutputs(
         speakerCount: new Set(windowSegments.map((s) => s.speaker)).size || 1,
         actionStrength: windowActionStrength(context.energy, candidate.start, candidate.end),
         peakStrength: context.peakStrength.get(`${candidate.start}:${candidate.end}`),
+        scenes: context.scenes,
         // The second look refines the first: where it gives no mark for a
         // factor, the mark from discovery stands.
         llmHints: {

@@ -21,10 +21,10 @@ export interface NotificationBadgeProps {
 }
 
 const statusColors = {
-  away: "bg-amber-500",
-  busy: "bg-red-500",
-  offline: "bg-gray-400",
-  online: "bg-emerald-500",
+  away: "bg-muted-foreground",
+  busy: "bg-destructive",
+  offline: "bg-border",
+  online: "bg-foreground",
 };
 
 const positionClasses = {

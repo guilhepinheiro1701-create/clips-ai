@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 import { AnimatedShinyText } from '@/components/magicui/animated-shiny-text';
 import { WordRotate } from '@/components/magicui/word-rotate';
-import { ShimmerButton } from '@/components/magicui/shimmer-button';
+import { Button } from '@/components/ui/button';
 import { InteractiveHoverButton } from '@/components/magicui/interactive-hover-button';
 import { BlurFade } from '@/components/magicui/blur-fade';
 import { BorderBeam } from '@/components/magicui/border-beam';
@@ -14,7 +14,7 @@ import { NumberTicker } from '@/components/magicui/number-ticker';
 import { RainbowButton } from '@/components/magicui/rainbow-button';
 import { PipelineBeam } from './pipeline-beam';
 
-export const BRAND_BG = 'linear-gradient(135deg, hsl(255 86% 62%) 0%, hsl(268 84% 58%) 55%, hsl(200 90% 52%) 100%)';
+export const BRAND_BG = 'hsl(var(--primary))';
 
 function useGo() {
   const router = useRouter();
@@ -62,16 +62,10 @@ export function LandingHero() {
 
       <BlurFade delay={0.35} inView>
         <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
-          <ShimmerButton
-            onClick={() => go('/signup')}
-            background={BRAND_BG}
-            shimmerColor="#ffffff"
-            borderRadius="9999px"
-            className="gap-2 px-7 py-3 text-sm font-semibold shadow-xl shadow-primary/30"
-          >
+          <Button size="lg" onClick={() => go('/signup')} className="rounded-full px-7">
             Start free
             <ArrowRight className="size-4" />
-          </ShimmerButton>
+          </Button>
           <InteractiveHoverButton onClick={() => go('/login')} className="text-sm">
             Sign in
           </InteractiveHoverButton>
@@ -82,7 +76,7 @@ export function LandingHero() {
       <BlurFade delay={0.45} inView>
         <div className="relative mx-auto mt-14 max-w-3xl overflow-hidden rounded-3xl border border-border bg-card/60 shadow-2xl shadow-primary/10 backdrop-blur">
           <PipelineBeam />
-          <BorderBeam size={180} duration={10} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />
+          <BorderBeam size={180} duration={10} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />
         </div>
       </BlurFade>
     </section>

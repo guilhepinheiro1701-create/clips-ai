@@ -2,7 +2,7 @@
 
 Turn long-form video into short-form clips — automatically, and for real.
 
-ClipForge transcribes a video, scores every possible moment on thirteen
+ClipForge transcribes a video, scores every possible moment on eighteen
 signals, keeps the ones that stand on their own, crops them vertically around
 whoever is speaking, burns in styled captions, and renders an MP4 you can post.
 
@@ -365,12 +365,23 @@ detection model.
 
 ## How the interesting parts work
 
+### Look
+
+Black and white, on shadcn/ui's neutral theme (Geist type), in dark and light.
+The only colour on screen is your video — and destructive red, so a delete
+never depends on reading the label.
+
 ### Virality scoring
 
-Every candidate window is scored on thirteen independent signals — hook,
+Every candidate window is scored on eighteen independent signals — hook,
 clarity, context, emotion, surprise, information, storytelling, topic shift,
-speech intensity, retention, payoff, self-containment and cleanliness. Each
-returns 0–1 and is combined with configurable weights.
+speech intensity, retention, payoff, self-containment, cleanliness, the
+loudness of the action, **a quotable line** (one short sentence built like a
+claim), **the back-and-forth** (speaker turns and answered questions;
+neutral for a monologue), **a strong opinion**, and **visual pace** (cuts
+per minute from scene detection). Each returns 0–1 and is combined with
+configurable weights, which the detected format shifts (a podcast leans on
+the back-and-forth, gameplay on visual pace).
 
 The scorer is **fully deterministic**: the same input always produces the same
 score, which is what makes it testable and what lets you see the effect of a
@@ -384,6 +395,19 @@ Every clip reports why it was picked ("Strong hook", "Clear payoff",
 ### The AI's part
 
 With a model configured, the AI does more than grade clips one at a time:
+
+- **It reads the whole thing first.** Before any clip is cut, the model reads
+  the whole transcript (as much as its context holds; a small local model gets
+  the opening, the end and a sample of the middle) and writes a brief: what
+  this is, who speaks, the topics, the tone, running jokes a clip may refer
+  to, and the stretches not worth clipping (sponsor reads, intros). The brief —
+  plus what it learned from your edits — travels with every later request, and
+  is shown on the project page under **AI brief**. With Claude it sits behind a
+  prompt-cache breakpoint, so twenty requests pay for it once.
+- **It reads more at once when it can.** A 1M-token model reads half an hour
+  of transcript per discovery request and proposes up to twelve clips; a 128k
+  model fifteen minutes; a local model seven. The stream judge likewise reads
+  four minutes around a moment instead of two and a half.
 
 - **It sees.** For stream moments, models that take images (Claude, GPT-4o and
   later, Ollama vision models such as `qwen2.5vl` or `llava`) get three small
@@ -400,6 +424,11 @@ With a model configured, the AI does more than grade clips one at a time:
   start/end where you tend to put them, on sentence edges. Videos, stream
   Shorts and stream long videos are learned separately. Settings → *Learned
   from your edits* shows what was learned and resets it.
+
+Chat reactions also include **wholesome** (aww, <3, "que fofo") and
+**rage** (malding, "surtou"), and a moment carries how long chat kept going
+after its peak — a minute of chat is the moment of the stream, a two-second
+blip is a notification sound.
 
 Stream Shorts without the AI's boundaries end when the streamer's reaction
 does: while their voice stays well above its normal level after the moment,

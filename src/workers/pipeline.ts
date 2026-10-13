@@ -39,10 +39,12 @@ import {
   type TranscriptSegmentData,
 } from '@/types';
 import { round } from '@/lib/utils';
+import { toJson } from '@/lib/json';
 import { readVodState, vodBounds } from '@/vod/state';
 import { analyzeStream } from '@/vod/analyze';
 import { frameGrabber } from '@/vod/frames';
 import { describeLearned, feedbackService } from '@/services/feedback';
+import type { ContentBrief } from '@/ai/brief';
 import { autoShortsCount } from '@/vod/moments';
 import { autoLongCount } from '@/vod/periods';
 import { runVodSteps } from './vod';
@@ -262,6 +264,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           onDegraded: (reason) => void noteDegraded(reason),
         });
         analysis = result;
+        await saveBrief(video.id, result.brief, ctx.jobId);
         await logJob(
           ctx.jobId,
           'info',
@@ -287,11 +290,13 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       transcriptionConfidence: transcript?.confidence ?? 0.85,
       energy,
       learned,
+      title: project.name,
       signal: ctx.signal,
       onProgress: report,
       onDegraded: (reason) => void noteDegraded(reason),
     });
     analysis = videoAnalysis;
+    await saveBrief(video.id, videoAnalysis.brief, ctx.jobId);
     // Say what the video was taken to be and why. A niche silently changing
     // clip length and scoring is the kind of thing that looks like a bug when
     // it is not explained.
@@ -618,4 +623,11 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     provider: analysis?.provider ?? 'heuristic',
     degraded,
   };
+}
+
+/** Keep what the AI understood, for the project page and later title rewrites. */
+async function saveBrief(videoId: string, brief: ContentBrief | null, jobId: string): Promise<void> {
+  if (!brief) return;
+  await prisma.video.update({ where: { id: videoId }, data: { brief: toJson(brief) } });
+  await logJob(jobId, 'info', `The AI read the whole video first: ${brief.summary}`, 'analyze');
 }

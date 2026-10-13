@@ -23,7 +23,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
-import { ShimmerButton } from '@/components/magicui/shimmer-button';
 import { AnimatedThemeToggler } from '@/components/magicui/animated-theme-toggler';
 import { BorderBeam } from '@/components/magicui/border-beam';
 import { Logo } from './logo';
@@ -89,20 +88,16 @@ export function AppShell({
         </Link>
       </div>
 
-      <ShimmerButton
+      <Button
         onClick={() => {
           setDrawerOpen(false);
           router.push('/projects/new');
         }}
-        background="linear-gradient(135deg, hsl(255 86% 62%) 0%, hsl(268 84% 58%) 55%, hsl(200 90% 52%) 100%)"
-        shimmerColor="#ffffff"
-        shimmerDuration="2.6s"
-        borderRadius="0.75rem"
-        className="w-full justify-start gap-2 px-4 py-2.5 text-sm font-semibold shadow-lg shadow-primary/25"
+        className="w-full justify-start"
       >
         <Plus className="size-4" />
         Create new project
-      </ShimmerButton>
+      </Button>
 
       <div className="-mx-1 flex-1 overflow-y-auto px-1">
         <SidebarNav onNavigate={() => setDrawerOpen(false)} />
@@ -163,10 +158,7 @@ export function AppShell({
                 aria-label="Account menu"
               >
                 <Avatar className="size-8 ring-1 ring-border">
-                  <AvatarFallback
-                    className="text-white"
-                    style={{ backgroundColor: user.avatarColor }}
-                  >
+                  <AvatarFallback className="bg-foreground text-xs font-semibold text-background">
                     {initials || <UserIcon className="size-4" />}
                   </AvatarFallback>
                 </Avatar>
@@ -228,7 +220,7 @@ function PlanCard({ plan }: { plan: string }) {
         <span
           className={cn(
             'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide',
-            plan === 'FREE' ? 'bg-muted text-muted-foreground' : 'bg-brand-gradient text-white',
+            plan === 'FREE' ? 'bg-muted text-muted-foreground' : 'bg-foreground text-background',
           )}
         >
           {plan}
@@ -239,7 +231,7 @@ function PlanCard({ plan }: { plan: string }) {
           ? '10 videos per month, 5 GB of storage.'
           : 'Higher limits and watermark-free exports.'}
       </p>
-      <BorderBeam size={60} duration={9} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />
+      <BorderBeam size={60} duration={9} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />
     </div>
   );
 }

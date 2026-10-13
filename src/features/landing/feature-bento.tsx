@@ -82,7 +82,7 @@ function Karaoke() {
           <motion.span
             key={w}
             className="mx-1 inline-block"
-            animate={{ color: ['hsl(var(--foreground))', 'hsl(48 100% 55%)', 'hsl(var(--foreground))'], scale: [1, 1.12, 1] }}
+            animate={{ color: ['hsl(var(--foreground))', 'hsl(var(--muted-foreground))', 'hsl(var(--foreground))'], scale: [1, 1.12, 1] }}
             transition={{ duration: 0.5, delay: i * 0.45, repeat: Infinity, repeatDelay: WORDS.length * 0.45 - 0.5 }}
           >
             {w}
@@ -97,10 +97,10 @@ function Facecam() {
   return (
     <div className="absolute inset-x-0 top-5 flex h-[52%] items-center justify-center">
       <div className="flex h-full aspect-[9/16] flex-col overflow-hidden rounded-xl border-2 border-border bg-background p-1">
-        <div className="relative grid h-[36%] place-items-center rounded-t-lg bg-gradient-to-br from-violet-500/40 to-cyan-400/30">
+        <div className="relative grid h-[36%] place-items-center rounded-t-lg bg-gradient-to-br from-foreground/25 to-foreground/5">
           <div className="size-7 rounded-full bg-white/70" />
         </div>
-        <div className="relative mt-1 flex-1 overflow-hidden rounded-b-lg bg-gradient-to-br from-emerald-500/30 via-sky-500/20 to-fuchsia-500/30">
+        <div className="relative mt-1 flex-1 overflow-hidden rounded-b-lg bg-gradient-to-br from-foreground/15 via-foreground/5 to-foreground/20">
           <motion.div
             className="absolute size-3 rounded-full bg-white/80"
             animate={{ left: ['20%', '70%', '45%', '20%'], top: ['30%', '55%', '70%', '30%'] }}
@@ -118,7 +118,7 @@ function Loudness() {
       {Array.from({ length: 28 }, (_, i) => (
         <motion.span
           key={i}
-          className="w-1.5 rounded-full bg-gradient-to-t from-primary to-cyan-400"
+          className="w-1.5 rounded-full bg-gradient-to-t from-foreground to-foreground/40"
           animate={{ height: [`${20 + ((i * 37) % 60)}%`, '58%', `${15 + ((i * 53) % 70)}%`] }}
           transition={{ duration: 1.6, repeat: Infinity, repeatType: 'mirror', delay: i * 0.04, ease: 'easeInOut' }}
         />
@@ -178,7 +178,7 @@ const FEATURES = [
   {
     Icon: tinted(Sparkles),
     name: 'Finds the moments',
-    description: 'Every stretch of the video is scored on fourteen signals — hook, payoff, emotion, and the loudness of the action — then the best non-overlapping ones are kept.',
+    description: 'Every stretch of the video is scored on eighteen signals — hook, payoff, a quotable line, a strong opinion, the back-and-forth, the cuts and the loudness of the action — then the best non-overlapping ones are kept.',
     className: 'col-span-3 lg:col-span-2',
     background: <Moments />,
   },

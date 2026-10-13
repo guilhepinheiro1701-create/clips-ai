@@ -37,6 +37,16 @@ const WORDS: Record<ReactionKind, string[]> = {
     'clip', 'clip it', 'clipit', 'clipped', 'clipping', 'clip that', 'clipa', 'clipar', 'clipou', 'clipe', 'clipem',
     'clipalo', 'clipeen', 'clipeado', 'clipiado',
   ],
+  // The moments chat goes soft over: a sweet story, a pet, a kind donation.
+  wholesome: [
+    '<3', 'aww', 'awww', 'wholesome', 'cute', 'adorable', 'peepohappy', 'widepeepohappy', 'love', 'heart', 'bless',
+    'fofo', 'fofa', 'que lindo', 'que fofo', 'lindo', 'linda', 'te amo', 'que tierno', 'tierno', 'hermoso',
+  ],
+  // The streamer losing it — and chat egging them on.
+  rage: [
+    'malding', 'mald', 'tilted', 'tilt', 'rage', 'ragequit', 'rage quit', 'calm down', 'chill', 'copium', 'madge',
+    'pepeangry', 'stressed', 'calma', 'surtou', 'surtando', 'pistola', 'nervoso', 'puto', 'tiltou', 'enojado', 'se enojó',
+  ],
   question: ['?', 'what happened', 'wym', 'huh', 'oque', 'o que', 'que paso', 'que pasó', 'entendi nada', 'confused'],
 };
 
@@ -46,6 +56,8 @@ const EMOJI: Partial<Record<ReactionKind, RegExp>> = {
   shock: /[😱😳🤯😮🫢]/u,
   fail: /[😢😞🥲]/u,
   cringe: /[😬🤦]/u,
+  wholesome: /[❤🥰🥹💕💖😍]/u,
+  rage: /[😡🤬😤]/u,
 };
 
 /** Repeated letters squashed, so "LOOOOL" and "KEKWWW" match their words. */
@@ -68,7 +80,8 @@ for (const [kind, words] of Object.entries(WORDS) as Array<[ReactionKind, string
  */
 const SHORT_ONLY = new Set(
   ['what', 'que', 'wait', 'f', 'l', 'w', 'god', 'peak', 'dead', 'ruim', 'triste', 'oq', 'qq', 'huh', 'holy',
-   'diff', 'throw', 'throwing', 'nossa', 'crack', 'ace', 'clip', 'clipe', 'trash', 'noob', 'jesus', 'cinema', 'skull']
+   'diff', 'throw', 'throwing', 'nossa', 'crack', 'ace', 'clip', 'clipe', 'trash', 'noob', 'jesus', 'cinema', 'skull',
+   'love', 'heart', 'lindo', 'linda', 'cute', 'chill', 'tilt', 'rage', 'puto', 'nervoso', 'calma']
     .map(squash),
 );
 
@@ -136,6 +149,8 @@ export const REACTION_WEIGHTS: Record<ReactionKind, number> = {
   clip: 1.6,
   fail: 0.7,
   cringe: 0.6,
+  wholesome: 0.7,
+  rage: 0.85,
   question: 0.25,
 };
 

@@ -20,7 +20,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
         </Link>
         <div className="relative flex flex-1 items-center justify-center py-10">
           <div className="relative w-full max-w-sm overflow-hidden rounded-2xl border border-border bg-card/80 p-7 shadow-2xl shadow-primary/5 backdrop-blur">
-            <ShineBorder shineColor={['hsl(255 86% 62%)', 'hsl(190 90% 50%)', 'hsl(268 84% 58%)']} duration={12} />
+            <ShineBorder shineColor={['hsl(var(--foreground))', 'hsl(var(--muted-foreground))', 'hsl(var(--border))']} duration={12} />
             {children}
           </div>
         </div>

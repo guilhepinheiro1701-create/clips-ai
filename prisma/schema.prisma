@@ -193,6 +193,8 @@ model Video {
   originalName String
   mimeType     String
   /// Object-storage key. Never the file bytes.
+  /// What the AI understood the whole video to be (ai/brief.ts), when a model read it.
+  brief        Json?
   storageKey   String?
   audioKey     String?
   posterKey    String?

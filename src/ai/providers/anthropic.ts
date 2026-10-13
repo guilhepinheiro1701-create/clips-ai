@@ -54,6 +54,7 @@ export function jsonFromText(text: string): string {
 
 interface ChatRequest {
   system: string;
+  context?: string;
   user: string;
   maxTokens: number;
   temperature?: number;
@@ -70,6 +71,11 @@ export class AnthropicProvider implements AIProvider {
 
   isConfigured(): boolean {
     return Boolean(env.ANTHROPIC_API_KEY);
+  }
+
+  /** Claude 5.x and the late 4.x line read 1M tokens; older models 200k. */
+  contextTokens(): number {
+    return CURRENT.test(env.ANTHROPIC_TEXT_MODEL) ? 1_000_000 : 200_000;
   }
 
   /** Every Claude model this app would be pointed at reads images. */
@@ -116,7 +122,10 @@ export class AnthropicProvider implements AIProvider {
       message = await this.sdk().beta.messages.create({
         model,
         max_tokens: req.maxTokens + (traits.current ? THINKING_HEADROOM : 0),
-        system: traits.structured && req.schema ? req.system : `${req.system}\n\nReply with a single JSON object and nothing else.`,
+        system: systemBlocks(
+          traits.structured && req.schema ? req.system : `${req.system}\n\nReply with a single JSON object and nothing else.`,
+          req.context,
+        ),
         messages: [{ role: 'user', content }],
         ...(traits.current || req.temperature === undefined ? {} : { temperature: req.temperature }),
         ...(Object.keys(outputConfig).length ? { output_config: outputConfig } : {}),
@@ -168,6 +177,19 @@ export class AnthropicProvider implements AIProvider {
     });
     return parseMetadataResponse(raw, this.id);
   }
+}
+
+/**
+ * The instructions, then the shared context, with a cache breakpoint after
+ * them: a run of requests that differ only in the excerpt they carry reads
+ * the long common part from the cache. (Below the model's minimum cacheable
+ * length the breakpoint is simply ignored.)
+ */
+export function systemBlocks(system: string, context?: string): Anthropic.Beta.BetaTextBlockParam[] {
+  const blocks: Anthropic.Beta.BetaTextBlockParam[] = [{ type: 'text', text: system }];
+  if (context?.trim()) blocks.push({ type: 'text', text: context });
+  blocks[blocks.length - 1] = { ...blocks[blocks.length - 1], cache_control: { type: 'ephemeral' } };
+  return blocks;
 }
 
 function toProviderError(err: unknown, providerId: string): ProviderError {

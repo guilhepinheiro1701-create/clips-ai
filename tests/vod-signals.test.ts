@@ -6,8 +6,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { buildTimeline } from '@/vod/timeline';
-import { findShortsMoments, hypeCurve } from '@/vod/moments';
-import { isExcitedMessage, isNoiseMessage } from '@/vod/reactions';
+import { findShortsMoments, hypeCurve, sustainAfter } from '@/vod/moments';
+import { classifyMessage, isExcitedMessage, isNoiseMessage } from '@/vod/reactions';
 import { streamerCallStrength } from '@/vod/analyze';
 import { fetchViewerClips, offsetFromCreation } from '@/vod/clips';
 import type { ChatMessage, VodInfo } from '@/vod/types';
@@ -208,5 +208,28 @@ describe('scoring a stream clip with the new signals', async () => {
     expect(
       momentReasons({ ...base, signals: { ...base.signals, chatZ: 6, dominant: 'laugh', reactionZ: 5, clipRequests: 4, viewerClips: 2 } }),
     ).toEqual(['clipped by 2 viewers', '4 "clip it"', 'chat exploded', 'chat laughing']);
+  });
+});
+
+describe('more of what chat says', () => {
+  it('reads wholesome and rage reactions in several languages', () => {
+    expect(classifyMessage('awww <3')).toContain('wholesome');
+    expect(classifyMessage('que fofo ❤️')).toContain('wholesome');
+    expect(classifyMessage('MALDING')).toContain('rage');
+    expect(classifyMessage('ele surtou kkkk')).toContain('rage');
+    // Ordinary words stay ordinary inside a sentence.
+    expect(classifyMessage('i would love to know what game this is')).not.toContain('wholesome');
+  });
+});
+
+describe('how long the reaction lasted', () => {
+  it('measures the time above the floor after the top, bridging short dips', () => {
+    const hype = new Array(200).fill(0);
+    for (let i = 50; i < 80; i++) hype[i] = 3;
+    hype[60] = 0; // a 1-bin dip
+    expect(sustainAfter(hype, 50, 1.5, 1)).toBe(29);
+    const blip = new Array(200).fill(0);
+    blip[50] = 5;
+    expect(sustainAfter(blip, 50, 1.5, 1)).toBe(0);
   });
 });

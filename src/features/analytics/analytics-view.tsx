@@ -313,7 +313,7 @@ function Stat({
 }) {
   return (
     <BlurFade delay={index * 0.05} className="h-full">
-      <MagicCard className="h-full rounded-xl border border-border" gradientColor="hsl(255 86% 62% / 0.1)">
+      <MagicCard className="h-full rounded-xl border border-border" gradientColor="hsl(var(--foreground) / 0.06)">
         <div className="p-5">
           <div className="flex items-start justify-between">
             <span className="text-xs font-medium text-muted-foreground">{label}</span>

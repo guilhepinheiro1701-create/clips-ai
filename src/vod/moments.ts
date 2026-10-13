@@ -280,6 +280,7 @@ export function findShortsMoments(timeline: VodTimeline, options: ShortsOptions)
         onsetZ: round(peakAround(curve.onsetZ, p, Math.round(4 / bin)), 2),
         noiseShare: round(curve.noiseShare?.[p] ?? 0, 2),
         excitedShare: round(shareAround(timeline.excited, timeline.chat, p + Math.round(options.lagSec / bin), bin), 2),
+        sustainSec: round(sustainAfter(hype, top, threshold * 0.6, bin), 1),
       },
       viewerClipTitle: topClip(options.viewerClips ?? [], start, end)?.title ?? null,
       chapter: chapter?.title ?? null,
@@ -453,6 +454,25 @@ export function clipStats(clips: ViewerClip[], start: number, end: number): { vi
 
 function topClip(clips: ViewerClip[], start: number, end: number): ViewerClip | null {
   return clips.filter((c) => c.end > start && c.start < end).sort((a, b) => b.views - a.views)[0] ?? null;
+}
+
+/**
+ * How long the hype stayed up after its top. A two-second blip is a
+ * notification sound; a minute of chat still going is the moment of the
+ * stream. Short dips (under 4 s) do not end it.
+ */
+export function sustainAfter(hype: number[], top: number, floor: number, bin: number): number {
+  const dip = Math.round(4 / bin);
+  const cap = Math.round(90 / bin);
+  let last = top;
+  let below = 0;
+  for (let i = top + 1; i < hype.length && i - top <= cap; i++) {
+    if (hype[i] >= floor) {
+      last = i;
+      below = 0;
+    } else if (++below > dip) break;
+  }
+  return (last - top) * bin;
 }
 
 function peakAround(series: number[] | null, i: number, radius: number): number {

@@ -53,6 +53,7 @@ describe('rankWithAI', () => {
     id: 'fake',
     label: 'Fake',
     isConfigured: () => true,
+    contextTokens: () => 100_000,
     supportsVision: async () => false,
     analyzeSegments: async () => [],
     generateMetadata: async () => ({ title: '', description: '', hook: '', hashtags: [], keywords: [] }),

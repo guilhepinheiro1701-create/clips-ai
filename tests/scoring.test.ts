@@ -157,3 +157,54 @@ describe('normalizeWeights', () => {
     expect(normalizeWeights(allZero)).toEqual(DEFAULT_SCORE_WEIGHTS);
   });
 });
+
+describe('v3 factors', () => {
+  const seg = (i: number, start: number, end: number, text: string, speaker = 'speaker_1'): TranscriptSegmentData => ({
+    index: i, start, end, text, speaker, confidence: 0.9,
+  });
+  const score = (segments: TranscriptSegmentData[], extra: Record<string, unknown> = {}) =>
+    scoreCandidate({
+      text: segments.map((s) => s.text).join(' '),
+      segments,
+      start: segments[0].start,
+      end: segments[segments.length - 1].end,
+      videoDurationSec: 600,
+      ...extra,
+    }).factors;
+
+  it('finds the line people would quote', () => {
+    const quotable = score([seg(0, 0, 6, 'So I spent a lot of years doing this.'), seg(1, 6, 12, 'The secret is not working harder, it is working on the right thing.')]);
+    const flat = score([seg(0, 0, 6, 'So we went to the store and then we went home after that and it was a normal day overall really.')]);
+    expect(quotable.quotable).toBeGreaterThan(0.7);
+    expect(flat.quotable).toBeLessThan(0.45);
+  });
+
+  it('rewards a back-and-forth and stays neutral for a monologue', () => {
+    const talk = score([
+      seg(0, 0, 4, 'Do you really think that works?', 'a'),
+      seg(1, 4, 9, 'Absolutely, I have seen it every time.', 'b'),
+      seg(2, 9, 12, 'Every single time?', 'a'),
+      seg(3, 12, 18, 'Every time. Here is why.', 'b'),
+      seg(4, 18, 24, 'Okay but what about cost?', 'a'),
+      seg(5, 24, 30, 'Cost goes down, that is the point.', 'b'),
+    ]);
+    const mono = score([seg(0, 0, 10, 'Let me tell you about my day.'), seg(1, 10, 20, 'It was long.')]);
+    expect(talk.exchange).toBeGreaterThan(0.75);
+    expect(mono.exchange).toBeCloseTo(0.45, 2);
+  });
+
+  it('notices a strong opinion', () => {
+    const take = score([seg(0, 0, 8, 'Unpopular opinion: college is overrated and honestly most degrees are a scam.')]);
+    const mild = score([seg(0, 0, 8, 'College can be useful for some people depending on the field.')]);
+    expect(take.hotTake).toBeGreaterThan(0.6);
+    expect(mild.hotTake).toBeLessThan(0.2);
+  });
+
+  it('measures cuts per minute from the scenes, neutral without them', () => {
+    const segs = [seg(0, 0, 30, 'A normal line of speech for the test.'), seg(1, 30, 60, 'Another normal line.')];
+    const cuts = Array.from({ length: 8 }, (_, i) => ({ start: 5 + i * 7, end: 12 + i * 7, score: 0.8 }));
+    expect(score(segs).visualPace).toBe(0.5);
+    expect(score(segs, { scenes: cuts }).visualPace).toBeGreaterThan(0.9);
+    expect(score(segs, { scenes: [{ start: 0, end: 60, score: 1 }] }).visualPace).toBeLessThan(0.45);
+  });
+});

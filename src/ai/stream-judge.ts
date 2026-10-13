@@ -184,6 +184,8 @@ export async function judgeMoments(
      * that cannot be grabbed leaves the judgement to the transcript and chat.
      */
     frames?: (brief: MomentBrief) => Promise<RequestImage[]>;
+    /** The stream's brief and the user's preferences, shared by every moment. */
+    context?: string;
   },
 ): Promise<JudgeResult> {
   const system = judgeSystemPrompt(opts);
@@ -203,6 +205,7 @@ export async function judgeMoments(
         system,
         user: judgeUserPrompt(brief, { title: opts.title, channel: opts.channel, frames: images.length }),
         images: images.length ? images : undefined,
+        context: opts.context,
         schema: JUDGE_SCHEMA,
         maxTokens: 700,
         temperature: 0.2,

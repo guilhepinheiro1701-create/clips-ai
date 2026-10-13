@@ -65,7 +65,7 @@ export interface ChatFetchResult {
 }
 
 /** One kind of reaction chat has, counted per time bin. */
-export const REACTION_KINDS = ['laugh', 'hype', 'shock', 'fail', 'clip', 'question', 'cringe'] as const;
+export const REACTION_KINDS = ['laugh', 'hype', 'shock', 'fail', 'clip', 'question', 'cringe', 'wholesome', 'rage'] as const;
 export type ReactionKind = (typeof REACTION_KINDS)[number];
 
 /**
@@ -130,6 +130,8 @@ export interface VodMoment {
     noiseShare?: number;
     /** Share of chat shouting in capitals or "!!!" (0-1). */
     excitedShare?: number;
+    /** How long the reaction lasted after its top, in seconds. */
+    sustainSec?: number;
   };
   /** The title of the most-viewed viewer clip of this moment, if any. */
   viewerClipTitle?: string | null;

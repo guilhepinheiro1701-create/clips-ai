@@ -252,3 +252,21 @@ export function speechRate(text: string, durationSec: number): number {
   if (durationSec <= 0) return 0;
   return tokenize(text).length / durationSec;
 }
+
+/** Phrases that mark a line someone would quote. */
+export const QUOTE_MARKERS = [
+  'the secret', 'the truth', 'the problem is', 'the real', 'the only', 'the biggest', 'the best', 'the worst',
+  'nobody tells you', 'the key', 'the reason', 'the difference', 'stop', 'if you', 'never', 'always',
+  'o segredo', 'a verdade', 'o problema é', 'o único', 'a chave', 'o maior', 'o melhor', 'o pior', 'ninguém te conta',
+  'a diferença', 'pare de', 'se você', 'nunca', 'sempre', 'el secreto', 'la verdad', 'el problema es',
+];
+
+/** Phrases that mark a strong, contestable opinion. */
+export const HOT_TAKE_MARKERS = [
+  'unpopular opinion', 'hot take', 'i disagree', 'overrated', 'underrated', 'controversial', 'i don\'t care',
+  'is a lie', 'is a myth', 'is a scam', 'is dead', 'is wrong', 'you\'re wrong', 'nobody talks about', 'stop doing',
+  'the problem with', 'i hate', 'worst', 'trash', 'honestly', 'let\'s be honest', 'change my mind',
+  'opinião impopular', 'polêmic', 'discordo', 'superestimad', 'subestimad', 'é mentira', 'é um mito', 'é golpe',
+  'tá errado', 'está errado', 'ninguém fala', 'eu odeio', 'sendo sincero', 'vou ser sincero',
+  'opinión impopular', 'no estoy de acuerdo', 'sobrevalorad',
+];

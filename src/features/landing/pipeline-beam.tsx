@@ -39,7 +39,7 @@ export function PipelineBeam({ className }: { className?: string }) {
   const square = useRef<HTMLDivElement>(null);
   const wide = useRef<HTMLDivElement>(null);
 
-  const beam = { containerRef: container, gradientStartColor: 'hsl(255 86% 62%)', gradientStopColor: 'hsl(190 90% 50%)' };
+  const beam = { containerRef: container, gradientStartColor: 'hsl(var(--foreground))', gradientStopColor: 'hsl(var(--muted-foreground))' };
 
   return (
     <div ref={container} className={cn('relative flex w-full items-center justify-between px-2 py-6 sm:px-10', className)}>

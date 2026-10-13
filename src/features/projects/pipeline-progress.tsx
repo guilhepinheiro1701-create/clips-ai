@@ -75,7 +75,7 @@ export function PipelineProgress({
 
   return (
     <Card className={cn('relative overflow-hidden', failed && 'border-destructive/30', cancelled && 'border-warning/30')}>
-      {running && <BorderBeam size={140} duration={6} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />}
+      {running && <BorderBeam size={140} duration={6} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />}
       <CardContent className="space-y-5 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex min-w-0 items-center gap-4">

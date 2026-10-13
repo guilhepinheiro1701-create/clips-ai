@@ -6,7 +6,7 @@
  */
 import type { ScoreFactor } from '@/types';
 import { SCORE_FACTORS } from '@/types';
-import { AUDIO_ONLY_FACTORS } from '../scoring';
+import { MEASURED_FACTORS } from '../scoring';
 import { clamp } from '@/lib/utils';
 import { generateMetadata } from '../metadata';
 import {
@@ -22,7 +22,7 @@ import {
  * off the audio, which it has no way to see from a transcript.
  */
 export const LLM_JUDGED_FACTORS: string[] = SCORE_FACTORS.filter(
-  (f) => !AUDIO_ONLY_FACTORS.has(f),
+  (f) => !MEASURED_FACTORS.has(f),
 );
 
 export const ANALYZE_SYSTEM_PROMPT = (factors: string[]) => `You analyse transcript excerpts from a long-form video and judge how well each would work as a standalone short-form clip (TikTok / Reels / Shorts).
@@ -44,6 +44,8 @@ Guidance on the factors:
 - payoff: whether it resolves or lands a point
 - selfContained: whether it works with nothing before or after it
 - cleanliness: absence of filler, stumbles and unintelligible speech
+- quotable: whether one line is memorable enough to repeat or put on screen
+- hotTake: whether it states a strong, contestable opinion
 
 Also write a short viral title (max 10 words), a one-line hook, a two-sentence description, up to 6 hashtags and up to 6 keywords.
 
@@ -58,7 +60,7 @@ export function buildAnalyzeUserPrompt(req: AnalyzeRequest): string {
   const header = [
     `Language: ${req.language}`,
     `Content focus: ${req.focus}`,
-    req.videoSummary ? `Video context: ${req.videoSummary.slice(0, 800)}` : null,
+    req.videoSummary ? `Video context:\n${req.videoSummary.slice(0, 4000)}` : null,
   ]
     .filter(Boolean)
     .join('\n');
@@ -74,7 +76,8 @@ export function buildMetadataUserPrompt(req: MetadataRequest): string {
   const variation = req.variation
     ? `\n\nThis is regeneration #${req.variation}. Take a noticeably different angle from an obvious first attempt.`
     : '';
-  return `Language: ${req.language}\nContent focus: ${req.focus}\n\nTranscript:\n${req.transcript.slice(0, 6000)}${variation}`;
+  const context = req.videoContext ? `\nWhat the whole video is about:\n${req.videoContext.slice(0, 3000)}\n` : '';
+  return `Language: ${req.language}\nContent focus: ${req.focus}\n${context}\nTranscript:\n${req.transcript.slice(0, 6000)}${variation}`;
 }
 
 /** Pull the first balanced JSON object out of a possibly chatty reply. */

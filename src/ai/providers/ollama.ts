@@ -73,6 +73,11 @@ export class OllamaProvider implements AIProvider {
 
   private vision: { model: string; can: Promise<boolean> } | null = null;
 
+  /** What `contextFor` will ask Ollama for at most. */
+  contextTokens(): number {
+    return 32_768;
+  }
+
   /**
    * Whether the configured model takes images. Ollama reports this per model
    * as a "vision" capability (`/api/show`); the answer is cached for the
@@ -174,7 +179,8 @@ export class OllamaProvider implements AIProvider {
 
   async completeJson(req: JsonCompletionRequest): Promise<string> {
     const images = req.images?.length && (await this.supportsVision()) ? req.images : [];
-    return this.chat(req.system, req.user, req.schema ?? 'json', req.temperature ?? 0.3, req.maxTokens, images);
+    const system = req.context ? `${req.system}\n\n${req.context}` : req.system;
+    return this.chat(system, req.user, req.schema ?? 'json', req.temperature ?? 0.3, req.maxTokens, images);
   }
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {

@@ -115,7 +115,7 @@ export function Dropzone({
             dragging ? 'text-primary/40 opacity-100' : 'text-muted-foreground/25 opacity-70',
           )}
         />
-        {dragging && <BorderBeam size={120} duration={3} colorFrom="hsl(255 86% 62%)" colorTo="hsl(190 90% 50%)" />}
+        {dragging && <BorderBeam size={120} duration={3} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />}
 
         <motion.span
           className={cn(

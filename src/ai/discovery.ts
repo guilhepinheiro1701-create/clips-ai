@@ -292,6 +292,18 @@ export function proposalsToWindows(
   return out;
 }
 
+/**
+ * How much transcript one request reads, by how much the model can hold. A
+ * model that sees half an hour at once judges what stands alone far better
+ * than one reading seven minutes, and proposes fewer duplicates across
+ * chunk edges.
+ */
+export function discoveryPlan(contextTokens: number): { chunkSec: number; overlapSec: number; perChunk: number; maxTokens: number } {
+  if (contextTokens >= 500_000) return { chunkSec: 30 * 60, overlapSec: 90, perChunk: 12, maxTokens: 4000 };
+  if (contextTokens >= 100_000) return { chunkSec: 15 * 60, overlapSec: 75, perChunk: 7, maxTokens: 2500 };
+  return { chunkSec: CHUNK_SEC, overlapSec: OVERLAP_SEC, perChunk: 4, maxTokens: 1500 };
+}
+
 export interface DiscoveryResult {
   windows: AiWindow[];
   chunks: number;
@@ -317,11 +329,14 @@ export async function discoverClips(
     onProgress?: (fraction: number) => void;
     /** Requests in flight at once. Local models want 1; hosted APIs take more. */
     concurrency?: number;
+    /** The brief and the user's preferences, shared by every chunk. */
+    context?: string;
   },
 ): Promise<DiscoveryResult> {
   const lines = buildLines(segments);
-  const chunks = chunkLines(lines);
-  const system = discoverySystemPrompt({ minSec: opts.minSec, maxSec: opts.maxSec, perChunk: 4, focus: opts.focus });
+  const plan = discoveryPlan(provider.contextTokens());
+  const chunks = chunkLines(lines, plan.chunkSec, plan.overlapSec);
+  const system = discoverySystemPrompt({ minSec: opts.minSec, maxSec: opts.maxSec, perChunk: plan.perChunk, focus: opts.focus });
   const windows: AiWindow[] = [];
   let failed = 0;
   let firstError: string | null = null;
@@ -334,7 +349,8 @@ export async function discoverClips(
         system,
         user: discoveryUserPrompt(chunk, { language: opts.language, totalSec: opts.videoDurationSec }),
         schema: DISCOVERY_SCHEMA,
-        maxTokens: 1500,
+        context: opts.context,
+        maxTokens: plan.maxTokens,
         temperature: 0.3,
       });
       windows.push(...proposalsToWindows(parseProposals(raw, chunk), lines, {

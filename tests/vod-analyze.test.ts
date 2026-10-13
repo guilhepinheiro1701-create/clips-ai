@@ -203,6 +203,8 @@ describe('stream analysis', () => {
     const prompts: string[] = [];
     const images: unknown[] = [];
     const rankPrompts: string[] = [];
+    const systems: string[] = [];
+    let briefs = 0;
     let rankReply = '{"order":[]}';
     let vision = false;
     beforeAll(async () => {
@@ -216,6 +218,13 @@ describe('stream analysis', () => {
             return;
           }
           if (json.messages[1].images) images.push(...json.messages[1].images);
+          if (json.messages[0].content.includes('write the brief')) {
+            briefs++;
+            const content = JSON.stringify({ summary: 'A ranked Valorant grind with a lot of falling off the map.', topics: ['valorant'], speakers: [], tone: 'self-deprecating', audience: 'fps fans', callbacks: [], skip: [] });
+            res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ message: { content } }));
+            return;
+          }
+          systems.push(json.messages[0].content);
           if (json.messages[0].content.includes('finalists')) {
             rankPrompts.push(json.messages[1].content);
             res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ message: { content: rankReply } }));
@@ -250,6 +259,10 @@ describe('stream analysis', () => {
       });
       expect(prompts.length).toBe(2);
       expect(result.stream.judged).toBe(2);
+      // The stream was read once for context, and every judgement carried it.
+      expect(briefs).toBe(1);
+      expect(result.brief?.summary).toMatch(/Valorant grind/);
+      expect(systems.every((sys) => sys.includes('CONTEXT FOR THIS WHOLE RUN') && sys.includes('Valorant grind'))).toBe(true);
       expect(result.stream.droppedByAi).toBe(1);
       // target 2 → floor 1: the AI's "no" is honoured.
       expect(result.selected).toHaveLength(1);

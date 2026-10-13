@@ -84,8 +84,8 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                 onClick={onNavigate}
                 aria-current={active ? 'page' : undefined}
                 className={cn(
-                  'group relative flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                  active ? 'text-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
+                  'group relative flex h-9 items-center gap-3 rounded-md px-3 text-sm font-medium transition-colors',
+                  active ? 'text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                 )}
               >
                 {/* One highlight, shared across items: it slides to the new
@@ -93,15 +93,15 @@ export function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                 {active && (
                   <motion.span
                     layoutId="sidebar-active"
-                    className="absolute inset-0 rounded-lg border border-primary/20 bg-primary/10 shadow-[inset_0_1px_0_hsl(var(--primary)/0.15)]"
+                    className="absolute inset-0 rounded-md bg-accent"
                     transition={{ type: 'spring', bounce: 0.15, duration: 0.45 }}
                     aria-hidden
                   />
                 )}
                 <Icon
                   className={cn(
-                    'relative size-4 shrink-0 transition-transform duration-200 group-hover:scale-110',
-                    active && 'text-primary',
+                    'relative size-4 shrink-0',
+                    active && 'text-foreground',
                   )}
                 />
                 <span className="relative truncate">{item.label}</span>

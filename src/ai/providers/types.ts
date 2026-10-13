@@ -40,6 +40,8 @@ export interface MetadataRequest {
   focus: ContentFocus;
   /** Regenerate with a different angle. */
   variation?: number;
+  /** What the whole video is about, so titles and tags fit it. */
+  videoContext?: string;
 }
 
 export interface MetadataResponse {
@@ -65,6 +67,12 @@ export interface AIProvider {
   readonly label: string;
   /** False when required credentials are missing — the app then uses the fallback. */
   isConfigured(): boolean;
+  /**
+   * Roughly how many input tokens the configured model can read in one
+   * request. Callers size what they send by it: a 1M-token model reads half
+   * an hour of transcript at once, a local 8B model a few minutes.
+   */
+  contextTokens(): number;
   analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]>;
   generateMetadata(req: MetadataRequest): Promise<MetadataResponse>;
   /** A free-form request whose reply is a JSON object, as raw text. */
@@ -91,6 +99,12 @@ export interface JsonCompletionRequest {
   temperature?: number;
   /** Frames to show the model, when it can see. Ignored by text-only models. */
   images?: RequestImage[];
+  /**
+   * Context shared by a run of requests — the brief of the whole video, what
+   * this user tends to keep. Sent with the instructions, and cached by
+   * providers that cache prompts, so twenty requests pay for it once.
+   */
+  context?: string;
 }
 
 export interface TranscriptionProvider {

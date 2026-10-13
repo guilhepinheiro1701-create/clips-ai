@@ -96,13 +96,14 @@ export function parseRanking(raw: string, ids: string[]): Map<string, number> | 
 export async function rankWithAI(
   provider: AIProvider,
   items: RankItem[],
-  opts: { mode: RankMode; signal?: AbortSignal },
+  opts: { mode: RankMode; signal?: AbortSignal; context?: string },
 ): Promise<Map<string, number> | null> {
   if (provider.id === 'heuristic' || items.length < 3 || opts.signal?.aborted) return null;
   const raw = await provider.completeJson({
     system: rankSystemPrompt(opts.mode),
     user: rankUserPrompt(items),
     schema: RANK_SCHEMA,
+    context: opts.context,
     maxTokens: 400,
     temperature: 0.1,
   });

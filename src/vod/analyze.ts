@@ -22,7 +22,9 @@ import { resolveAIProvider } from '@/ai/registry';
 import { buildLines, type TranscriptLine } from '@/ai/discovery';
 import { judgeMoments, type MomentBrief, type MomentVerdict } from '@/ai/stream-judge';
 import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
-import { applyTaste, nudgeWindow, type EdgeHabit, type TasteModel } from '@/ai/taste';
+import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel } from '@/ai/taste';
+import { briefText, buildBrief, type ContentBrief } from '@/ai/brief';
+import { factorLabel } from '@/types';
 import { scoreCandidate } from '@/ai/scoring';
 import { buildDocumentFrequency, generateMetadata } from '@/ai/metadata';
 import type { NicheDetection } from '@/ai/niche';
@@ -69,6 +71,7 @@ export interface StreamAnalyzeResult {
   actionBalance: number;
   discovery: null;
   stream: { moments: number; judged: number; droppedByAi: number; mode: VodMode };
+  brief: ContentBrief | null;
 }
 
 
@@ -78,14 +81,39 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
   const moments = state.moments;
   const lines = buildLines(segments);
 
+  const { provider } = resolveAIProvider();
+  // A model that holds more reads more of the stream around each moment.
+  const wide = provider.contextTokens() >= 100_000;
+
   // --- 1. Each moment, placed in the joined file and fitted to speech ------
   const placed = moments
-    .map((m) => placeMoment(m, state.sections, lines, { minSec, maxSec, mode }))
+    .map((m) => placeMoment(m, state.sections, lines, { minSec, maxSec, mode, wide }))
     .filter((p): p is PlacedMoment => p !== null);
+  input.onProgress?.(0.1);
+
+  // --- 1b. The brief: what this stream is, from everything downloaded --------
+  let brief: ContentBrief | null = null;
+  if (provider.id !== 'heuristic' && lines.length) {
+    try {
+      brief = await buildBrief(provider, lines, {
+        kind: 'stream',
+        title: state.info.title,
+        extra: [
+          state.info.channel ? `Channel: ${state.info.channel}` : null,
+          state.info.categories.length || state.info.chapters.length
+            ? `Categories: ${[...new Set([...state.info.chapters.map((c) => c.title), ...state.info.categories])].slice(0, 6).join(', ')}`
+            : null,
+        ].filter((x): x is string => Boolean(x)),
+        signal: input.signal,
+      });
+    } catch (err) {
+      input.onDegraded?.(`${provider.label} could not read the stream for context (${(err as Error).message}); moments are judged one by one.`);
+    }
+  }
+  const context = briefText(brief, [preferencePrompt(input.learned, factorLabel)]) || undefined;
   input.onProgress?.(0.15);
 
   // --- 2. The AI's verdict ---------------------------------------------------
-  const { provider } = resolveAIProvider();
   let verdicts = new Map<string, MomentVerdict>();
   let llmRefined = false;
   if (provider.id !== 'heuristic' && placed.some((p) => p.brief.lines.length)) {
@@ -103,7 +131,8 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
         concurrency: provider.id === 'ollama' ? 1 : 3,
         signal: input.signal,
         onProgress: (f) => input.onProgress?.(0.15 + f * 0.6),
-        frames: sees && frameAt ? (brief) => frameAt(brief.frameTimes ?? []) : undefined,
+        frames: sees && frameAt ? (b) => frameAt(b.frameTimes ?? []) : undefined,
+        context,
       },
     );
     verdicts = judged.verdicts;
@@ -163,7 +192,7 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
           durationSec: r.c.end - r.c.start,
           context: rankEvidence(r.moment),
         })),
-        { mode, signal: input.signal },
+        { mode, signal: input.signal, context },
       );
       if (standings) {
         const byCandidate = new Map(finalists.map((r, i) => [r.c, standings.get(`c${i}`)!]));
@@ -221,6 +250,7 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
       droppedByAi: [...verdicts.values()].filter((v) => !v.keep).length,
       mode,
     },
+    brief,
   };
 }
 
@@ -265,7 +295,7 @@ function placeMoment(
   moment: VodMoment,
   sections: VodSection[],
   lines: TranscriptLine[],
-  opts: { minSec: number; maxSec: number; mode: VodMode },
+  opts: { minSec: number; maxSec: number; mode: VodMode; wide?: boolean },
 ): PlacedMoment | null {
   const peak = fromVodTime(sections, moment.peak) ?? fromVodTime(sections, (moment.start + moment.end) / 2);
   if (peak === null) return null;
@@ -282,8 +312,8 @@ function placeMoment(
   // fits a local model's context.
   const briefLines =
     opts.mode === 'long'
-      ? sampleLong(inSection.filter((l) => l.end > start - 30 && l.start < end + 30))
-      : inSection.filter((l) => l.end > peak - 150 && l.start < peak + 70);
+      ? sampleLong(inSection.filter((l) => l.end > start - 30 && l.start < end + 30), opts.wide ? 600 : 160)
+      : inSection.filter((l) => l.end > peak - (opts.wide ? 240 : 150) && l.start < peak + (opts.wide ? 110 : 70));
   const ids = briefLines.map((l, i) => ({ ...l, id: i }));
   let peakLine = ids.findIndex((l) => l.end >= peak);
   if (peakLine < 0) peakLine = ids.length - 1;
@@ -329,12 +359,13 @@ export function momentFrameTimes(
   return [...new Set(times.map(clamp))];
 }
 
-function sampleLong(lines: TranscriptLine[]): TranscriptLine[] {
-  if (lines.length <= 160) return lines;
-  const head = lines.slice(0, 40);
-  const tail = lines.slice(-40);
-  const middle = lines.slice(40, -40);
-  const step = Math.ceil(middle.length / 80);
+function sampleLong(lines: TranscriptLine[], limit = 160): TranscriptLine[] {
+  if (lines.length <= limit) return lines;
+  const edge = Math.round(limit / 4);
+  const head = lines.slice(0, edge);
+  const tail = lines.slice(-edge);
+  const middle = lines.slice(edge, -edge);
+  const step = Math.ceil(middle.length / (limit - 2 * edge));
   return [...head, ...middle.filter((_, i) => i % step === 0), ...tail];
 }
 
@@ -586,6 +617,7 @@ export function streamScore(
     viewerClips: round(sig.viewerClips ? Math.min(1, 0.45 + 0.2 * sig.viewerClips + 0.06 * Math.log2(1 + clipViews)) : 0, 4),
     streamerCall: round(streamerCall, 4),
     screenAction: round(sat(sig.motionZ ?? 0, 3), 4),
+    sustained: round(sat(sig.sustainSec ?? 0, 15), 4),
     ...(verdict ? { aiVerdict: round(verdict.score, 4) } : {}),
   };
   const transcriptNorm = Math.max(0, (transcript.total - 20) / 79);
@@ -597,7 +629,8 @@ export function streamScore(
     0.11 * Math.max(stream.chatSurge, stream.crowdConsensus) +
     0.1 * stream.viewerClips +
     0.05 * stream.streamerCall +
-    0.03 * stream.screenAction;
+    0.03 * stream.screenAction +
+    0.05 * stream.sustained;
   // Mostly alerts and raid spam: the crowd was cheering the channel, not this.
   crowd *= 1 - 0.6 * Math.min(1, Math.max(0, ((sig.noiseShare ?? 0) - 0.2) / 0.5));
   // Viewers clipping it, or the streamer calling it, is worth something even
@@ -618,6 +651,7 @@ export function streamScore(
   if (stream.streamerCall >= 0.5) highlights.push('Streamer called it');
   if (stream.voiceEnergy >= 0.6) highlights.push('Streamer at full volume');
   if (stream.screenAction >= 0.6) highlights.push('Big action on screen');
+  if (stream.sustained >= 0.75) highlights.push('Chat kept going');
   if (stream.crowdConsensus >= 0.5) highlights.push('Chat typing in unison');
   for (const h of transcript.highlights) if (highlights.length < 4 && !highlights.includes(h)) highlights.push(h);
 
@@ -636,6 +670,8 @@ const REACTION_HIGHLIGHT: Record<string, string> = {
   shock: 'Chat shocked',
   fail: 'A fail chat felt',
   cringe: 'A cringe moment',
+  wholesome: 'A wholesome moment',
+  rage: 'Streamer lost it',
 };
 
 const REACTION_TITLE: Record<string, string> = {
@@ -644,6 +680,8 @@ const REACTION_TITLE: Record<string, string> = {
   shock: 'Nobody saw that coming',
   fail: 'It went so wrong',
   cringe: 'The most awkward moment of the stream',
+  wholesome: 'Chat melted',
+  rage: 'Pure rage',
 };
 
 function fallbackTitle(m: VodMoment, fromText: string, mode: VodMode): string {

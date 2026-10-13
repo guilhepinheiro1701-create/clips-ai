@@ -272,7 +272,7 @@ export interface NicheProfile {
 const PROFILES: Record<Niche, NicheProfile> = {
   gameplay: {
     label: 'Gameplay',
-    weightBias: { surprise: 1.5, emotion: 1.35, speechIntensity: 1.3, hook: 1.2, storytelling: 0.7, context: 0.75, action: 2.4 },
+    weightBias: { surprise: 1.5, emotion: 1.35, speechIntensity: 1.3, hook: 1.2, storytelling: 0.7, context: 0.75, action: 2.4, visualPace: 1.6, quotable: 0.7 },
     duration: { min: 12, max: 35 },
     reframe: { responsiveness: 0.34, tolerancePx: 8 },
     zoom: { maxZoom: 1.32, threshold: 0.45, holdSec: 0.7, rampSec: 0.35, minGapSec: 3.5, maxCoverage: 0.4 },
@@ -281,7 +281,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
   },
   podcast: {
     label: 'Podcast',
-    weightBias: { selfContained: 1.45, storytelling: 1.3, context: 1.25, payoff: 1.2, speechIntensity: 0.8, action: 0.6 },
+    weightBias: { selfContained: 1.45, storytelling: 1.3, context: 1.25, payoff: 1.2, speechIntensity: 0.8, action: 0.6, exchange: 1.5, hotTake: 1.35, quotable: 1.15 },
     duration: { min: 35, max: 90 },
     reframe: { responsiveness: 0.09, tolerancePx: 26 },
     zoom: { maxZoom: 1.14, threshold: 0.72, holdSec: 1.2, rampSec: 0.6, minGapSec: 12, maxCoverage: 0.2 },
@@ -290,7 +290,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
   },
   interview: {
     label: 'Interview',
-    weightBias: { selfContained: 1.4, surprise: 1.25, payoff: 1.2, storytelling: 1.15, action: 0.6 },
+    weightBias: { selfContained: 1.4, surprise: 1.25, payoff: 1.2, storytelling: 1.15, action: 0.6, exchange: 1.4, quotable: 1.2 },
     duration: { min: 30, max: 75 },
     reframe: { responsiveness: 0.11, tolerancePx: 22 },
     zoom: { maxZoom: 1.16, threshold: 0.68, holdSec: 1.1, rampSec: 0.55, minGapSec: 10, maxCoverage: 0.22 },
@@ -299,7 +299,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
   },
   education: {
     label: 'Education',
-    weightBias: { information: 1.5, clarity: 1.35, selfContained: 1.3, emotion: 0.8, surprise: 0.85, action: 0.5 },
+    weightBias: { information: 1.5, clarity: 1.35, selfContained: 1.3, emotion: 0.8, surprise: 0.85, action: 0.5, quotable: 1.25, hotTake: 0.8 },
     duration: { min: 30, max: 75 },
     reframe: { responsiveness: 0.12, tolerancePx: 20 },
     zoom: { maxZoom: 1.1, threshold: 0.8, holdSec: 1.2, rampSec: 0.6, minGapSec: 15, maxCoverage: 0.12 },
@@ -308,7 +308,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
   },
   motivation: {
     label: 'Motivation',
-    weightBias: { hook: 1.5, emotion: 1.45, payoff: 1.3, retention: 1.2, information: 0.8, action: 1.2 },
+    weightBias: { hook: 1.5, emotion: 1.45, payoff: 1.3, retention: 1.2, information: 0.8, action: 1.2, quotable: 1.5, hotTake: 1.2 },
     duration: { min: 18, max: 45 },
     reframe: { responsiveness: 0.2, tolerancePx: 14 },
     zoom: { maxZoom: 1.26, threshold: 0.55, holdSec: 0.8, rampSec: 0.4, minGapSec: 6, maxCoverage: 0.3 },
@@ -317,7 +317,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
   },
   product: {
     label: 'Product',
-    weightBias: { information: 1.35, clarity: 1.3, hook: 1.2, selfContained: 1.2, action: 0.6 },
+    weightBias: { information: 1.35, clarity: 1.3, hook: 1.2, selfContained: 1.2, action: 0.6, visualPace: 1.2 },
     duration: { min: 20, max: 50 },
     reframe: { responsiveness: 0.15, tolerancePx: 16 },
     zoom: { maxZoom: 1.18, threshold: 0.65, holdSec: 1.0, rampSec: 0.5, minGapSec: 9, maxCoverage: 0.2 },
@@ -326,7 +326,7 @@ const PROFILES: Record<Niche, NicheProfile> = {
   },
   vlog: {
     label: 'Vlog',
-    weightBias: { emotion: 1.3, hook: 1.25, storytelling: 1.15, information: 0.85, action: 1.4 },
+    weightBias: { emotion: 1.3, hook: 1.25, storytelling: 1.15, information: 0.85, action: 1.4, visualPace: 1.4 },
     duration: { min: 15, max: 45 },
     reframe: { responsiveness: 0.26, tolerancePx: 11 },
     zoom: { maxZoom: 1.24, threshold: 0.55, holdSec: 0.8, rampSec: 0.4, minGapSec: 5, maxCoverage: 0.32 },

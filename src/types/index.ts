@@ -101,6 +101,10 @@ export const SCORE_FACTORS = [
   'selfContained',
   'cleanliness',
   'action',
+  'quotable',
+  'exchange',
+  'hotTake',
+  'visualPace',
 ] as const;
 
 export type ScoreFactor = (typeof SCORE_FACTORS)[number];
@@ -124,6 +128,13 @@ export const DEFAULT_SCORE_WEIGHTS: ScoreWeights = {
   // Most videos are people talking, where a loudness burst means little. The
   // niche bias raises this for gameplay, where it is the whole signal.
   action: 0.45,
+  // One line a viewer would repeat, or put in a caption.
+  quotable: 0.9,
+  // Two people sparring. Neutral for a monologue, so it never punishes one.
+  exchange: 0.6,
+  hotTake: 0.8,
+  // Cuts per minute. A talking head is fine; a frozen screen is not.
+  visualPace: 0.4,
 };
 
 export const SCORE_FACTOR_LABELS: Record<ScoreFactor, string> = {
@@ -141,6 +152,10 @@ export const SCORE_FACTOR_LABELS: Record<ScoreFactor, string> = {
   selfContained: 'Self-contained',
   cleanliness: 'Clean audio/speech',
   action: 'Action intensity',
+  quotable: 'Quotable line',
+  exchange: 'Back-and-forth',
+  hotTake: 'Strong opinion',
+  visualPace: 'Visual pace',
 };
 
 /**
@@ -156,6 +171,7 @@ export const STREAM_SCORE_FACTORS = [
   'viewerClips',
   'streamerCall',
   'screenAction',
+  'sustained',
   'aiVerdict',
 ] as const;
 export type StreamScoreFactor = (typeof STREAM_SCORE_FACTORS)[number];
@@ -169,6 +185,7 @@ export const STREAM_FACTOR_LABELS: Record<StreamScoreFactor, string> = {
   viewerClips: 'Clipped by viewers',
   streamerCall: 'Streamer reaction',
   screenAction: 'Action on screen',
+  sustained: 'Lasting reaction',
   aiVerdict: 'AI verdict',
 };
 

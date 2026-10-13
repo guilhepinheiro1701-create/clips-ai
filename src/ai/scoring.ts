@@ -15,12 +15,15 @@ import {
   type ScoreBreakdown,
   type ScoreFactor,
   type ScoreWeights,
+  type Scene,
   type TranscriptSegmentData,
 } from '@/types';
 import { clamp, round } from '@/lib/utils';
 import {
   EMOTION_WORDS,
   HOOK_MARKERS,
+  HOT_TAKE_MARKERS,
+  QUOTE_MARKERS,
   INFO_MARKERS,
   PAYOFF_WORDS,
   SURPRISE_WORDS,
@@ -35,15 +38,17 @@ import {
   tokenize,
 } from './linguistics';
 
-// v2 added the audio-derived `action` factor, which changes what a total means.
-export const SCORER_VERSION = 'v2';
+// v2 added the audio-derived `action` factor; v3 the quotable line, the
+// back-and-forth, strong opinions and visual pace.
+export const SCORER_VERSION = 'v3';
 
 /**
- * Factors an LLM cannot judge, because they are measured off the audio and the
- * LLM only ever sees text. Blending a guess into a measurement would make the
- * measurement worse, so these are never sent out and never blended back in.
+ * Factors an LLM cannot judge, because they are measured off the audio, the
+ * picture or the speaker turns, and the LLM only ever sees text. Blending a
+ * guess into a measurement would make it worse, so these are never sent out
+ * and never blended back in.
  */
-export const AUDIO_ONLY_FACTORS = new Set<ScoreFactor>(['action']);
+export const MEASURED_FACTORS = new Set<ScoreFactor>(['action', 'exchange', 'visualPace']);
 
 export interface ScoreInput {
   /** Full text of the candidate window. */
@@ -66,6 +71,8 @@ export interface ScoreInput {
   actionStrength?: number;
   /** Prominence of the loudness peak this window was built around, if any. */
   peakStrength?: number;
+  /** Scene boundaries of the whole video, when they were detected. */
+  scenes?: Scene[];
 }
 
 /** Saturating curve: 0 hits -> 0, 1 hit -> ~0.55, 3+ hits -> ~0.9. */
@@ -241,6 +248,76 @@ function scoreAction(input: ScoreInput): number {
   return clamp(peak * 0.6 + level * 0.55, 0, 1);
 }
 
+/**
+ * The single most quotable sentence: short enough for on-screen text, built
+ * like a claim ("the secret is…", "it's not X, it's Y", "you never…"). A
+ * clip with one line people repeat travels further than an evenly good one.
+ */
+function scoreQuotable(input: ScoreInput): number {
+  let best = 0;
+  for (const sentence of sentenceSplit(input.text)) {
+    const n = tokenize(sentence).length;
+    if (n < 4 || n > 24) continue;
+    const lower = sentence.toLowerCase();
+    const lengthFit = 1 - clamp(Math.abs(n - 11) / 13, 0, 1);
+    const markers = saturate(countMarkers(lower, QUOTE_MARKERS), 0.8);
+    const contrast = /\b(not|isn'?t|instead|rather than|n[aã]o [eé]|mas sim|em vez de|no es)\b/i.test(sentence) ? 0.18 : 0;
+    const absolute = /\b(always|never|everyone|nobody|nothing|everything|sempre|nunca|todo mundo|ningu[eé]m|nada|tudo|siempre|nadie)\b/i.test(sentence) ? 0.15 : 0;
+    const direct = /\b(you|your|voc[eê]|t[uú])\b/i.test(sentence) ? 0.1 : 0;
+    best = Math.max(best, lengthFit * 0.4 + markers * 0.35 + contrast + absolute + direct);
+  }
+  return clamp(best, 0, 1);
+}
+
+/**
+ * Two (or three) people sparring: turns that come quickly, questions one
+ * asks and another answers. A monologue is neither good nor bad here, so it
+ * sits at a neutral value instead of being marked down.
+ */
+function scoreExchange(input: ScoreInput): number {
+  const segs = input.segments;
+  const speakers = new Set(segs.map((s) => s.speaker).filter(Boolean));
+  if (speakers.size < 2 || segs.length < 3) return 0.45;
+  let turns = 0;
+  let answered = 0;
+  for (let i = 1; i < segs.length; i++) {
+    if (segs[i].speaker !== segs[i - 1].speaker) {
+      turns++;
+      if (/\?\s*$/.test(segs[i - 1].text)) answered++;
+    }
+  }
+  const minutes = Math.max(0.25, (input.end - input.start) / 60);
+  const perMinute = turns / minutes;
+  // 3-10 turns a minute is a conversation; more is crosstalk.
+  const pace = perMinute < 3 ? perMinute / 3 : perMinute <= 10 ? 1 : clamp(1 - (perMinute - 10) / 15, 0.4, 1);
+  const crowd = speakers.size > 3 ? 0.7 : 1;
+  return clamp((0.35 + pace * 0.45 + saturate(answered, 1.5) * 0.25) * crowd, 0, 1);
+}
+
+/** A contestable opinion stated plainly — what gets people commenting. */
+function scoreHotTake(input: ScoreInput): number {
+  const lower = input.text.toLowerCase();
+  const hits = countMarkers(lower, HOT_TAKE_MARKERS);
+  const stance = countMarkers(lower, ['i think', 'i believe', 'in my opinion', 'eu acho', 'eu penso', 'na minha opinião', 'creo que', 'para mí']);
+  const emphatic = (input.text.match(/\b(literally|absolutely|completely|totally|literalmente|absolutamente|totalmente)\b/gi) ?? []).length;
+  return clamp(saturate(hits, 1.1) * 0.7 + saturate(stance, 2) * 0.15 + saturate(emphatic, 2) * 0.15, 0, 1);
+}
+
+/**
+ * Cuts per minute inside the window, from the detected scenes. Unknown
+ * (no scene detection) is neutral; a single static shot is a little below
+ * neutral; a steady rhythm of cuts is best; a strobe of them is not.
+ */
+function scoreVisualPace(input: ScoreInput): number {
+  if (!input.scenes?.length) return 0.5;
+  const cuts = input.scenes.filter((s) => s.start > input.start + 0.5 && s.start < input.end - 0.5 && s.score >= 0.3).length;
+  const perMinute = cuts / Math.max(0.25, (input.end - input.start) / 60);
+  if (perMinute === 0) return 0.38;
+  if (perMinute < 4) return 0.45 + (perMinute / 4) * 0.45;
+  if (perMinute <= 16) return 0.95;
+  return clamp(0.95 - (perMinute - 16) / 40, 0.55, 0.95);
+}
+
 const FACTOR_FNS: Record<ScoreFactor, (input: ScoreInput) => number> = {
   hook: scoreHook,
   clarity: scoreClarity,
@@ -256,6 +333,10 @@ const FACTOR_FNS: Record<ScoreFactor, (input: ScoreInput) => number> = {
   selfContained: scoreSelfContained,
   cleanliness: scoreCleanliness,
   action: scoreAction,
+  quotable: scoreQuotable,
+  exchange: scoreExchange,
+  hotTake: scoreHotTake,
+  visualPace: scoreVisualPace,
 };
 
 /** Thresholds above which a factor earns a bullet point in the UI. */
@@ -272,6 +353,10 @@ const HIGHLIGHT_RULES: Array<{ factor: ScoreFactor; min: number; label: string }
   { factor: 'speechIntensity', min: 0.68, label: 'Energetic pacing' },
   { factor: 'topicShift', min: 0.7, label: 'Clean topic boundary' },
   { factor: 'action', min: 0.7, label: 'Intense action moment' },
+  { factor: 'quotable', min: 0.72, label: 'Quotable line' },
+  { factor: 'hotTake', min: 0.6, label: 'Strong opinion' },
+  { factor: 'exchange', min: 0.75, label: 'Lively back-and-forth' },
+  { factor: 'visualPace', min: 0.9, label: 'Fast visual pace' },
 ];
 
 /** Weaknesses worth telling the user about. */
@@ -299,7 +384,7 @@ export function scoreCandidate(input: ScoreInput, weights?: Partial<ScoreWeights
 
   for (const f of SCORE_FACTORS) {
     let value = clamp(FACTOR_FNS[f](input), 0, 1);
-    const hint = AUDIO_ONLY_FACTORS.has(f) ? undefined : input.llmHints?.[f];
+    const hint = MEASURED_FACTORS.has(f) ? undefined : input.llmHints?.[f];
     if (typeof hint === 'number' && Number.isFinite(hint)) {
       // Blend: the LLM refines, the heuristic anchors.
       value = clamp(value * 0.45 + clamp(hint, 0, 1) * 0.55, 0, 1);

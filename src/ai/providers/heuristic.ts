@@ -26,6 +26,10 @@ export class HeuristicProvider implements AIProvider {
     return true;
   }
 
+  contextTokens(): number {
+    return 0;
+  }
+
   async supportsVision(): Promise<boolean> {
     return false;
   }

@@ -15,6 +15,11 @@ export class OpenAIProvider implements AIProvider {
     return Boolean(env.OPENAI_API_KEY);
   }
 
+  /** GPT-4o and later read 128k tokens; an unknown compatible model is assumed smaller. */
+  contextTokens(): number {
+    return /gpt-4o|gpt-4\.1|gpt-5|(^|[^a-z])o[1-9]/i.test(env.OPENAI_TEXT_MODEL) ? 128_000 : 16_000;
+  }
+
   /**
    * OpenAI-compatible endpoints rarely say whether a model sees, so this goes
    * by name: the GPT-4o/4.1/5 and o-series families do, as do models named
@@ -24,14 +29,16 @@ export class OpenAIProvider implements AIProvider {
     return this.isConfigured() && /gpt-4o|gpt-4\.1|gpt-5|(^|[^a-z])o[1-9]|vision|-vl/i.test(env.OPENAI_TEXT_MODEL);
   }
 
-  private async chat(system: string, user: string, maxTokens: number, temperature = 0.4, images: RequestImage[] = []): Promise<string> {
+  private async chat(system: string, user: string, maxTokens: number, temperature = 0.4, images: RequestImage[] = [], context?: string): Promise<string> {
     if (!this.isConfigured()) {
       throw new ProviderError('OPENAI_API_KEY is not set', this.id, 'not_configured', false);
     }
     const body = {
       model: env.OPENAI_TEXT_MODEL,
       messages: [
-        { role: 'system', content: system },
+        // OpenAI caches a repeated prompt prefix by itself; the shared context
+        // goes right after the instructions so it is part of that prefix.
+        { role: 'system', content: context ? `${system}\n\n${context}` : system },
         images.length > 0
           ? {
               role: 'user',
@@ -72,7 +79,7 @@ export class OpenAIProvider implements AIProvider {
 
   async completeJson(req: JsonCompletionRequest): Promise<string> {
     const images = req.images?.length && (await this.supportsVision()) ? req.images : [];
-    return this.chat(req.system, req.user, req.maxTokens, req.temperature, images);
+    return this.chat(req.system, req.user, req.maxTokens, req.temperature, images, req.context);
   }
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {
