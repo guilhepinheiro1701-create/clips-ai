@@ -67,7 +67,7 @@ const schema = z.object({
   OPENAI_TEXT_MODEL: str('gpt-4o-mini'),
   ANTHROPIC_API_KEY: str(),
   ANTHROPIC_BASE_URL: str('https://api.anthropic.com'),
-  ANTHROPIC_TEXT_MODEL: str('claude-sonnet-5'),
+  ANTHROPIC_TEXT_MODEL: str('claude-opus-5-5'),
   // Local LLM through Ollama. OLLAMA_MODEL deliberately has no default: it is
   // what opts this provider in, so `auto` never picks a model that was never
   // pulled and an unconfigured machine keeps the heuristic behaviour.

@@ -22,6 +22,7 @@ import {
   type JsonCompletionRequest,
   type MetadataRequest,
   type MetadataResponse,
+  type RequestImage,
 } from './types';
 import {
   ANALYZE_SYSTEM_PROMPT,
@@ -32,51 +33,7 @@ import {
   parseAnalyzeResponse,
   parseMetadataResponse,
 } from './prompts';
-
-/** Mirrors what parseAnalyzeResponse reads, so the model cannot drift from it. */
-function analyzeSchema() {
-  const factorProps: Record<string, unknown> = {};
-  // Only the factors the prompt asks for: constraining the model to emit a
-  // field we deliberately did not ask about would force it to invent one.
-  for (const f of LLM_JUDGED_FACTORS) {
-    factorProps[f] = { type: 'number', minimum: 0, maximum: 1 };
-  }
-  return {
-    type: 'object',
-    properties: {
-      segments: {
-        type: 'array',
-        items: {
-          type: 'object',
-          properties: {
-            id: { type: 'string' },
-            factors: { type: 'object', properties: factorProps },
-            title: { type: 'string' },
-            description: { type: 'string' },
-            hook: { type: 'string' },
-            reason: { type: 'string' },
-            hashtags: { type: 'array', items: { type: 'string' } },
-            keywords: { type: 'array', items: { type: 'string' } },
-          },
-          required: ['id'],
-        },
-      },
-    },
-    required: ['segments'],
-  };
-}
-
-const METADATA_SCHEMA = {
-  type: 'object',
-  properties: {
-    title: { type: 'string' },
-    description: { type: 'string' },
-    hook: { type: 'string' },
-    hashtags: { type: 'array', items: { type: 'string' } },
-    keywords: { type: 'array', items: { type: 'string' } },
-  },
-  required: ['title', 'description', 'hook', 'hashtags', 'keywords'],
-} as const;
+import { ANALYZE_SCHEMA, METADATA_SCHEMA } from './schema';
 
 interface OllamaChatResponse {
   message?: { content?: string };
@@ -114,7 +71,34 @@ export class OllamaProvider implements AIProvider {
     return Boolean(env.OLLAMA_MODEL);
   }
 
-  private async chat(system: string, user: string, schema: unknown, temperature: number, maxTokens = 2048): Promise<string> {
+  private vision: { model: string; can: Promise<boolean> } | null = null;
+
+  /**
+   * Whether the configured model takes images. Ollama reports this per model
+   * as a "vision" capability (`/api/show`); the answer is cached for the
+   * model name, and anything other than a clear yes — an old Ollama without
+   * capabilities, a stopped server — counts as no, so a request never fails
+   * for having frames attached.
+   */
+  supportsVision(): Promise<boolean> {
+    const model = env.OLLAMA_MODEL;
+    if (!model) return Promise.resolve(false);
+    if (this.vision?.model !== model) {
+      const can = fetch(`${env.OLLAMA_BASE_URL.replace(/\/$/, '')}/api/show`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model }),
+        signal: AbortSignal.timeout(5000),
+      })
+        .then(async (res) => (res.ok ? ((await res.json()) as { capabilities?: string[] }) : {}))
+        .then((json: { capabilities?: string[] }) => Boolean(json.capabilities?.includes('vision')))
+        .catch(() => false);
+      this.vision = { model, can };
+    }
+    return this.vision.can;
+  }
+
+  private async chat(system: string, user: string, schema: unknown, temperature: number, maxTokens = 2048, images: RequestImage[] = []): Promise<string> {
     if (!this.isConfigured()) {
       throw new ProviderError(
         'OLLAMA_MODEL is not set — run `npm run setup:ai` to configure a local model',
@@ -143,7 +127,9 @@ export class OllamaProvider implements AIProvider {
           format: schema,
           messages: [
             { role: 'system', content: system },
-            { role: 'user', content: user },
+            images.length > 0
+              ? { role: 'user', content: user, images: images.map((i) => i.data.toString('base64')) }
+              : { role: 'user', content: user },
           ],
           options: { temperature, num_ctx: contextFor(system, user, maxTokens), num_predict: maxTokens },
         }),
@@ -187,14 +173,15 @@ export class OllamaProvider implements AIProvider {
   }
 
   async completeJson(req: JsonCompletionRequest): Promise<string> {
-    return this.chat(req.system, req.user, req.schema ?? 'json', req.temperature ?? 0.3, req.maxTokens);
+    const images = req.images?.length && (await this.supportsVision()) ? req.images : [];
+    return this.chat(req.system, req.user, req.schema ?? 'json', req.temperature ?? 0.3, req.maxTokens, images);
   }
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {
     const raw = await this.chat(
       ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS),
       buildAnalyzeUserPrompt(req),
-      analyzeSchema(),
+      ANALYZE_SCHEMA(),
       // Judging clips wants consistency, not flair.
       0.2,
       // Eighteen verdicts with titles and tags: the same budget the hosted providers get.

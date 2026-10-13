@@ -21,11 +21,14 @@ import 'server-only';
 import { resolveAIProvider } from '@/ai/registry';
 import { buildLines, type TranscriptLine } from '@/ai/discovery';
 import { judgeMoments, type MomentBrief, type MomentVerdict } from '@/ai/stream-judge';
+import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
+import { applyTaste, nudgeWindow, type EdgeHabit, type TasteModel } from '@/ai/taste';
 import { scoreCandidate } from '@/ai/scoring';
 import { buildDocumentFrequency, generateMetadata } from '@/ai/metadata';
 import type { NicheDetection } from '@/ai/niche';
 import type { ClipCandidate, ProcessingOptions, ScoreBreakdown, TranscriptSegmentData } from '@/types';
-import type { EnergyEnvelope } from '@/video/audio-energy';
+import { energyAt, type EnergyEnvelope } from '@/video/audio-energy';
+import type { RequestImage } from '@/ai/providers/types';
 import { windowActionStrength } from '@/ai/action';
 import { fromVodTime, sectionAt } from './sections';
 import { isTalkCategory } from './probe';
@@ -43,6 +46,13 @@ export interface StreamAnalyzeInput {
   target: number;
   transcriptionConfidence: number;
   energy?: EnergyEnvelope;
+  /**
+   * Grabs still frames of the joined file at the given seconds, for a model
+   * that can see. Absent (or failing) means the AI judges from text alone.
+   */
+  frameAt?: (seconds: number[]) => Promise<RequestImage[]>;
+  /** What this user's past picks and trims taught (services/feedback). */
+  learned?: { taste: TasteModel | null; edges: EdgeHabit | null } | null;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
   onDegraded?: (reason: string) => void;
@@ -79,6 +89,8 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
   let verdicts = new Map<string, MomentVerdict>();
   let llmRefined = false;
   if (provider.id !== 'heuristic' && placed.some((p) => p.brief.lines.length)) {
+    const frameAt = input.frameAt;
+    const sees = frameAt ? await provider.supportsVision().catch(() => false) : false;
     const judged = await judgeMoments(
       provider,
       placed.map((p) => p.brief),
@@ -91,6 +103,7 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
         concurrency: provider.id === 'ollama' ? 1 : 3,
         signal: input.signal,
         onProgress: (f) => input.onProgress?.(0.15 + f * 0.6),
+        frames: sees && frameAt ? (brief) => frameAt(brief.frameTimes ?? []) : undefined,
       },
     );
     verdicts = judged.verdicts;
@@ -109,15 +122,63 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
   const df = buildDocumentFrequency(placed.map((p) => textBetween(lines, p.start, p.end)));
   const candidates = placed.map((p) => {
     const verdict = verdicts.get(p.moment.id) ?? null;
-    const window = verdict ? applyVerdict(p, verdict, { minSec, maxSec, mode }) : { start: p.start, end: p.end };
-    return buildCandidate(p, window, verdict, {
+    // Without the AI's endLine, a Short ends when the streamer's reaction does
+    // — not at a fixed distance from the peak.
+    const fitted = verdict
+      ? applyVerdict(p, verdict, { minSec, maxSec, mode })
+      : mode === 'shorts'
+        ? followReaction({ start: p.start, end: p.end }, p.peak, input.energy, lines, p.section, maxSec)
+        : { start: p.start, end: p.end };
+    // The user's habit with edges, inside the section and — for a Short —
+    // never cutting the moment chat reacted to.
+    const window = nudgeWindow(fitted, input.learned?.edges ?? null, lines, {
+      lo: p.section.start,
+      hi: p.section.end,
+      minSec,
+      maxSec,
+      keep: mode === 'shorts' ? { start: p.peak - 1, end: p.peak + 1 } : undefined,
+    });
+    return { moment: p.moment, ...buildCandidate(p, window, verdict, {
       lines,
       segments,
       df,
       count: placed.length,
       input,
-    });
+    }) };
   });
+
+  // --- 3b. The finalists, compared side by side ------------------------------
+  if (llmRefined) {
+    const finalists = [...candidates]
+      .filter((r) => r.verdict?.keep !== false)
+      .sort((a, b) => b.c.score.total - a.c.score.total)
+      .slice(0, RANK_LIMIT);
+    try {
+      const standings = await rankWithAI(
+        provider,
+        finalists.map((r, i) => ({
+          id: `c${i}`,
+          title: r.c.title,
+          text: mode === 'long' ? `${r.c.reason} ${r.c.description}` : r.c.transcript,
+          durationSec: r.c.end - r.c.start,
+          context: rankEvidence(r.moment),
+        })),
+        { mode, signal: input.signal },
+      );
+      if (standings) {
+        const byCandidate = new Map(finalists.map((r, i) => [r.c, standings.get(`c${i}`)!]));
+        const blended = applyRanking(candidates.map((r) => r.c), byCandidate);
+        candidates.forEach((r, i) => (r.c = blended[i]));
+      }
+    } catch (err) {
+      input.onDegraded?.(`${provider.label} could not compare the finalists (${(err as Error).message}); clips keep their individual scores.`);
+    }
+  }
+  if (input.learned?.taste) {
+    const tasted = applyTaste(candidates.map((r) => r.c), input.learned.taste);
+    candidates.forEach((r, i) => (r.c = tasted[i]));
+  }
+  input.onProgress?.(0.9);
 
   // --- 4. Selection ----------------------------------------------------------
   const ranked = [...candidates].sort((a, b) => b.c.score.total - a.c.score.total);
@@ -226,6 +287,7 @@ function placeMoment(
   const ids = briefLines.map((l, i) => ({ ...l, id: i }));
   let peakLine = ids.findIndex((l) => l.end >= peak);
   if (peakLine < 0) peakLine = ids.length - 1;
+  const frameTimes = momentFrameTimes(peak, snapped, section, opts.mode);
 
   return {
     moment,
@@ -243,8 +305,28 @@ function placeMoment(
       category: moment.chapter ?? moment.label ?? null,
       viewerClips: moment.signals.viewerClips ?? 0,
       viewerClipTitle: moment.viewerClipTitle ?? null,
+      frameTimes,
     },
   };
+}
+
+/**
+ * Where to look. For a Short: the build-up, the instant chat reacted to, and
+ * the reaction itself. For a long video: three points spread across it, so
+ * the model can tell a match from a menu from a "be right back" screen.
+ */
+export function momentFrameTimes(
+  peak: number,
+  window: { start: number; end: number },
+  section: Pick<VodSection, 'start' | 'end'>,
+  mode: VodMode,
+): number[] {
+  const clamp = (t: number) => round(Math.min(section.end - 0.5, Math.max(section.start + 0.1, t)));
+  const times =
+    mode === 'long'
+      ? [0.15, 0.5, 0.85].map((f) => window.start + (window.end - window.start) * f)
+      : [peak - 6, peak - 1.5, peak + 2.5];
+  return [...new Set(times.map(clamp))];
 }
 
 function sampleLong(lines: TranscriptLine[]): TranscriptLine[] {
@@ -304,6 +386,60 @@ export function snapToSpeech(
     e = Math.min(opts.section.end, s + opts.minSec);
   }
   return { start: round(s), end: round(e) };
+}
+
+/**
+ * Carry a Short's end through the streamer's reaction.
+ *
+ * The heuristic window closes a fixed distance after the peak, which cuts a
+ * long laugh or a rant mid-flow. The streamer's voice says when the reaction
+ * is over: while the loudness right after the current end stays well above
+ * how loud they normally talk (the minute before the moment), the end moves
+ * on — a second at a time, at most 25 s past the peak and within the clip
+ * limit — then lands on a sentence end. It only ever
+ * extends; a reaction that ended early keeps the window as it was.
+ */
+export function followReaction(
+  window: { start: number; end: number },
+  peak: number,
+  energy: EnergyEnvelope | undefined,
+  lines: Array<Pick<TranscriptLine, 'start' | 'end'>>,
+  section: Pick<VodSection, 'start' | 'end'>,
+  maxSec: number,
+): { start: number; end: number } {
+  if (!energy?.values.length) return window;
+  const mean = (a: number, b: number) => {
+    let sum = 0;
+    let n = 0;
+    for (let t = a; t < b; t += 0.25) {
+      sum += energyAt(energy, t);
+      n++;
+    }
+    return n ? sum / n : 0;
+  };
+  // "Normal" is the median second of the minute before the moment.
+  const before: number[] = [];
+  for (let t = Math.max(section.start, peak - 60); t < peak - 8; t += 1) before.push(mean(t, t + 1));
+  if (before.length < 10) return window;
+  before.sort((a, b) => a - b);
+  const normal = before[Math.floor(before.length / 2)];
+  const loud = Math.max(normal * 1.5, normal + 0.06);
+
+  const limit = Math.min(section.end, peak + 25, window.start + maxSec);
+  let end = window.end;
+  while (end + 1 <= limit && mean(end, end + 2) > loud) end += 1;
+  if (end === window.end) return window;
+  // Never mid-sentence: finish the one it is in, or end on the one before.
+  const line = lines.find((l) => l.start < end && l.end >= end);
+  if (line) {
+    if (line.end + 0.25 <= limit && line.end - end <= 5) end = line.end + 0.25;
+    else {
+      const previous = [...lines].reverse().find((l) => l.end < line.start + 0.01);
+      if (!previous || previous.end + 0.25 <= window.end) return window;
+      end = previous.end + 0.25;
+    }
+  }
+  return { start: window.start, end: round(Math.min(end, limit)) };
 }
 
 /** The AI's boundaries, if they are usable; the heuristic ones otherwise. */
@@ -393,6 +529,16 @@ function buildCandidate(
       origin: 'stream',
     },
   };
+}
+
+/** What the audience did, in one line, for the side-by-side comparison. */
+function rankEvidence(m: VodMoment): string {
+  const parts = [
+    m.signals.dominant ? `chat reacted with ${m.signals.dominant}` : 'chat reacted',
+    m.signals.clipRequests > 0 ? `${m.signals.clipRequests} asked to clip it` : null,
+    m.signals.viewerClips ? `viewers clipped it ${m.signals.viewerClips}×` : null,
+  ];
+  return parts.filter(Boolean).join(', ');
 }
 
 const sat = (v: number, k: number) => (v <= 0 ? 0 : 1 - Math.exp(-v / k));

@@ -12,7 +12,7 @@
  * As in discovery, the model answers in *line numbers*, not timestamps, and
  * every answer is validated and fitted to the clip bounds before it is used.
  */
-import type { AIProvider } from './providers/types';
+import type { AIProvider, RequestImage } from './providers/types';
 import { ProviderError } from './providers/types';
 import { extractJson } from './providers/prompts';
 import type { TranscriptLine } from './discovery';
@@ -30,6 +30,13 @@ export interface MomentBrief {
   /** Clips viewers made of this moment, and the most-watched one's title. */
   viewerClips?: number;
   viewerClipTitle?: string | null;
+  /**
+   * Seconds (in the same clock as `lines`) of the still frames shown to a
+   * model that can see — around the peak for a Short, across the stretch for
+   * a long video. Chat says *that* something happened; a frame often says
+   * what: a death screen, a victory banner, the streamer out of their chair.
+   */
+  frameTimes?: number[];
 }
 
 export interface MomentVerdict {
@@ -75,7 +82,7 @@ Reply with JSON only:
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
 
-export function judgeUserPrompt(brief: MomentBrief, context: { title: string; channel: string | null }): string {
+export function judgeUserPrompt(brief: MomentBrief, context: { title: string; channel: string | null; frames?: number }): string {
   const t0 = brief.lines[0]?.start ?? 0;
   const header = [
     `Stream: "${context.title}"${context.channel ? ` by ${context.channel}` : ''}`,
@@ -87,10 +94,13 @@ export function judgeUserPrompt(brief: MomentBrief, context: { title: string; ch
       : null,
   ].filter(Boolean);
   const chat = brief.chatSample.length ? ['What chat typed right after:', ...brief.chatSample.map((c) => `- ${c}`)] : [];
+  const frames = context.frames
+    ? [`${context.frames} still frame${context.frames === 1 ? '' : 's'} from the stream ${context.frames === 1 ? 'is' : 'are'} attached, in order, taken at ${(brief.frameTimes ?? []).slice(0, context.frames).map((t) => clock(t - t0)).join(', ')} on the transcript clock. Use them to see what was on screen.`, '']
+    : [];
   const lines = brief.lines.map(
     (l, i) => `${i === brief.peakLine ? '►' : ' '}L${i} [${clock(l.start - t0)}–${clock(l.end - t0)}] ${l.text}`,
   );
-  return [...header, '', ...chat, '', 'Transcript:', ...lines].join('\n');
+  return [...header, '', ...frames, ...chat, '', 'Transcript:', ...lines].join('\n');
 }
 
 export const JUDGE_SCHEMA = {
@@ -169,6 +179,11 @@ export async function judgeMoments(
     concurrency?: number;
     signal?: AbortSignal;
     onProgress?: (fraction: number) => void;
+    /**
+     * Still frames for a brief, when the model can see. Best-effort: a frame
+     * that cannot be grabbed leaves the judgement to the transcript and chat.
+     */
+    frames?: (brief: MomentBrief) => Promise<RequestImage[]>;
   },
 ): Promise<JudgeResult> {
   const system = judgeSystemPrompt(opts);
@@ -183,9 +198,11 @@ export async function judgeMoments(
   const run = async (brief: MomentBrief) => {
     if (opts.signal?.aborted || fatal) return;
     try {
+      const images = opts.frames ? await opts.frames(brief).catch(() => [] as RequestImage[]) : [];
       const raw = await provider.completeJson({
         system,
-        user: judgeUserPrompt(brief, { title: opts.title, channel: opts.channel }),
+        user: judgeUserPrompt(brief, { title: opts.title, channel: opts.channel, frames: images.length }),
+        images: images.length ? images : undefined,
         schema: JUDGE_SCHEMA,
         maxTokens: 700,
         temperature: 0.2,

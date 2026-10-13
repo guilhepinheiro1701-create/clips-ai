@@ -225,6 +225,32 @@ describe('Ollama provider', () => {
     });
   });
 
+  describe('vision', () => {
+    const frame = { data: Buffer.from('fake-jpeg'), mediaType: 'image/jpeg' as const };
+
+    it('sends frames as base64 when the model reports the vision capability', async () => {
+      respond = ({ url }) =>
+        url === '/api/show' ? { status: 200, body: { capabilities: ['completion', 'vision'] } } : reply({ ok: true });
+      const provider = new OllamaProvider();
+      expect(await provider.supportsVision()).toBe(true);
+      await provider.completeJson({ system: 's', user: 'u', maxTokens: 100, images: [frame] });
+      const chat = received.find((r) => r.url === '/api/chat')!;
+      expect(chat.body.messages[1].images).toEqual([Buffer.from('fake-jpeg').toString('base64')]);
+      // Asked once per model, not once per request.
+      await provider.completeJson({ system: 's', user: 'u', maxTokens: 100, images: [frame] });
+      expect(received.filter((r) => r.url === '/api/show')).toHaveLength(1);
+    });
+
+    it('drops frames for a text-only model instead of failing the request', async () => {
+      respond = ({ url }) => (url === '/api/show' ? { status: 200, body: { capabilities: ['completion'] } } : reply({ ok: true }));
+      const provider = new OllamaProvider();
+      expect(await provider.supportsVision()).toBe(false);
+      await provider.completeJson({ system: 's', user: 'u', maxTokens: 100, images: [frame] });
+      const chat = received.find((r) => r.url === '/api/chat')!;
+      expect(chat.body.messages[1].images).toBeUndefined();
+    });
+  });
+
   describe('listOllamaModels', () => {
     it('lists what is installed', async () => {
       respond = () => ({ status: 200, body: { models: [{ name: 'qwen2.5:7b' }, { name: 'llama3.1:8b' }] } });

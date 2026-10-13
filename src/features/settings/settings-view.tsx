@@ -39,6 +39,7 @@ import { api, describeError } from '@/lib/client/api';
 import { useAsync } from '@/hooks/use-async';
 import { cn, formatBytes } from '@/lib/utils';
 import { PLAN_LABELS } from './plan-labels';
+import { LearningCard } from './learning-card';
 import type { Capabilities } from '@/types';
 
 interface SettingsData {
@@ -342,6 +343,8 @@ export function SettingsView() {
           />
         </CardContent>
       </Card>
+
+      <LearningCard />
 
       {/* Capabilities */}
       {caps && (

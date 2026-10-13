@@ -1,0 +1,199 @@
+/**
+ * Learning from what a user keeps.
+ *
+ * Two things are learned per user, separately for videos, stream Shorts and
+ * stream long-form, because taste differs between them:
+ *
+ * - **Taste**: which factor profile the clips they render have, against the
+ *   ones they delete. It is a linear discriminant over the factor scores
+ *   (diagonal covariance — a few dozen examples cannot support more), and it
+ *   moves a new clip's score by at most a few points toward or away from
+ *   what this user picks. It never turns a weak clip into a strong one; it
+ *   breaks ties the way the user would.
+ * - **Edge habits**: how far they move the start and end of the clips. Someone
+ *   who always pulls the start back four seconds wants more setup.
+ *
+ * Both are shrunk toward "no change" while there is little evidence, and do
+ * nothing at all below a minimum.
+ */
+import { clamp, round } from '@/lib/utils';
+
+export const MIN_EACH_SIDE = 3;
+export const MAX_TASTE_POINTS = 8;
+export const MIN_TRIMS = 3;
+
+export type FeedbackFamily = 'video' | 'shorts' | 'long';
+
+export interface FeedbackExample {
+  kind: 'kept' | 'rejected';
+  factors: Record<string, number>;
+}
+
+export interface TasteModel {
+  weights: Record<string, number>;
+  center: Record<string, number>;
+  /** Typical |discriminant| on the examples — what one "unit" of taste is. */
+  scale: number;
+  /** 0-1: how much the evidence is trusted. */
+  strength: number;
+  kept: number;
+  rejected: number;
+  /** The factors that most separate kept from rejected, strongest first. */
+  drivers: Array<{ factor: string; direction: 1 | -1 }>;
+}
+
+const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+
+export function learnTaste(examples: FeedbackExample[]): TasteModel | null {
+  const kept = examples.filter((e) => e.kind === 'kept');
+  const rejected = examples.filter((e) => e.kind === 'rejected');
+  if (kept.length < MIN_EACH_SIDE || rejected.length < MIN_EACH_SIDE) return null;
+
+  // Only factors most examples carry: an old scorer version or a different
+  // source type must not make a missing factor look like a zero.
+  const counts = new Map<string, number>();
+  for (const e of examples) {
+    for (const [k, v] of Object.entries(e.factors)) if (Number.isFinite(v)) counts.set(k, (counts.get(k) ?? 0) + 1);
+  }
+  const keys = [...counts].filter(([, n]) => n >= examples.length * 0.8).map(([k]) => k);
+  if (!keys.length) return null;
+
+  const weights: Record<string, number> = {};
+  const center: Record<string, number> = {};
+  const diffs: Record<string, number> = {};
+  for (const k of keys) {
+    const a = kept.map((e) => e.factors[k]).filter(Number.isFinite);
+    const b = rejected.map((e) => e.factors[k]).filter(Number.isFinite);
+    const ma = mean(a);
+    const mb = mean(b);
+    const pooled = (a.reduce((s, x) => s + (x - ma) ** 2, 0) + b.reduce((s, x) => s + (x - mb) ** 2, 0)) / Math.max(1, a.length + b.length - 2);
+    // The ridge keeps a factor that happens to be constant from dominating.
+    weights[k] = (ma - mb) / (pooled + 0.02);
+    center[k] = (ma + mb) / 2;
+    diffs[k] = ma - mb;
+  }
+
+  const model = { weights, center, scale: 1 };
+  const ts = examples.map((e) => discriminant(model, e.factors));
+  const scale = mean(ts.map(Math.abs));
+  if (!(scale > 1e-6)) return null;
+  const m = Math.min(kept.length, rejected.length);
+  // In factor units: a kept clip scoring 0.1 higher on average is a preference.
+  const drivers = Object.entries(diffs)
+    .filter(([, d]) => Math.abs(d) >= 0.08)
+    .sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]))
+    .slice(0, 3)
+    .map(([factor, d]) => ({ factor, direction: (d > 0 ? 1 : -1) as 1 | -1 }));
+  return {
+    weights,
+    center,
+    scale,
+    strength: round(m / (m + 8), 3),
+    kept: kept.length,
+    rejected: rejected.length,
+    drivers,
+  };
+}
+
+function discriminant(model: Pick<TasteModel, 'weights' | 'center'>, factors: Record<string, number>): number {
+  let t = 0;
+  for (const [k, w] of Object.entries(model.weights)) {
+    const x = factors[k];
+    if (Number.isFinite(x)) t += w * (x - model.center[k]);
+  }
+  return t;
+}
+
+/** Score points (±MAX_TASTE_POINTS) a clip with these factors gains or loses. */
+export function tasteAdjustment(model: TasteModel, factors: Record<string, number>): number {
+  const t = discriminant(model, factors) / model.scale;
+  return round(MAX_TASTE_POINTS * model.strength * Math.tanh(t / 1.5), 1);
+}
+
+export function applyTaste<T extends { score: { total: number; highlights: string[]; factors: object } }>(
+  candidates: T[],
+  model: TasteModel | null,
+): T[] {
+  if (!model) return candidates;
+  return candidates.map((c) => {
+    const adj = tasteAdjustment(model, c.score.factors as Record<string, number>);
+    if (adj === 0) return c;
+    const total = round(clamp(c.score.total + adj, 0, 99), 1);
+    const highlights =
+      adj >= 2.5 && c.score.highlights.length < 4 && !c.score.highlights.includes('Like the clips you keep')
+        ? [...c.score.highlights, 'Like the clips you keep']
+        : c.score.highlights;
+    return { ...c, score: { ...c.score, total, highlights } };
+  });
+}
+
+// ---------------------------------------------------------------------------
+
+export interface EdgeHabit {
+  /** Seconds to move the start by (negative = earlier, more setup). */
+  startOffset: number;
+  /** Seconds to move the end by (positive = later, more aftermath). */
+  endOffset: number;
+  examples: number;
+}
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+};
+
+/**
+ * The typical move, from the median (one clip the user extended by a minute
+ * says little about the rest) shrunk toward zero and capped per family.
+ */
+export function learnEdges(trims: Array<{ startDelta: number; endDelta: number }>, family: FeedbackFamily): EdgeHabit | null {
+  const usable = trims.filter((t) => Number.isFinite(t.startDelta) && Number.isFinite(t.endDelta));
+  if (usable.length < MIN_TRIMS) return null;
+  const cap = family === 'long' ? 30 : 5;
+  const shrink = usable.length / (usable.length + 4);
+  const startOffset = round(clamp(median(usable.map((t) => t.startDelta)) * shrink, -cap, cap), 2);
+  const endOffset = round(clamp(median(usable.map((t) => t.endDelta)) * shrink, -cap, cap), 2);
+  if (Math.abs(startOffset) < 0.4 && Math.abs(endOffset) < 0.4) return null;
+  return { startOffset, endOffset, examples: usable.length };
+}
+
+/**
+ * A window moved by the user's habit, landing on sentence edges: the start
+ * on the start of a line, the end on the end of one. An edge with no line
+ * near where the habit puts it stays where it was, and the result keeps to
+ * the bounds, the length limits, and (for stream Shorts) the peak.
+ */
+export function nudgeWindow(
+  window: { start: number; end: number },
+  habit: EdgeHabit | null,
+  lines: Array<{ start: number; end: number }>,
+  bounds: { lo: number; hi: number; minSec: number; maxSec: number; keep?: { start: number; end: number } },
+): { start: number; end: number } {
+  if (!habit) return window;
+  const reach = Math.max(1.5, Math.abs(habit.startOffset) * 0.5, Math.abs(habit.endOffset) * 0.5);
+  const nearest = (target: number, pick: (l: { start: number; end: number }) => number) => {
+    let best: number | null = null;
+    for (const l of lines) {
+      const v = pick(l);
+      if (Math.abs(v - target) <= reach && (best === null || Math.abs(v - target) < Math.abs(best - target))) best = v;
+    }
+    return best;
+  };
+  let start = window.start;
+  let end = window.end;
+  if (Math.abs(habit.startOffset) >= 0.4) {
+    const s = nearest(window.start + habit.startOffset, (l) => l.start);
+    if (s !== null && Math.sign(s - window.start) === Math.sign(habit.startOffset)) start = s;
+  }
+  if (Math.abs(habit.endOffset) >= 0.4) {
+    const e = nearest(window.end + habit.endOffset, (l) => l.end);
+    if (e !== null && Math.sign(e - window.end) === Math.sign(habit.endOffset)) end = e + 0.25;
+  }
+  start = Math.max(bounds.lo, start);
+  end = Math.min(bounds.hi, end);
+  const length = end - start;
+  if (length < bounds.minSec || length > bounds.maxSec) return window;
+  if (bounds.keep && (start > bounds.keep.start || end < bounds.keep.end)) return window;
+  return { start: round(start, 3), end: round(end, 3) };
+}

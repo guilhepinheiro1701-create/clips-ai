@@ -3,7 +3,7 @@
  */
 import { env } from '@/lib/env';
 import { SCORE_FACTORS } from '@/types';
-import { ProviderError, type AIProvider, type AnalysisSegmentOutput, type AnalyzeRequest, type JsonCompletionRequest, type MetadataRequest, type MetadataResponse } from './types';
+import { ProviderError, type AIProvider, type AnalysisSegmentOutput, type AnalyzeRequest, type JsonCompletionRequest, type MetadataRequest, type MetadataResponse, type RequestImage } from './types';
 import { fetchJsonWithRetry } from './http';
 import { ANALYZE_SYSTEM_PROMPT, LLM_JUDGED_FACTORS, METADATA_SYSTEM_PROMPT, buildAnalyzeUserPrompt, buildMetadataUserPrompt, parseAnalyzeResponse, parseMetadataResponse } from './prompts';
 
@@ -15,7 +15,16 @@ export class OpenAIProvider implements AIProvider {
     return Boolean(env.OPENAI_API_KEY);
   }
 
-  private async chat(system: string, user: string, maxTokens: number, temperature = 0.4): Promise<string> {
+  /**
+   * OpenAI-compatible endpoints rarely say whether a model sees, so this goes
+   * by name: the GPT-4o/4.1/5 and o-series families do, as do models named
+   * for vision. Anything else gets text only, which every model accepts.
+   */
+  async supportsVision(): Promise<boolean> {
+    return this.isConfigured() && /gpt-4o|gpt-4\.1|gpt-5|(^|[^a-z])o[1-9]|vision|-vl/i.test(env.OPENAI_TEXT_MODEL);
+  }
+
+  private async chat(system: string, user: string, maxTokens: number, temperature = 0.4, images: RequestImage[] = []): Promise<string> {
     if (!this.isConfigured()) {
       throw new ProviderError('OPENAI_API_KEY is not set', this.id, 'not_configured', false);
     }
@@ -23,7 +32,20 @@ export class OpenAIProvider implements AIProvider {
       model: env.OPENAI_TEXT_MODEL,
       messages: [
         { role: 'system', content: system },
-        { role: 'user', content: user },
+        images.length > 0
+          ? {
+              role: 'user',
+              content: [
+                { type: 'text', text: user },
+                ...images.map((i) => ({
+                  type: 'image_url',
+                  // Low detail is a fixed, small token cost per frame — enough
+                  // to tell gameplay from a facecam, a menu, a death screen.
+                  image_url: { url: `data:${i.mediaType};base64,${i.data.toString('base64')}`, detail: 'low' },
+                })),
+              ],
+            }
+          : { role: 'user', content: user },
       ],
       response_format: { type: 'json_object' as const },
       max_completion_tokens: maxTokens,
@@ -49,7 +71,8 @@ export class OpenAIProvider implements AIProvider {
   }
 
   async completeJson(req: JsonCompletionRequest): Promise<string> {
-    return this.chat(req.system, req.user, req.maxTokens, req.temperature);
+    const images = req.images?.length && (await this.supportsVision()) ? req.images : [];
+    return this.chat(req.system, req.user, req.maxTokens, req.temperature, images);
   }
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {

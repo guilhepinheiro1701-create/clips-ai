@@ -11,6 +11,7 @@ import { fromJsonOr, toJson } from '@/lib/json';
 import { mergeEditorState, type EditorState } from '@/lib/editor-state';
 import { getStorage, storageKeys } from '@/storage';
 import { usageService } from '@/services/usage';
+import { feedbackService } from '@/services/feedback';
 import { Prisma } from '@prisma/client';
 
 export const runtime = 'nodejs';
@@ -58,6 +59,8 @@ export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
   }
 
   const timingChanged = start !== existing.start || end !== existing.end;
+  // How far users move the pipeline's edges is learned from (services/feedback).
+  if (timingChanged) await feedbackService.trimmed(existing, { start, end });
 
   const updated = await prisma.clip.update({
     where: { id: params.id },
@@ -134,6 +137,7 @@ export const DELETE = route<{ id: string }>(async ({ user, params }) => {
     ),
   ]);
 
+  await feedbackService.rejected(clip);
   await prisma.clip.delete({ where: { id: clip.id } });
 
   // Storage is now authoritative again; refresh the meter off the request path.

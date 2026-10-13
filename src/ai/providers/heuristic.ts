@@ -26,6 +26,10 @@ export class HeuristicProvider implements AIProvider {
     return true;
   }
 
+  async supportsVision(): Promise<boolean> {
+    return false;
+  }
+
   /** There is no model to ask; callers check the provider id before using this. */
   async completeJson(_req: JsonCompletionRequest): Promise<string> {
     throw new ProviderError('The heuristic engine cannot answer free-form requests.', this.id, 'not_configured', false);

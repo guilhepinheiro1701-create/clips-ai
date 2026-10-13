@@ -5,7 +5,7 @@
 import { createServer, type Server } from 'node:http';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { resetEnvCache } from '@/lib/env';
-import { analyzeStream, snapToSpeech, streamNiche } from '@/vod/analyze';
+import { analyzeStream, followReaction, snapToSpeech, streamNiche } from '@/vod/analyze';
 import { judgeUserPrompt, parseVerdict, type MomentBrief } from '@/ai/stream-judge';
 import { newVodState } from '@/vod/state';
 import { DEFAULT_PROCESSING_OPTIONS, type TranscriptSegmentData } from '@/types';
@@ -71,6 +71,37 @@ describe('fitting a moment to speech', () => {
     const w = snapToSpeech(2, 50, 20, lines, { minSec: 10, maxSec: 60, mode: 'shorts', section: { start: 5, end: 36 } });
     expect(w.start).toBeGreaterThanOrEqual(5);
     expect(w.end).toBeLessThanOrEqual(36);
+  });
+});
+
+describe('following the reaction', () => {
+  const lines = Array.from({ length: 40 }, (_, i) => ({ start: i * 5 + 0.2, end: i * 5 + 4.6 }));
+  const envelope = (loudUntil: number) => {
+    const hz = 4;
+    const values = new Float32Array(200 * hz);
+    for (let i = 0; i < values.length; i++) {
+      const t = i / hz;
+      values[i] = t >= 100 && t < loudUntil ? 0.8 : 0.2 + 0.02 * Math.sin(i);
+    }
+    return { values, hz, startSec: 0, durationSec: 200 };
+  };
+  const section = { start: 0, end: 200 };
+
+  it('carries the end through a long laugh, onto the end of a sentence', () => {
+    const w = followReaction({ start: 80, end: 105 }, 100, envelope(116), lines, section, 60);
+    expect(w.start).toBe(80);
+    // Loud until 116 → the end walks to ~115 and lands on the line ending 119.6.
+    expect(w.end).toBeCloseTo(119.85, 2);
+  });
+
+  it('stops at the clip limit and 25 s past the peak', () => {
+    expect(followReaction({ start: 80, end: 105 }, 100, envelope(190), lines, section, 60).end).toBeLessThanOrEqual(125);
+    expect(followReaction({ start: 80, end: 105 }, 100, envelope(190), lines, section, 30).end).toBeLessThanOrEqual(110);
+  });
+
+  it('never shortens, and does nothing without audio', () => {
+    expect(followReaction({ start: 80, end: 105 }, 100, envelope(103), lines, section, 60)).toEqual({ start: 80, end: 105 });
+    expect(followReaction({ start: 80, end: 105 }, 100, undefined, lines, section, 60)).toEqual({ start: 80, end: 105 });
   });
 });
 
@@ -142,6 +173,24 @@ describe('stream analysis', () => {
     expect(degraded.join(' ')).toMatch(/No AI model configured/);
   });
 
+  it('moves the edges the way this user trims, without losing the peak', async () => {
+    process.env.AI_PROVIDER = 'heuristic';
+    resetEnvCache();
+    const { state, segments } = vodFixture();
+    const base = await analyzeStream({ state, segments, options: opts, minSec: 20, maxSec: 60, target: 3, transcriptionConfidence: 0.9 });
+    const learned = await analyzeStream({
+      state, segments, options: opts, minSec: 20, maxSec: 60, target: 3, transcriptionConfidence: 0.9,
+      learned: { taste: null, edges: { startOffset: -5, endOffset: 0, examples: 8 } },
+    });
+    const [a, b] = [base.selected[0], learned.selected[0]];
+    // About five seconds earlier, on the start of a sentence (lines start at x.2 s).
+    expect(a.start - b.start).toBeGreaterThan(4);
+    expect(a.start - b.start).toBeLessThan(6);
+    expect(Math.round((b.start % 5) * 10) / 10).toBe(0.2);
+    expect(b.end).toBe(a.end);
+    expect(b.end).toBeGreaterThan(81);
+  });
+
   it('treats a game category as gameplay, so the facecam split layout kicks in', () => {
     const { state } = vodFixture();
     expect(streamNiche(state).niche).toBe('gameplay');
@@ -152,12 +201,26 @@ describe('stream analysis', () => {
   describe('with a model', () => {
     let server: Server;
     const prompts: string[] = [];
+    const images: unknown[] = [];
+    const rankPrompts: string[] = [];
+    let rankReply = '{"order":[]}';
+    let vision = false;
     beforeAll(async () => {
       server = createServer((req, res) => {
         let body = '';
         req.on('data', (c) => (body += c));
         req.on('end', () => {
           const json = JSON.parse(body);
+          if (req.url === '/api/show') {
+            res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ capabilities: vision ? ['completion', 'vision'] : ['completion'] }));
+            return;
+          }
+          if (json.messages[1].images) images.push(...json.messages[1].images);
+          if (json.messages[0].content.includes('finalists')) {
+            rankPrompts.push(json.messages[1].content);
+            res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ message: { content: rankReply } }));
+            return;
+          }
           const user = json.messages[1].content as string;
           prompts.push(user);
           const peak = user.split('\n').find((l) => l.startsWith('►'))!;
@@ -197,6 +260,58 @@ describe('stream analysis', () => {
       expect(clip.end).toBeGreaterThan(90);
       expect(clip.score.factors.aiVerdict).toBeCloseTo(0.91);
       expect(result.rejected.some((r) => /AI judged/.test(r.reason))).toBe(true);
+    });
+
+    it('shows a model that can see the frames around each peak', async () => {
+      process.env.AI_PROVIDER = 'ollama';
+      process.env.OLLAMA_MODEL = 'test-vision';
+      process.env.OLLAMA_BASE_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+      resetEnvCache();
+      vision = true;
+      prompts.length = 0;
+      const asked: number[][] = [];
+      const { state, segments } = vodFixture();
+      await analyzeStream({
+        state, segments, options: opts, minSec: 20, maxSec: 60, target: 2, transcriptionConfidence: 0.9,
+        frameAt: async (times) => {
+          asked.push(times);
+          return times.map((t) => ({ data: Buffer.from(`frame@${t}`), mediaType: 'image/jpeg' as const }));
+        },
+      });
+      vision = false;
+      // Build-up, the reaction, the aftermath — around joined-file peaks 80 and 230.
+      expect(asked).toContainEqual([74, 78.5, 82.5]);
+      expect(asked).toContainEqual([224, 228.5, 232.5]);
+      expect(images).toContain(Buffer.from('frame@78.5').toString('base64'));
+      expect(prompts.some((p) => p.includes('3 still frames from the stream are attached'))).toBe(true);
+    });
+
+    it('lets the AI compare the finalists and puts its first pick on top', async () => {
+      process.env.AI_PROVIDER = 'ollama';
+      process.env.OLLAMA_MODEL = 'test';
+      process.env.OLLAMA_BASE_URL = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+      resetEnvCache();
+      const { state, segments } = vodFixture();
+      // Three moments chat laughed at, all downloaded.
+      state.moments[1].signals.dominant = 'laugh';
+      state.moments[2] = moment('m3', 9080, 9050, 9095, { chatZ: 2, reactionZ: 1.5 });
+      state.sections.push({ start: 300, end: 450, vodStart: 9000, momentIds: ['m3'] });
+      for (let t = 300, i = segments.length; t < 450; t += 5, i++) {
+        segments.push({ index: i, start: t + 0.2, end: t + 4.6, speaker: 'speaker_1', confidence: 0.9, text: Math.abs(t - 380) < 1 ? 'No way, I just jumped off the map again, chat I am so bad at this game!' : `quiet line ${i}` });
+      }
+      const base = await analyzeStream({ state, segments, options: opts, minSec: 20, maxSec: 60, target: 3, transcriptionConfidence: 0.9 });
+      const weakest = [...base.selected].sort((a, b) => a.score.total - b.score.total)[0];
+
+      // Now the model prefers the weakest by the signals; finalists are numbered by score.
+      rankReply = '{"order":["c2","c0","c1"]}';
+      rankPrompts.length = 0;
+      const result = await analyzeStream({ state, segments, options: opts, minSec: 20, maxSec: 60, target: 3, transcriptionConfidence: 0.9 });
+      rankReply = '{"order":[]}';
+      expect(rankPrompts).toHaveLength(1);
+      expect(rankPrompts[0]).toContain('evidence: chat reacted with laugh');
+      const pick = result.selected.find((c) => c.start === weakest.start)!;
+      expect(pick.score.highlights[0]).toBe('Top AI pick');
+      expect(pick.score.total).toBeGreaterThan(weakest.score.total);
     });
   });
 });

@@ -119,6 +119,7 @@ model User {
   notifications Notification[]
   exports       Export[]
   settings      UserSettings?
+  clipFeedback  ClipFeedback[]
 
   @@index([email])
 }
@@ -332,6 +333,34 @@ model ClipScore {
   version    String   @default("v1")
 
   createdAt DateTime @default(now())
+}
+
+/// What a user did with a clip the pipeline made — rendered it, deleted it,
+/// moved its edges. The per-user taste model and boundary habits are learned
+/// from these, so new projects lean toward what this user actually keeps.
+model ClipFeedback {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Not a relation: a rejected clip is deleted, and what it taught must outlive it.
+  clipId     String
+  /// "kept" (rendered), "rejected" (deleted) or "trimmed" (edges moved).
+  kind       String
+  /// "video", or the stream mode: "shorts" | "long".
+  family     String
+  /// The clip's 0-1 factor scores when the pipeline made it.
+  factors    Json
+  scoreTotal Float
+  /// "trimmed": where the pipeline put the edges, and how far the user moved them.
+  origStart  Float?
+  origEnd    Float?
+  startDelta Float?
+  endDelta   Float?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([clipId, kind])
+  @@index([userId, family])
 }
 
 // ---------------------------------------------------------------------------

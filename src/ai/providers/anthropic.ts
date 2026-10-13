@@ -1,69 +1,184 @@
 /**
- * Anthropic provider.
+ * Anthropic provider, on the official SDK.
+ *
+ * Current Claude models changed three things the old raw-HTTP adapter relied
+ * on: an assistant prefill (`{`) and a `temperature` are both rejected with a
+ * 400, and thinking is on by default, spending output tokens before the
+ * answer. So the reply's shape is now enforced by structured outputs (the
+ * same schemas Ollama decodes against, in their strict form), sampling
+ * parameters go only to the older models that take them, `effort` is kept
+ * low — scoring clips is judgement, not a proof — and `max_tokens` leaves
+ * room for the thinking that precedes the JSON.
  */
+import Anthropic from '@anthropic-ai/sdk';
 import { env } from '@/lib/env';
-import { SCORE_FACTORS } from '@/types';
-import { ProviderError, type AIProvider, type AnalysisSegmentOutput, type AnalyzeRequest, type JsonCompletionRequest, type MetadataRequest, type MetadataResponse } from './types';
-import { fetchJsonWithRetry } from './http';
+import { ProviderError, type AIProvider, type AnalysisSegmentOutput, type AnalyzeRequest, type JsonCompletionRequest, type MetadataRequest, type MetadataResponse, type RequestImage } from './types';
 import { ANALYZE_SYSTEM_PROMPT, LLM_JUDGED_FACTORS, METADATA_SYSTEM_PROMPT, buildAnalyzeUserPrompt, buildMetadataUserPrompt, parseAnalyzeResponse, parseMetadataResponse } from './prompts';
+import { ANALYZE_SCHEMA, METADATA_SCHEMA, toStrictSchema } from './schema';
+
+/** Claude 5.x and the late 4.x line: thinking by default, no prefill, no sampling knobs, `effort`. */
+const CURRENT = /claude-(?:opus|sonnet|haiku|fable|mythos)-(?:5|4-[6-9])(?!\d)/;
+/** Models that accept `output_config.format` (structured outputs). */
+const STRUCTURED = /claude-(?:opus|sonnet|haiku|fable|mythos)-(?:5|4-[1-9])(?!\d)/;
+/**
+ * Models with server-side fallbacks on the Claude API: when one is
+ * overloaded, Anthropic serves the request from its fallback chain instead
+ * of answering 529, so a busy hour does not drop a run to the heuristics.
+ */
+const SERVER_FALLBACK = /claude-(?:fable-5-1|opus-5-5|opus-5|sonnet-5-5)(?![-\d])/;
+/** Headroom for the thinking a current model does before it answers. */
+const THINKING_HEADROOM = 8000;
+
+export interface AnthropicOptions {
+  /** For tests: the transport the SDK sends through. */
+  fetch?: typeof fetch;
+}
+
+export function modelTraits(model: string, baseUrl: string) {
+  const current = CURRENT.test(model);
+  return {
+    current,
+    structured: STRUCTURED.test(model),
+    serverFallback: SERVER_FALLBACK.test(model) && /^https:\/\/api\.anthropic\.com\/?$/.test(baseUrl),
+  };
+}
+
+/** The JSON in a reply, without the fences or preamble an unconstrained model may add. */
+export function jsonFromText(text: string): string {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const body = (fenced ? fenced[1] : text).trim();
+  const start = body.indexOf('{');
+  const end = body.lastIndexOf('}');
+  return start >= 0 && end > start ? body.slice(start, end + 1) : body;
+}
+
+interface ChatRequest {
+  system: string;
+  user: string;
+  maxTokens: number;
+  temperature?: number;
+  schema?: unknown;
+  images?: RequestImage[];
+}
 
 export class AnthropicProvider implements AIProvider {
   readonly id = 'anthropic';
   readonly label = 'Anthropic';
+  private client: { key: string; baseURL: string; sdk: Anthropic } | null = null;
+
+  constructor(private readonly options: AnthropicOptions = {}) {}
 
   isConfigured(): boolean {
     return Boolean(env.ANTHROPIC_API_KEY);
   }
 
-  private async chat(system: string, user: string, maxTokens: number, temperature = 0.4): Promise<string> {
+  /** Every Claude model this app would be pointed at reads images. */
+  async supportsVision(): Promise<boolean> {
+    return this.isConfigured();
+  }
+
+  private sdk(): Anthropic {
+    const key = env.ANTHROPIC_API_KEY;
+    const baseURL = env.ANTHROPIC_BASE_URL.replace(/\/$/, '');
+    if (!this.client || this.client.key !== key || this.client.baseURL !== baseURL) {
+      this.client = {
+        key,
+        baseURL,
+        sdk: new Anthropic({ apiKey: key, baseURL, maxRetries: 2, timeout: 180_000, ...(this.options.fetch ? { fetch: this.options.fetch } : {}) }),
+      };
+    }
+    return this.client.sdk;
+  }
+
+  private async chat(req: ChatRequest): Promise<string> {
     if (!this.isConfigured()) {
       throw new ProviderError('ANTHROPIC_API_KEY is not set', this.id, 'not_configured', false);
     }
+    const model = env.ANTHROPIC_TEXT_MODEL;
+    const traits = modelTraits(model, env.ANTHROPIC_BASE_URL);
 
-    const json = await fetchJsonWithRetry<{ content: Array<{ type: string; text?: string }> }>(
-      `${env.ANTHROPIC_BASE_URL.replace(/\/$/, '')}/v1/messages`,
-      {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-api-key': env.ANTHROPIC_API_KEY,
-          'anthropic-version': '2023-06-01',
-        },
-        body: JSON.stringify({
-          model: env.ANTHROPIC_TEXT_MODEL,
-          max_tokens: maxTokens,
-          temperature,
-          system,
-          messages: [
-            { role: 'user', content: user },
-            // Prefilling the opening brace keeps the reply parseable as JSON.
-            { role: 'assistant', content: '{' },
-          ],
-        }),
-      },
-      this.id,
-    );
+    const content: Anthropic.Beta.BetaContentBlockParam[] = [
+      ...(req.images ?? []).map((image) => ({
+        type: 'image' as const,
+        source: { type: 'base64' as const, media_type: image.mediaType, data: image.data.toString('base64') },
+      })),
+      { type: 'text' as const, text: req.user },
+    ];
 
-    const text = json.content?.find((c) => c.type === 'text')?.text;
-    if (!text) throw new ProviderError('Empty completion from Anthropic', this.id, 'empty_response');
-    return `{${text}`;
+    const outputConfig: Anthropic.Beta.BetaOutputConfig = {};
+    if (traits.current) outputConfig.effort = 'low';
+    if (traits.structured && req.schema) {
+      outputConfig.format = { type: 'json_schema', schema: toStrictSchema(req.schema) as Record<string, unknown> };
+    }
+
+    let message: Anthropic.Beta.BetaMessage;
+    try {
+      message = await this.sdk().beta.messages.create({
+        model,
+        max_tokens: req.maxTokens + (traits.current ? THINKING_HEADROOM : 0),
+        system: traits.structured && req.schema ? req.system : `${req.system}\n\nReply with a single JSON object and nothing else.`,
+        messages: [{ role: 'user', content }],
+        ...(traits.current || req.temperature === undefined ? {} : { temperature: req.temperature }),
+        ...(Object.keys(outputConfig).length ? { output_config: outputConfig } : {}),
+        ...(traits.serverFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+      });
+    } catch (err) {
+      throw toProviderError(err, this.id);
+    }
+
+    if (message.stop_reason === 'refusal') {
+      throw new ProviderError('Claude declined to answer this request', this.id, 'refusal', false);
+    }
+    const text = message.content
+      .filter((block): block is Anthropic.Beta.BetaTextBlock => block.type === 'text')
+      .map((block) => block.text)
+      .join('');
+    if (!text.trim()) {
+      throw new ProviderError(
+        message.stop_reason === 'max_tokens' ? 'Claude ran out of tokens before answering' : 'Empty completion from Anthropic',
+        this.id,
+        'empty_response',
+      );
+    }
+    return jsonFromText(text);
   }
 
   async completeJson(req: JsonCompletionRequest): Promise<string> {
-    return this.chat(req.system, req.user, req.maxTokens, req.temperature);
+    return this.chat(req);
   }
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {
-    const raw = await this.chat(
-      ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS),
-      buildAnalyzeUserPrompt(req),
-      4000,
-    );
+    const raw = await this.chat({
+      system: ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS),
+      user: buildAnalyzeUserPrompt(req),
+      maxTokens: 4000,
+      temperature: 0.2,
+      schema: ANALYZE_SCHEMA(),
+    });
     return parseAnalyzeResponse(raw, req, this.id);
   }
 
   async generateMetadata(req: MetadataRequest): Promise<MetadataResponse> {
-    const raw = await this.chat(METADATA_SYSTEM_PROMPT, buildMetadataUserPrompt(req), 800);
+    const raw = await this.chat({
+      system: METADATA_SYSTEM_PROMPT,
+      user: buildMetadataUserPrompt(req),
+      maxTokens: 800,
+      temperature: 0.7,
+      schema: METADATA_SCHEMA,
+    });
     return parseMetadataResponse(raw, this.id);
   }
+}
+
+function toProviderError(err: unknown, providerId: string): ProviderError {
+  if (err instanceof ProviderError) return err;
+  if (err instanceof Anthropic.APIError && typeof err.status === 'number') {
+    const status = err.status;
+    // The SDK has already retried what is worth retrying; what reaches here is
+    // either terminal (bad key, bad request) or a service still unavailable.
+    const retryable = status === 408 || status === 429 || status >= 500;
+    return new ProviderError(`anthropic returned ${status}: ${err.message.slice(0, 300)}`, providerId, `http_${status}`, retryable);
+  }
+  const message = err instanceof Error ? err.message : String(err);
+  return new ProviderError(`anthropic request failed: ${message}`, providerId, 'network_error', true);
 }

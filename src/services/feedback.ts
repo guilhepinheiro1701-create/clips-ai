@@ -1,0 +1,186 @@
+/**
+ * Recording what users do with clips, and turning it into what the pipeline
+ * learns from (see `src/ai/taste.ts`).
+ *
+ * Recording is best-effort by design: it runs beside a user's action (a
+ * render, a delete, a trim), and a failure to note it must never fail that
+ * action — so every write here swallows its error.
+ */
+import { prisma } from '@/lib/db';
+import { readVodState } from '@/vod/state';
+import { learnEdges, learnTaste, type EdgeHabit, type FeedbackExample, type FeedbackFamily, type TasteModel } from '@/ai/taste';
+import { toJson } from '@/lib/json';
+import { factorLabel } from '@/types';
+
+/** The most recent examples a profile is learned from: taste changes. */
+const HISTORY = 400;
+
+interface ClipForFeedback {
+  id: string;
+  start: number;
+  end: number;
+  project: { userId: string; video?: { vod?: unknown } | null };
+}
+
+function familyOf(clip: ClipForFeedback): FeedbackFamily {
+  const vod = readVodState(clip.project.video?.vod ?? null);
+  return vod ? vod.mode : 'video';
+}
+
+async function scoreOf(clipId: string) {
+  return prisma.clipScore.findUnique({ where: { clipId }, select: { factors: true, total: true } });
+}
+
+function numericFactors(raw: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+  }
+  return out;
+}
+
+async function safely(what: string, fn: () => Promise<unknown>): Promise<void> {
+  try {
+    await fn();
+  } catch (err) {
+    console.warn(`[feedback] could not record ${what}:`, (err as Error).message);
+  }
+}
+
+export const feedbackService = {
+  /** The user rendered it: they want this clip. */
+  async kept(clip: ClipForFeedback): Promise<void> {
+    await safely('kept', async () => {
+      const score = await scoreOf(clip.id);
+      if (!score) return;
+      await prisma.clipFeedback.upsert({
+        where: { clipId_kind: { clipId: clip.id, kind: 'kept' } },
+        create: {
+          userId: clip.project.userId,
+          clipId: clip.id,
+          kind: 'kept',
+          family: familyOf(clip),
+          factors: toJson(numericFactors(score.factors)),
+          scoreTotal: score.total,
+        },
+        update: {},
+      });
+    });
+  },
+
+  /**
+   * The user deleted it. A clip they already rendered is not a rejection —
+   * that is tidying up after exporting — so it is left as kept.
+   */
+  async rejected(clip: ClipForFeedback): Promise<void> {
+    await safely('rejected', async () => {
+      const [score, kept] = await Promise.all([
+        scoreOf(clip.id),
+        prisma.clipFeedback.findUnique({ where: { clipId_kind: { clipId: clip.id, kind: 'kept' } }, select: { id: true } }),
+      ]);
+      if (!score || kept) return;
+      await prisma.clipFeedback.upsert({
+        where: { clipId_kind: { clipId: clip.id, kind: 'rejected' } },
+        create: {
+          userId: clip.project.userId,
+          clipId: clip.id,
+          kind: 'rejected',
+          family: familyOf(clip),
+          factors: toJson(numericFactors(score.factors)),
+          scoreTotal: score.total,
+        },
+        update: {},
+      });
+    });
+  },
+
+  /**
+   * The user moved the clip's edges. The first move remembers where the
+   * pipeline had put them; later moves update how far from there they are.
+   */
+  async trimmed(clip: ClipForFeedback, next: { start: number; end: number }): Promise<void> {
+    await safely('trimmed', async () => {
+      const score = await scoreOf(clip.id);
+      if (!score) return;
+      const existing = await prisma.clipFeedback.findUnique({
+        where: { clipId_kind: { clipId: clip.id, kind: 'trimmed' } },
+        select: { origStart: true, origEnd: true },
+      });
+      const origStart = existing?.origStart ?? clip.start;
+      const origEnd = existing?.origEnd ?? clip.end;
+      const deltas = { startDelta: next.start - origStart, endDelta: next.end - origEnd };
+      await prisma.clipFeedback.upsert({
+        where: { clipId_kind: { clipId: clip.id, kind: 'trimmed' } },
+        create: {
+          userId: clip.project.userId,
+          clipId: clip.id,
+          kind: 'trimmed',
+          family: familyOf(clip),
+          factors: toJson(numericFactors(score.factors)),
+          scoreTotal: score.total,
+          origStart,
+          origEnd,
+          ...deltas,
+        },
+        update: deltas,
+      });
+    });
+  },
+
+  /** What the pipeline should lean toward for this user and kind of source. */
+  async profile(userId: string, family: FeedbackFamily): Promise<LearnedProfile> {
+    const rows = await prisma.clipFeedback.findMany({
+      where: { userId, family },
+      orderBy: { createdAt: 'desc' },
+      take: HISTORY,
+      select: { kind: true, factors: true, startDelta: true, endDelta: true },
+    });
+    const examples: FeedbackExample[] = rows
+      .filter((r) => r.kind === 'kept' || r.kind === 'rejected')
+      .map((r) => ({ kind: r.kind as 'kept' | 'rejected', factors: numericFactors(r.factors) }));
+    const trims = rows
+      .filter((r) => r.kind === 'trimmed' && r.startDelta !== null && r.endDelta !== null)
+      .map((r) => ({ startDelta: r.startDelta!, endDelta: r.endDelta! }));
+    return {
+      family,
+      taste: learnTaste(examples),
+      edges: learnEdges(trims, family),
+      counts: {
+        kept: examples.filter((e) => e.kind === 'kept').length,
+        rejected: examples.filter((e) => e.kind === 'rejected').length,
+        trimmed: trims.length,
+      },
+    };
+  },
+
+  async reset(userId: string): Promise<number> {
+    const { count } = await prisma.clipFeedback.deleteMany({ where: { userId } });
+    return count;
+  },
+};
+
+export interface LearnedProfile {
+  family: FeedbackFamily;
+  taste: TasteModel | null;
+  edges: EdgeHabit | null;
+  counts: { kept: number; rejected: number; trimmed: number };
+}
+
+/** One line for the job log: what was learned, and from how much. */
+export function describeLearned(learned: LearnedProfile): string {
+  const parts: string[] = [];
+  if (learned.taste) {
+    const likes = learned.taste.drivers.map((d) => `${d.direction > 0 ? 'more' : 'less'} ${factorLabel(d.factor).toLowerCase()}`);
+    parts.push(
+      `scores lean toward the ${learned.taste.kept} clips you kept over the ${learned.taste.rejected} you deleted` +
+        (likes.length ? ` (${likes.join(', ')})` : ''),
+    );
+  }
+  if (learned.edges) {
+    const move = (sec: number, early: string, late: string) =>
+      Math.abs(sec) < 0.4 ? null : `${sec < 0 ? early : late} ${Math.abs(sec).toFixed(1)}s`;
+    const edges = [move(learned.edges.startOffset, 'start earlier by', 'start later by'), move(learned.edges.endOffset, 'end earlier by', 'end later by')].filter(Boolean);
+    parts.push(`edges follow your trims on ${learned.edges.examples} clips (${edges.join(', ')})`);
+  }
+  return `Learned from your edits: ${parts.join('; ')}.`;
+}

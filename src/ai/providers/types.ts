@@ -69,6 +69,17 @@ export interface AIProvider {
   generateMetadata(req: MetadataRequest): Promise<MetadataResponse>;
   /** A free-form request whose reply is a JSON object, as raw text. */
   completeJson(req: JsonCompletionRequest): Promise<string>;
+  /**
+   * Whether this provider's configured model can look at images. A request
+   * with images sent to one that cannot has them dropped, not rejected.
+   */
+  supportsVision(): Promise<boolean>;
+}
+
+/** A still frame sent along with a request, for models that can see. */
+export interface RequestImage {
+  data: Buffer;
+  mediaType: 'image/jpeg' | 'image/png';
 }
 
 export interface JsonCompletionRequest {
@@ -78,6 +89,8 @@ export interface JsonCompletionRequest {
   schema?: unknown;
   maxTokens: number;
   temperature?: number;
+  /** Frames to show the model, when it can see. Ignored by text-only models. */
+  images?: RequestImage[];
 }
 
 export interface TranscriptionProvider {

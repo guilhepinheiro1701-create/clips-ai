@@ -381,6 +381,30 @@ the text plainly says.
 Every clip reports why it was picked ("Strong hook", "Clear payoff",
 "Self-contained context"), derived from the same numbers.
 
+### The AI's part
+
+With a model configured, the AI does more than grade clips one at a time:
+
+- **It sees.** For stream moments, models that take images (Claude, GPT-4o and
+  later, Ollama vision models such as `qwen2.5vl` or `llava`) get three small
+  frames — the build-up, the instant chat reacted, the reaction — so a death
+  screen or a victory banner counts as evidence, not only the transcript.
+  Text-only models get the same request without them.
+- **It compares.** After the per-clip pass, the top twelve finalists are shown
+  side by side and ordered. Ranking against each other is far more consistent
+  than absolute marks; the order moves a quarter of the score, and the top
+  pick says so ("Top AI pick").
+- **It learns from you.** Rendering a clip, deleting one, or moving its edges
+  is recorded. Once there are three of each, new projects lean toward the
+  factor profile of what you keep (a few points of score, never more) and
+  start/end where you tend to put them, on sentence edges. Videos, stream
+  Shorts and stream long videos are learned separately. Settings → *Learned
+  from your edits* shows what was learned and resets it.
+
+Stream Shorts without the AI's boundaries end when the streamer's reaction
+does: while their voice stays well above its normal level after the moment,
+the end follows it (up to 25 s past the peak), then lands on a sentence end.
+
 ### Clip selection
 
 Hundreds of high-scoring windows overlap each other. Selection uses maximal
@@ -469,6 +493,7 @@ All optional. Leave blank for demo mode.
 # Analysis — "auto" prefers Anthropic, then OpenAI, then the built-in engine
 AI_PROVIDER="auto"
 ANTHROPIC_API_KEY="sk-ant-..."
+ANTHROPIC_TEXT_MODEL="claude-opus-5-5"   # any current Claude model
 OPENAI_API_KEY="sk-..."
 
 # Transcription — "auto" prefers Deepgram (it diarises natively)
@@ -483,6 +508,13 @@ LOCAL_WHISPER_MODEL="/models/ggml-base.en.bin"
 
 Keys are read only in `src/lib/env.ts`, which is `server-only` — importing it
 from a client component is a build error.
+
+The Anthropic provider uses the official SDK with structured outputs (the reply
+is held to a JSON schema), low effort, and room for the model's thinking. On
+`claude-opus-5-5`, `claude-opus-5`, `claude-sonnet-5-5` and `claude-fable-5-1`
+against api.anthropic.com it also turns on **server-side fallbacks**: when the
+model is overloaded, Anthropic answers from its fallback chain instead of
+failing, so a busy hour does not drop a run to the built-in engine.
 
 ### ffmpeg and rendering
 

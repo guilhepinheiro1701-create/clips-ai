@@ -6,6 +6,7 @@ import { renderSchema } from '@/lib/validation';
 import { renderingService } from '@/services/rendering';
 import { markEdited, requireOwnedClip } from '@/services/projects';
 import { getCapabilities } from '@/ai/registry';
+import { feedbackService } from '@/services/feedback';
 import type { AspectRatio } from '@/types';
 
 export const runtime = 'nodejs';
@@ -31,6 +32,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
   );
   // A clip someone renders is one they want: a re-run of the analysis keeps it.
   await markEdited(clip.id);
+  await feedbackService.kept(clip);
 
   return json({ renderJobId: jobId, created }, { status: created ? 202 : 200 });
 }, { rateLimit: 'render' });

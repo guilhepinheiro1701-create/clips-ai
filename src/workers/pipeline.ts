@@ -41,6 +41,8 @@ import {
 import { round } from '@/lib/utils';
 import { readVodState, vodBounds } from '@/vod/state';
 import { analyzeStream } from '@/vod/analyze';
+import { frameGrabber } from '@/vod/frames';
+import { describeLearned, feedbackService } from '@/services/feedback';
 import { autoShortsCount } from '@/vod/moments';
 import { autoLongCount } from '@/vod/periods';
 import { runVodSteps } from './vod';
@@ -227,37 +229,54 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       ?.status === 'COMPLETED';
 
   await step(ctx, 'analyze', async (report) => {
+    // What this user's earlier picks and trims taught. Best-effort: a profile
+    // that cannot be read means scoring as everyone else gets it.
+    const family = vodState ? vodState.mode : 'video';
+    const learned = await feedbackService.profile(project.userId, family).catch(() => null);
+    if (learned && (learned.taste || learned.edges)) {
+      await logJob(ctx.jobId, 'info', describeLearned(learned), 'analyze');
+    }
     if (vodState) {
       // The stream algorithm's second half: the moments found from chat and
       // audio, fitted to speech, judged by the AI and scored.
       const bounds = vodBounds(vodState.mode, options);
-      const result = await analyzeStream({
-        state: vodState,
-        segments,
-        options,
-        minSec: bounds.minSec,
-        maxSec: bounds.maxSec,
-        target:
-          bounds.target ??
-          (vodState.mode === 'long' ? autoLongCount(vodState.info.durationSec) : autoShortsCount(vodState.info.durationSec)),
-        transcriptionConfidence: transcript?.confidence ?? 0.85,
-        energy,
-        signal: ctx.signal,
-        onProgress: report,
-        onDegraded: (reason) => void noteDegraded(reason),
-      });
-      analysis = result;
-      await logJob(
-        ctx.jobId,
-        'info',
-        `Read ${result.stream.moments} ${vodState.mode === 'long' ? 'period' : 'moment'}${result.stream.moments === 1 ? '' : 's'} of the stream` +
-          (result.stream.judged
-            ? `; the AI judged ${result.stream.judged} and passed on ${result.stream.droppedByAi}.`
-            : '.') +
-          ` ${result.niche.label}: ${result.niche.rationale}`,
-        'analyze',
-      );
-      return;
+      // Frames for a model that can see: the joined file is already on disk
+      // with local storage, and fetched once otherwise.
+      const local = probed.storageKey ? await getStorage().toLocalPath(probed.storageKey).catch(() => null) : null;
+      const grabber = local ? await frameGrabber(local.path, { signal: ctx.signal }) : null;
+      try {
+        const result = await analyzeStream({
+          state: vodState,
+          segments,
+          options,
+          minSec: bounds.minSec,
+          maxSec: bounds.maxSec,
+          target:
+            bounds.target ??
+            (vodState.mode === 'long' ? autoLongCount(vodState.info.durationSec) : autoShortsCount(vodState.info.durationSec)),
+          transcriptionConfidence: transcript?.confidence ?? 0.85,
+          energy,
+          frameAt: grabber?.grab,
+          signal: ctx.signal,
+          onProgress: report,
+          onDegraded: (reason) => void noteDegraded(reason),
+        });
+        analysis = result;
+        await logJob(
+          ctx.jobId,
+          'info',
+          `Read ${result.stream.moments} ${vodState.mode === 'long' ? 'period' : 'moment'}${result.stream.moments === 1 ? '' : 's'} of the stream` +
+            (result.stream.judged
+              ? `; the AI judged ${result.stream.judged} and passed on ${result.stream.droppedByAi}.`
+              : '.') +
+            ` ${result.niche.label}: ${result.niche.rationale}`,
+          'analyze',
+        );
+        return;
+      } finally {
+        await grabber?.dispose();
+        await local?.cleanup();
+      }
     }
 
     const videoAnalysis = await highlightService.analyze({
@@ -267,6 +286,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       options,
       transcriptionConfidence: transcript?.confidence ?? 0.85,
       energy,
+      learned,
       signal: ctx.signal,
       onProgress: report,
       onDegraded: (reason) => void noteDegraded(reason),

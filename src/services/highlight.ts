@@ -19,6 +19,8 @@ import {
 import type { EnergyEnvelope } from '@/video/audio-energy';
 import { scoreCandidate } from '@/ai/scoring';
 import { SELECTION_PRESETS, autoClipCount, selectClips } from '@/ai/selection';
+import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
+import { applyTaste, nudgeWindow, type EdgeHabit, type TasteModel } from '@/ai/taste';
 import { buildDocumentFrequency, generateMetadata, generateReason } from '@/ai/metadata';
 import type {
   ClipCandidate,
@@ -48,6 +50,8 @@ export interface AnalyzeInput {
    * behaviour.
    */
   energy?: EnergyEnvelope;
+  /** What this user's past picks and trims taught (services/feedback). */
+  learned?: { taste: TasteModel | null; edges: EdgeHabit | null } | null;
 }
 
 export interface AnalyzeResult {
@@ -352,6 +356,52 @@ export class HighlightService {
       }
     } else {
       input.onDegraded?.('No LLM configured — clips were scored by the built-in heuristic engine.');
+    }
+
+    input.onProgress?.(0.8);
+
+    // --- 3b. The finalists, compared side by side ---------------------------
+    if (llmRefined) {
+      const finalists = [...candidates].sort((a, b) => b.score.total - a.score.total).slice(0, RANK_LIMIT);
+      try {
+        const standings = await rankWithAI(
+          provider,
+          finalists.map((c, i) => ({ id: `c${i}`, title: c.title, text: c.transcript, durationSec: c.end - c.start })),
+          { mode: 'video', signal: input.signal },
+        );
+        if (standings) {
+          candidates = applyRanking(candidates, new Map(finalists.map((c, i) => [c, standings.get(`c${i}`)!])));
+        }
+      } catch (err) {
+        input.onDegraded?.(`${provider.label} could not compare the finalists (${(err as Error).message}); clips keep their individual scores.`);
+      }
+    }
+
+    // --- 3c. This user's habits -------------------------------------------
+    if (input.learned) {
+      candidates = applyTaste(candidates, input.learned.taste);
+      const edges = input.learned.edges;
+      if (edges) {
+        candidates = candidates.map((c) => {
+          // Action windows are built around a peak, not a sentence; leave them.
+          if (c.origin === 'action') return c;
+          const w = nudgeWindow(c, edges, segments, {
+            lo: 0,
+            hi: videoDurationSec,
+            minSec: options.minDurationSec,
+            maxSec: options.maxDurationSec,
+          });
+          if (w.start === c.start && w.end === c.end) return c;
+          const inside = segments.filter((seg) => seg.end > w.start && seg.start < w.end);
+          return {
+            ...c,
+            ...w,
+            transcript: inside.map((seg) => seg.text).join(' ').replace(/\s+/g, ' ').trim(),
+            segmentIndices: inside.map((seg) => seg.index),
+            thumbnailTime: round(Math.min(w.end - 0.5, Math.max(w.start + 0.5, c.thumbnailTime)), 3),
+          };
+        });
+      }
     }
 
     input.onProgress?.(0.85);
