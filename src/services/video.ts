@@ -227,7 +227,16 @@ export class VideoService {
    */
   async generatePreview(
     videoId: string,
-    options: { signal?: AbortSignal; onProgress?: (f: number) => void } = {},
+    options: {
+      signal?: AbortSignal;
+      onProgress?: (f: number) => void;
+      /**
+       * Write under a new name rather than over the old proxy — for a source
+       * that grew while the editor may still be streaming the old one (which
+       * Windows will not let anything replace).
+       */
+      version?: number;
+    } = {},
   ): Promise<string | null> {
     const video = await prisma.video.findUnique({
       where: { id: videoId },
@@ -243,7 +252,8 @@ export class VideoService {
 
     const { path: localPath, cleanup } = await storage.toLocalPath(video.storageKey);
     const workDir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-preview-'));
-    const outputPath = path.join(workDir, previewFilename());
+    const name = options.version ? previewFilename().replace(/(\.\w+)$/, `-v${options.version}$1`) : previewFilename();
+    const outputPath = path.join(workDir, name);
 
     try {
       await createPreviewProxy(localPath, outputPath, {
@@ -252,7 +262,7 @@ export class VideoService {
         onProgress: options.onProgress,
       });
 
-      const key = storageKeys.video(video.project.userId, video.projectId, previewFilename());
+      const key = storageKeys.video(video.project.userId, video.projectId, name);
       await storage.putFile(key, outputPath, previewContentType());
       await prisma.video.update({ where: { id: videoId }, data: { previewKey: key } });
       return key;

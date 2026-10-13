@@ -90,6 +90,8 @@ let twitch: Server;
 let ollama: Server;
 const judged: string[] = [];
 let userId = '';
+/** The project the first test makes, for the edits that follow. */
+let projectId = '';
 const saved = { ...process.env };
 
 /** A busy-ish chat: two to three messages a second, floods after each moment. */
@@ -259,6 +261,7 @@ describe.runIf(dbUp && hasTools)('a Twitch VOD, end to end', () => {
       },
     });
 
+    projectId = project.id;
     const { job } = await createProcessingJob({ projectId: project.id, vod: true });
     // Hold the job the way a worker does, so a dev server running alongside
     // does not claim it from the queue and run it a second time.
@@ -270,6 +273,8 @@ describe.runIf(dbUp && hasTools)('a Twitch VOD, end to end', () => {
     const result = await runPipeline({ jobId: job.id, projectId: project.id, signal: controller.signal, checkCancelled: async () => {} }).finally(
       () => clearInterval(heartbeat),
     );
+    // Close it as the worker would, so nothing reclaims it afterwards.
+    await prisma.job.update({ where: { id: job.id }, data: { status: 'COMPLETED', dedupeKey: null, finishedAt: new Date() } });
 
     const steps = await prisma.jobStep.findMany({ where: { jobId: job.id }, orderBy: { index: 'asc' } });
     expect(steps.slice(0, 3).map((s) => [s.key, s.status])).toEqual([
@@ -288,7 +293,8 @@ describe.runIf(dbUp && hasTools)('a Twitch VOD, end to end', () => {
     for (const m of MOMENTS) expect(state.moments.some((x) => Math.abs(x.peak - m) <= 5)).toBe(true);
     // Only stretches around moments were downloaded — a fraction of the stream.
     const downloaded = state.sections.reduce((s, x) => s + (x.end - x.start), 0);
-    expect(downloaded).toBeLessThan(DURATION * 0.5);
+    // Each moment comes with 90 s before and 60 s after, for the editor.
+    expect(downloaded).toBeLessThan(DURATION * 0.6);
     // Joining adds a fraction of a second at each seam (audio priming).
     expect(Math.abs(video.durationSec - downloaded)).toBeLessThan(2);
     expect(video.status).toBe('READY');
@@ -303,11 +309,109 @@ describe.runIf(dbUp && hasTools)('a Twitch VOD, end to end', () => {
       const vodEnd = toVodTime(state.sections, c.end)!;
       // Each clip holds one of the planted moments.
       expect(MOMENTS.some((m) => vodStart <= m + 1 && vodEnd >= m + 2)).toBe(true);
-      expect(c.score?.version).toBe('stream-v1');
+      expect(c.score?.version).toBe('stream-v2');
       expect(c.title).toBe('Chat explodiu');
       expect(c.thumbnailKey).toBeTruthy();
     }
     // A game category: the reframe step ran with the gameplay profile.
     expect(logs.join('\n')).toMatch(/Live stream \(gameplay\)/);
   }, 900_000);
+
+  /** Run a VOD edit job the way the worker would, holding it against a dev server. */
+  async function runEdit(payload: import('@/services/jobs').VodEditPayload) {
+    const { createVodEditJob } = await import('@/services/jobs');
+    const { runVodEdit } = await import('@/workers/vod-edit');
+    const { job } = await createVodEditJob(projectId, payload);
+    await prisma.job.update({ where: { id: job.id }, data: { status: 'RUNNING', lockedBy: 'vitest', heartbeatAt: new Date() } });
+    const result = await runVodEdit({ jobId: job.id, projectId, signal: new AbortController().signal, checkCancelled: async () => {} });
+    await prisma.job.update({ where: { id: job.id }, data: { status: 'COMPLETED', dedupeKey: null } });
+    const steps = await prisma.jobStep.findMany({ where: { jobId: job.id }, orderBy: { index: 'asc' } });
+    return { result, steps, jobId: job.id };
+  }
+
+  it('extends a clip past what was downloaded, without moving any other clip', async () => {
+    expect(projectId).toBeTruthy();
+    const { readVodState } = await import('@/vod/state');
+    const { toVodTime } = await import('@/vod/clock');
+    const before = await prisma.video.findUniqueOrThrow({ where: { projectId } });
+    const state = readVodState(before.vod)!;
+    const clips = await prisma.clip.findMany({ where: { projectId }, orderBy: { index: 'asc' } });
+    const target = clips[0];
+    const others = clips.slice(1).map((c) => ({ id: c.id, start: c.start, end: c.end }));
+    const vodStart = toVodTime(state.sections, target.start)!;
+    const vodEnd = toVodTime(state.sections, target.end)!;
+    const segmentsBefore = await prisma.transcriptSegment.count({ where: { transcript: { videoId: before.id } } });
+
+    // 150 s earlier is well past the 90 s downloaded before the moment.
+    const { result, steps } = await runEdit({ kind: 'extend', clipId: target.id, before: 150, after: 20 });
+    expect(result.fetched).toBe(true);
+    expect(steps.map((s) => [s.key, s.status])).toEqual([
+      ['vod_more', 'COMPLETED'],
+      ['vod_more_clip', 'COMPLETED'],
+    ]);
+
+    const after = await prisma.video.findUniqueOrThrow({ where: { projectId } });
+    const next = readVodState(after.vod)!;
+    expect(next.sections).toHaveLength(state.sections.length + 1);
+    expect(after.durationSec).toBeGreaterThan(before.durationSec + 150);
+    expect(after.storageKey).not.toBe(before.storageKey);
+    expect(after.previewKey).toBeTruthy();
+    expect(await prisma.transcriptSegment.count({ where: { transcript: { videoId: after.id } } })).toBeGreaterThan(segmentsBefore);
+
+    const moved = await prisma.clip.findUniqueOrThrow({ where: { id: target.id } });
+    const section = next.sections.at(-1)!;
+    expect(moved.start).toBeGreaterThanOrEqual(section.start);
+    expect(moved.end).toBeLessThanOrEqual(section.end + 0.01);
+    // Same moment, now 150 s earlier and 20 s later, on the broadcast's clock.
+    expect(toVodTime(next.sections, moved.start)!).toBeCloseTo(Math.max(0, vodStart - 150), 0);
+    expect(toVodTime(next.sections, moved.end)!).toBeCloseTo(vodEnd + 20, 0);
+    expect(moved.untouched).toBe(false);
+    expect(moved.thumbnailKey).toBeTruthy();
+    expect(Array.isArray(moved.captions)).toBe(true);
+
+    // Nothing else moved.
+    for (const o of others) {
+      const c = await prisma.clip.findUniqueOrThrow({ where: { id: o.id } });
+      expect([c.start, c.end]).toEqual([o.start, o.end]);
+    }
+
+    // The source really holds that part of the broadcast where the map says.
+    const { probeMedia } = await import('@/video/ffmpeg');
+    const { getStorage } = await import('@/storage');
+    const { path: local, cleanup } = await getStorage().toLocalPath(after.storageKey!);
+    try {
+      expect((await probeMedia(local)).durationSec).toBeCloseTo(after.durationSec, 0);
+    } finally {
+      await cleanup();
+    }
+  }, 600_000);
+
+  it('makes a clip of a moment the analysis passed over, and of any point of the stream', async () => {
+    const { readVodState } = await import('@/vod/state');
+    const { toVodTime } = await import('@/vod/clock');
+    const state = readVodState((await prisma.video.findUniqueOrThrow({ where: { projectId } })).vod)!;
+    const count = await prisma.clip.count({ where: { projectId } });
+
+    // The fourth planted moment was found but not picked (three clips asked for).
+    const unpicked = state.moments.find((m) => Math.abs(m.peak - MOMENTS[3]) <= 5)!;
+    expect(unpicked).toBeTruthy();
+    const one = await runEdit({ kind: 'clipAt', vodTime: unpicked.peak, momentId: unpicked.id });
+    const made = await prisma.clip.findUniqueOrThrow({ where: { id: one.result.clipId }, include: { score: true } });
+    const fresh = readVodState((await prisma.video.findUniqueOrThrow({ where: { projectId } })).vod)!;
+    const at = toVodTime(fresh.sections, made.start)!;
+    expect(at).toBeLessThan(MOMENTS[3] + 1);
+    expect(toVodTime(fresh.sections, made.end)!).toBeGreaterThan(MOMENTS[3] + 2);
+    expect(made.score?.version).toBe('stream-v2');
+    expect(made.untouched).toBe(false);
+
+    // A point nobody flagged: 10:30, in the middle of nothing.
+    const two = await runEdit({ kind: 'clipAt', vodTime: 630, momentId: null });
+    const free = await prisma.clip.findUniqueOrThrow({ where: { id: two.result.clipId } });
+    const last = readVodState((await prisma.video.findUniqueOrThrow({ where: { projectId } })).vod)!;
+    const freeAt = toVodTime(last.sections, free.start)!;
+    expect(freeAt).toBeLessThan(630);
+    expect(toVodTime(last.sections, free.end)!).toBeGreaterThan(630);
+    expect(last.moments.some((m) => m.id.startsWith('u') && Math.abs(m.peak - 630) < 1)).toBe(true);
+    expect(await prisma.clip.count({ where: { projectId } })).toBe(count + 2);
+  }, 600_000);
 });

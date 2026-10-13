@@ -52,7 +52,7 @@ export function autoLongCount(durationSec: number): number {
 
 export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { moments: VodMoment[]; periods: Period[]; boundaries: number[] } {
   const steps = Math.max(1, Math.ceil(timeline.durationSec / STEP));
-  const curve = hypeCurve(timeline, options.lagSec);
+  const curve = hypeCurve(timeline, options.lagSec, options.chapters);
   const perStep = (series: number[] | null, reduce: 'mean' | 'max' = 'mean') =>
     series ? coarsen(series, timeline.binSec, steps, reduce) : null;
 

@@ -31,9 +31,39 @@ export function toStreamDto(state: VodState) {
       chapter: m.chapter,
       label: m.label ?? null,
       downloaded: downloaded.has(m.id),
+      /** Added by the user from the timeline, not found by the algorithm. */
+      userAdded: m.id.startsWith('u'),
+      /** Why it was picked, in plain terms, strongest first. */
+      reasons: momentReasons(m),
+      chatSample: m.chatSample.slice(0, 3),
     })),
+    viewerClips: state.viewerClips?.length ?? null,
     sections: state.sections,
   };
 }
 
 export type StreamDto = ReturnType<typeof toStreamDto>;
+
+const KIND: Record<string, string> = {
+  laugh: 'chat laughing',
+  hype: 'chat hyped',
+  shock: 'chat shocked',
+  fail: 'a fail',
+  cringe: 'a cringe moment',
+};
+
+/** The signals behind a moment, as short phrases, strongest first. */
+export function momentReasons(m: VodState['moments'][number]): string[] {
+  const s = m.signals;
+  const out: Array<[number, string]> = [];
+  if (s.viewerClips) out.push([10, `clipped by ${s.viewerClips} viewer${s.viewerClips === 1 ? '' : 's'}`]);
+  if (s.chatZ >= 2) out.push([s.chatZ, s.chatZ >= 5 ? 'chat exploded' : 'chat picked up']);
+  if (s.dominant) out.push([s.reactionZ, KIND[s.dominant] ?? s.dominant]);
+  if (s.clipRequests) out.push([3 + s.clipRequests, `${s.clipRequests} "clip it"`]);
+  if (s.consensus >= 0.4) out.push([s.consensus * 6, 'chat in unison']);
+  if ((s.excitedShare ?? 0) >= 0.25) out.push([3, 'chat shouting']);
+  if (Math.max(s.audioZ, s.onsetZ ?? 0) >= 2) out.push([Math.max(s.audioZ, s.onsetZ ?? 0), 'streamer got loud']);
+  if ((s.motionZ ?? 0) >= 2.5) out.push([s.motionZ ?? 0, 'action on screen']);
+  if ((s.noiseShare ?? 0) >= 0.3) out.push([0, 'lots of alerts in chat']);
+  return out.sort((a, b) => b[0] - a[0]).map(([, text]) => text).slice(0, 4);
+}

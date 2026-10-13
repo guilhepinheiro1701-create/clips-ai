@@ -135,7 +135,7 @@ describe('stream analysis', () => {
     expect(a.end).toBeGreaterThan(83);
     expect(b.start).toBeLessThan(230);
     expect(b.end).toBeGreaterThan(233);
-    expect(a.score.version).toBe('stream-v1');
+    expect(a.score.version).toBe('stream-v2');
     expect(a.score.factors.chatSurge).toBeGreaterThan(0.7);
     expect(a.score.highlights).toContain('Chat exploded');
     expect(a.origin).toBe('stream');

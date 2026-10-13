@@ -12,7 +12,7 @@
 import { ClipStatus, NotificationLevel, ProjectStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { AppError } from '@/lib/errors';
-import { getStorage, storageKeys } from '@/storage';
+import { getStorage } from '@/storage';
 import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -24,22 +24,16 @@ import { transcriptionService, inferSpeakerTurns } from '@/services/transcriptio
 import { highlightService } from '@/services/highlight';
 import { notificationService } from '@/services/notifications';
 import { usageService } from '@/services/usage';
-import { detectScenes, extractFrame, hasFfmpeg } from '@/video/ffmpeg';
+import { detectScenes, hasFfmpeg } from '@/video/ffmpeg';
 import { getSubjectDetector } from '@/video/subject';
-import { fromJsonOr } from '@/lib/json';
 import { nicheProfile } from '@/ai/niche';
-import { planAutoZoom, type ZoomPlan } from '@/ai/zoom';
 import { sampleAudioEnergy, type EnergyEnvelope } from '@/video/audio-energy';
-import { detectFacecam, insideRegion, type FacecamRegion } from '@/video/facecam';
-import { DEFAULT_CAM_SHARE, layoutSupported } from '@/lib/layout';
-import { planReframe } from '@/video/reframe';
+import { detectFacecam, type FacecamRegion } from '@/video/facecam';
 import { CommandCancelledError } from '@/video/process';
-import { buildClipCaptions } from '@/lib/captions/build';
 import { getPresetConfig } from '@/lib/captions/presets';
 import {
   DEFAULT_PROCESSING_OPTIONS,
   type ClipCandidate,
-  type PipelineStepKey,
   type ProcessingOptions,
   type Scene,
   type TranscriptSegmentData,
@@ -50,6 +44,7 @@ import { analyzeStream } from '@/vod/analyze';
 import { autoShortsCount } from '@/vod/moments';
 import { autoLongCount } from '@/vod/periods';
 import { runVodSteps } from './vod';
+import { captionClip, frameClip, thumbnailClip } from './clip-finish';
 
 export interface PipelineResult {
   clipsCreated: number;
@@ -224,6 +219,13 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     | Awaited<ReturnType<typeof analyzeStream>>
     | undefined;
 
+  // The analysis lives only in memory. A run resumed after it finished but
+  // before the clips were written has nothing to write them from, so in that
+  // case it runs again rather than being skipped as done.
+  const clipsWritten =
+    (await prisma.jobStep.findUnique({ where: { jobId_key: { jobId: ctx.jobId, key: 'clips' } }, select: { status: true } }))
+      ?.status === 'COMPLETED';
+
   await step(ctx, 'analyze', async (report) => {
     if (vodState) {
       // The stream algorithm's second half: the moments found from chat and
@@ -302,7 +304,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           : '.'),
       'analyze',
     );
-  });
+  }, { skipIfCompleted: clipsWritten });
 
   // The analysis step covers scoring and highlight detection; mark them so the
   // UI checklist reflects that the work genuinely happened.
@@ -328,7 +330,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
   });
 
   const selected: ClipCandidate[] = analysis?.selected ?? [];
-  if (!selected.length) {
+  if (!selected.length && !clipsWritten) {
     throw new AppError(
       'analysis_failed',
       'No clip met the selection criteria. Try a wider duration range or a lower selection intensity.',
@@ -475,107 +477,22 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
         await ctx.checkCancelled();
         const clip = clips[i];
 
-        let detections: Awaited<ReturnType<typeof detector.detect>> = [];
-        try {
-          detections = await detector.detect({
-            filePath: localPath,
-            start: clip.start,
-            duration: clip.end - clip.start,
-            fps: 2,
-            signal: ctx.signal,
-          });
-        } catch (err) {
-          if (err instanceof CommandCancelledError) throw err;
-          await noteDegraded(
-            `Subject detection failed for one clip (${(err as Error).message}) — that clip uses a centred crop.`,
-          );
-        }
-
-        // The cam has a panel of its own; the crop follows everything else.
-        if (facecam) {
-          const cam = facecam;
-          detections = detections.filter((d) => !insideRegion(d.x, d.y, cam, probed.width!, probed.height!));
-        }
-
-        // A talking head and a gameplay capture want opposite tracking: one
-        // should hold still and ignore small movement, the other has to keep
-        // up or it frames the wrong half of the screen. Falls back to the
-        // reframer's own defaults when no niche was established.
+        // A talking head and a gameplay capture want opposite tracking; falls
+        // back to the reframer's own defaults when no niche was established.
         const profile =
-          analysis?.niche.applied && analysis.niche.niche !== 'unknown'
-            ? nicheProfile(analysis.niche.niche)
-            : null;
-        const framing = profile?.reframe ?? null;
-
-        const plan = planReframe({
-          aspectRatio: options.aspectRatio,
+          analysis?.niche.applied && analysis.niche.niche !== 'unknown' ? nicheProfile(analysis.niche.niche) : null;
+        await frameClip({
+          clip,
+          localPath,
           sourceWidth: probed.width,
           sourceHeight: probed.height,
-          detections,
-          start: clip.start,
-          end: clip.end,
-          ...(framing ? { smoothing: framing.responsiveness, tolerancePx: framing.tolerancePx } : {}),
-        });
-
-        // Plan the punch-ins from the clip's own loudness. Failing here costs
-        // the zoom, not the clip, so it never takes the render down with it.
-        let autoZoom: ZoomPlan | null = null;
-        if (profile) {
-          try {
-            const envelope = await sampleAudioEnergy({
-              filePath: localPath,
-              start: clip.start,
-              duration: clip.end - clip.start,
-              signal: ctx.signal,
-            });
-            const planned = planAutoZoom({
-              start: clip.start,
-              end: clip.end,
-              envelope: { ...envelope, startSec: clip.start },
-              style: profile.zoom,
-              sceneCuts: scenes.map((s) => s.start),
-            });
-            if (planned.keyframes.length) autoZoom = planned;
-          } catch (err) {
-            if (err instanceof CommandCancelledError) throw err;
-            await noteDegraded(
-              `Auto-zoom could not be planned for one clip (${(err as Error).message}) — it renders without it.`,
-            );
-          }
-        }
-
-        // The cam region is kept even when the layout is full frame, so the
-        // editor can offer the split without detecting again.
-        const layoutState = facecam
-          ? {
-              facecam: { x: facecam.x, y: facecam.y, w: facecam.w, h: facecam.h },
-              ...(layoutSupported(options.aspectRatio)
-                ? {
-                    layout: {
-                      kind: 'split',
-                      cam: { x: facecam.x, y: facecam.y, w: facecam.w, h: facecam.h },
-                      camShare: DEFAULT_CAM_SHARE,
-                      camPosition: 'top',
-                    },
-                  }
-                : {}),
-            }
-          : {};
-
-        await prisma.clip.update({
-          where: { id: clip.id },
-          data: {
-            reframe: plan as unknown as object,
-            ...(autoZoom || facecam
-              ? {
-                  editorState: {
-                    ...(fromJsonOr<Record<string, unknown>>(clip.editorState, {})),
-                    ...(autoZoom ? { autoZoom: { keyframes: autoZoom.keyframes, punches: autoZoom.punches } } : {}),
-                    ...layoutState,
-                  } as unknown as object,
-                }
-              : {}),
-          },
+          options,
+          profile,
+          facecam,
+          scenes,
+          detector,
+          signal: ctx.signal,
+          noteDegraded,
         });
 
         await report((i + 1) / clips.length);
@@ -600,14 +517,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       await ctx.checkCancelled();
       const clip = clips[i];
 
-      const cues = buildClipCaptions(segments, clip.start, clip.end, captionStyle, {
-        keywords: clip.keywords,
-      });
-
-      await prisma.clip.update({
-        where: { id: clip.id },
-        data: { captions: cues as unknown as object },
-      });
+      await captionClip(clip, segments, captionStyle);
       await report((i + 1) / clips.length);
     }
     await logJob(ctx.jobId, 'info', `Generated captions for ${clips.length} clips.`, 'captions');
@@ -639,25 +549,15 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       for (let i = 0; i < clips.length; i++) {
         await ctx.checkCancelled();
         const clip = clips[i];
-        const framePath = path.join(workDir, `clip-${clip.id}.jpg`);
-
-        try {
-          await extractFrame(localPath, framePath, clip.thumbnailTime || clip.start + 1, {
-            width: 640,
-            signal: ctx.signal,
-          });
-          const key = storageKeys.clip(project.userId, project.id, clip.id, 'thumb.jpg');
-          await storage.putFile(key, framePath, 'image/jpeg');
-          await prisma.clip.update({
-            where: { id: clip.id },
-            data: { thumbnailKey: key, status: ClipStatus.READY },
-          });
-        } catch (err) {
-          if (err instanceof CommandCancelledError) throw err;
-          // A missing thumbnail must not hold back a perfectly good clip.
-          await prisma.clip.update({ where: { id: clip.id }, data: { status: ClipStatus.READY } });
-          await noteDegraded(`Thumbnail generation failed for one clip: ${(err as Error).message}`);
-        }
+        await thumbnailClip({
+          clip,
+          localPath,
+          workDir,
+          userId: project.userId,
+          projectId: project.id,
+          signal: ctx.signal,
+          noteDegraded,
+        });
 
         await report((i + 1) / clips.length);
       }

@@ -219,6 +219,27 @@ then downloaded at full quality and joined, so an eight-hour VOD costs minutes
 of download. With an AI model configured, each moment is judged (keep or drop,
 where to cut, a title) with chat's own messages as evidence.
 
+What a moment is found from, each against the stream's own normal and
+weighted by what is on (a game leans on voice and picture, Just Chatting on
+the room):
+
+- chat volume and distinct chatters; what chat typed (laughter, hype, shock,
+  fails, "clip it"); everyone typing the same thing; typed shouting (CAPS, "!!!");
+- the streamer's loudness, and sudden shouts out of a quiet patch;
+- the picture changing (a fight, a death screen, a switch to a browser);
+- clips viewers made of the broadcast, when the platform lists them;
+- after download, the streamer's own words around it ("clip that", "no way",
+  "meu deus", "chat, did you see that");
+- and against: alerts, bits, sub and raid trains, giveaway entries and
+  commands, which are counted apart so a donation train is not a moment.
+
+The project page lists every moment found and why, and any of them — or any
+point you click on the chart — can be made into a clip. In the editor, a stream
+clip is trimmed freely within the part of the broadcast downloaded around it
+(90 s before, 60 s after), and the **Extend** buttons reach past that: the
+missing part of the stream is fetched, transcribed and added, and the clip moves
+onto it. Nothing else in the project shifts.
+
 Kick sits behind Cloudflare and needs yt-dlp's browser impersonation:
 `pip install -U "yt-dlp[default,curl-cffi]"`, or the standalone `yt-dlp.exe`,
 which includes it. Settings → Server capabilities shows whether you have it.

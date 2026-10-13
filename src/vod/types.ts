@@ -23,6 +23,8 @@ export interface VodInfo {
   url: string;
   title: string;
   channel: string | null;
+  /** The channel's URL name (Twitch login, Kick slug), which APIs are keyed by. */
+  channelSlug?: string | null;
   /** Kick's numeric channel id; it is what the chat history is keyed by. */
   channelId: string | null;
   durationSec: number;
@@ -42,6 +44,16 @@ export interface ChatMessage {
   text: string;
   /** Emote names the platform marked up as emotes (not plain-text 7TV ones). */
   emotes?: string[];
+}
+
+/** A clip someone made of the broadcast, placed on the VOD's clock. */
+export interface ViewerClip {
+  start: number;
+  end: number;
+  views: number;
+  title: string;
+  /** Whether the platform gave the offset, or it was worked out from when the clip was made. */
+  exact: boolean;
 }
 
 export interface ChatFetchResult {
@@ -71,6 +83,15 @@ export interface VodTimeline {
   reactions: Record<ReactionKind, number[]> | null;
   /** Share of a bin's messages that repeat the bin's most common message (0-1). */
   consensus: number[] | null;
+  /**
+   * Messages about the channel rather than the content — bits, subs, raids,
+   * giveaway entries, commands. Kept out of every count above.
+   */
+  noise: number[] | null;
+  /** Messages shouting in text (capitals, "!!!") that carry no emote reaction. */
+  excited: number[] | null;
+  /** Viewer-made clips covering each bin, weighted by their views. */
+  viewerClips: number[] | null;
   /** Loudness per bin in dBFS (RMS), or null when the audio was not scanned. */
   loudness: number[] | null;
   /**
@@ -99,7 +120,19 @@ export interface VodMoment {
     clipRequests: number;
     consensus: number;
     dominant: ReactionKind | null;
+    /** Viewer-made clips overlapping the moment, and their total views. */
+    viewerClips?: number;
+    viewerClipViews?: number;
+    /** z of picture change and of sudden loudness (a shout out of quiet). */
+    motionZ?: number;
+    onsetZ?: number;
+    /** Share of chat that was alerts, bits, raids or commands (0-1). */
+    noiseShare?: number;
+    /** Share of chat shouting in capitals or "!!!" (0-1). */
+    excitedShare?: number;
   };
+  /** The title of the most-viewed viewer clip of this moment, if any. */
+  viewerClipTitle?: string | null;
   /** The chapter (game/category) the moment falls in. */
   chapter: string | null;
   /** A few chat lines from just after the moment, for context. */
@@ -145,4 +178,8 @@ export interface VodState {
   chart: VodChart | null;
   moments: VodMoment[];
   sections: VodSection[];
+  /** Clips viewers made of the broadcast, when the platform would list them. */
+  viewerClips?: ViewerClip[];
+  /** The quality the moments were downloaded at, so added pieces match. */
+  quality?: { selector: string; height: number | null } | null;
 }

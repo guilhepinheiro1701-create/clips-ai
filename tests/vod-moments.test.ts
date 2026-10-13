@@ -153,7 +153,7 @@ describe('stream moments (Shorts)', () => {
     const { moments, curve } = findShortsMoments(tl, {
       minSec: 20, maxSec: 60, target: 4, lagSec: 8, chapters: [], messages: null,
     });
-    expect(curve.sources).toEqual({ chat: false, audio: true });
+    expect(curve.sources).toMatchObject({ chat: false, audio: true });
     const top = moments.slice(0, 4).map((m) => m.peak).sort((a, b) => a - b);
     top.forEach((peak, i) => expect(Math.abs(peak - events[i])).toBeLessThanOrEqual(4));
   });

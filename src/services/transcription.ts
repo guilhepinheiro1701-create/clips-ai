@@ -37,32 +37,101 @@ export class TranscriptionService {
     const { path: audioPath, cleanup } = await storage.toLocalPath(video.audioKey);
 
     try {
-      const { provider, fallback } = resolveTranscriptionProvider();
-      const request = {
-        audioPath,
-        language: options.language,
-        durationSec: video.durationSec,
-        onProgress: options.onProgress,
-        signal: options.signal,
-      };
-
-      try {
-        return await provider.transcribe(request);
-      } catch (err) {
-        if (options.signal?.aborted) throw err;
-        if (provider.id === fallback.id) throw err;
-
-        const reason =
-          err instanceof ProviderError
-            ? `${provider.label} failed (${err.code}): ${err.message}`
-            : `${provider.label} failed: ${(err as Error).message}`;
-        options.onFallback?.(reason);
-
-        return await fallback.transcribe(request);
-      }
+      return await this.transcribeFile(audioPath, video.durationSec, options);
     } finally {
       await cleanup();
     }
+  }
+
+  /**
+   * Transcribe an audio file on disk, with the same fallback as above. Used
+   * directly for a piece of a stream fetched after the pipeline ran.
+   */
+  async transcribeFile(audioPath: string, durationSec: number, options: TranscribeOptions): Promise<TranscriptResult> {
+    const { provider, fallback } = resolveTranscriptionProvider();
+    const request = {
+      audioPath,
+      language: options.language,
+      durationSec,
+      onProgress: options.onProgress,
+      signal: options.signal,
+    };
+
+    try {
+      return await provider.transcribe(request);
+    } catch (err) {
+      if (options.signal?.aborted) throw err;
+      if (provider.id === fallback.id) throw err;
+
+      const reason =
+        err instanceof ProviderError
+          ? `${provider.label} failed (${err.code}): ${err.message}`
+          : `${provider.label} failed: ${(err as Error).message}`;
+      options.onFallback?.(reason);
+
+      return await fallback.transcribe(request);
+    }
+  }
+
+  /**
+   * Add segments to a video's transcript, after the ones already there —
+   * a piece of the stream joined onto the source later. Times are already
+   * on the source's clock. Creates the transcript if there is none.
+   */
+  async appendSegments(
+    videoId: string,
+    segments: TranscriptSegmentData[],
+    meta: Pick<TranscriptResult, 'language' | 'provider' | 'model' | 'confidence'>,
+  ): Promise<number> {
+    if (!segments.length) return 0;
+    return prisma.$transaction(async (tx) => {
+      let transcript = await tx.transcript.findUnique({ where: { videoId }, include: { speakers: true } });
+      if (!transcript) {
+        transcript = await tx.transcript.create({
+          data: { videoId, language: meta.language, provider: meta.provider, model: meta.model, confidence: meta.confidence },
+          include: { speakers: true },
+        });
+      }
+      const last = await tx.transcriptSegment.findFirst({
+        where: { transcriptId: transcript.id },
+        orderBy: { index: 'desc' },
+        select: { index: true },
+      });
+      const base = (last?.index ?? -1) + 1;
+
+      const speakerIdByKey = new Map(transcript.speakers.map((s) => [s.key, s.id]));
+      for (const key of new Set(segments.map((s) => s.speaker).filter((k): k is string => Boolean(k)))) {
+        if (speakerIdByKey.has(key)) continue;
+        const row = await tx.speaker.create({
+          data: {
+            transcriptId: transcript.id,
+            key,
+            label: `Speaker ${speakerIdByKey.size + 1}`,
+            color: SPEAKER_COLORS[speakerIdByKey.size % SPEAKER_COLORS.length],
+          },
+        });
+        speakerIdByKey.set(key, row.id);
+      }
+
+      await tx.transcriptSegment.createMany({
+        data: segments.map((seg, i) => ({
+          transcriptId: transcript.id,
+          speakerId: seg.speaker ? speakerIdByKey.get(seg.speaker) ?? null : null,
+          index: base + i,
+          start: seg.start,
+          end: seg.end,
+          text: seg.text,
+          confidence: seg.confidence,
+          words: toJsonOrUndefined(seg.words),
+        })),
+      });
+      const text = segments.map((s) => s.text).join(' ');
+      await tx.transcript.update({
+        where: { id: transcript.id },
+        data: { fullText: `${transcript.fullText} ${text}`.trim().slice(0, 1_000_000) },
+      });
+      return segments.length;
+    });
   }
 
   /** Persist a transcript, replacing any previous one for the video. */

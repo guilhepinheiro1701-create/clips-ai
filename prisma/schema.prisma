@@ -53,6 +53,9 @@ enum VideoSource {
 enum JobType {
   VIDEO_PROCESSING
   RENDER
+  /// Fetching more of a stream VOD after processing: extending a clip past
+  /// its downloaded stretch, or making a clip from any point of the stream.
+  VOD_EDIT
 }
 
 enum JobStatus {

@@ -62,7 +62,7 @@ export async function fetchKickChat(options: KickChatOptions): Promise<ChatFetch
     )}`;
 
   // Find a getter Kick answers. The first request doubles as the probe.
-  const getters = options.getters ?? [fetchGetter(), pythonGetter()];
+  const getters = options.getters ?? defaultKickGetters();
   let getter: HttpGetter | null = null;
   const refusals: string[] = [];
   for (const candidate of getters) {
@@ -176,6 +176,11 @@ export function cleanKickContent(content: string): { text: string; emotes: strin
     .replace(/\s+/g, ' ')
     .trim();
   return { text, emotes };
+}
+
+/** A plain client first, then yt-dlp's impersonating one. */
+export function defaultKickGetters(): HttpGetter[] {
+  return [fetchGetter(), pythonGetter()];
 }
 
 function looksLikeJson(body: string): boolean {

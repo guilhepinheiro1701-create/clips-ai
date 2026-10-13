@@ -149,3 +149,37 @@ export const CHAT_BOTS = new Set([
 export function withoutBots<T extends { user: string }>(messages: T[]): T[] {
   return messages.filter((m) => !CHAT_BOTS.has(m.user.toLowerCase()));
 }
+
+/**
+ * Chat that is about the channel, not the content: bits and cheers, sub and
+ * gift thank-yous, raid trains, giveaway entries, bot commands. These spike
+ * hard and mean nothing about what happened on stream — a donation alert gets
+ * fifty "W"s whatever was on screen — so they are counted apart and push the
+ * score of a moment down rather than up.
+ */
+const NOISE_PATTERNS: RegExp[] = [
+  /^!/, // !enter, !drop, !points — commands
+  /\bcheer\d+\b/i, // Twitch bits
+  /\b(?:\w+)?raid(?:ers?|ing)?\b/i,
+  /\b(?:gift(?:ed)?|subbed|subscribed|resub|prime sub|hype ?train|bits)\b/i,
+  /\b(?:thanks?|ty|valeu|obrigad[oa]|gracias)\s+(?:(?:for|pelo|pela|pelos|por)\s+)?(?:the\s+|o\s+|a\s+|el\s+|la\s+)?(?:sub|gift|bits|follow|raid|dono|donation|doa[cç][aã]o|donaci[oó]n)/i,
+  /\b(?:giveaway|sorteio|sorteo)\b/i,
+  /^\s*@\w+\s*$/, // just a mention
+];
+
+export function isNoiseMessage(text: string): boolean {
+  return NOISE_PATTERNS.some((re) => re.test(text));
+}
+
+/**
+ * Shouting in text: mostly capitals, or a run of exclamation marks. Typed
+ * excitement survives where emotes do not — someone writing "WHAT WAS THAT"
+ * is reacting as hard as a KEKW.
+ */
+export function isExcitedMessage(text: string): boolean {
+  if (/!{2,}/.test(text)) return true;
+  const letters = text.replace(/[^\p{L}]/gu, '');
+  if (letters.length < 4) return false;
+  const upper = letters.replace(/[^\p{Lu}]/gu, '').length;
+  return upper / letters.length >= 0.75;
+}

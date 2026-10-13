@@ -10,18 +10,25 @@
  * Twitch chapters run underneath as a strip, so "the spike was in the
  * VALORANT part" reads off the page.
  */
-import { Area, AreaChart, CartesianGrid, ReferenceArea, XAxis, YAxis } from 'recharts';
-import { Clock, ExternalLink, MessagesSquare, Sparkles, Timer } from 'lucide-react';
+import { useState } from 'react';
+import Link from 'next/link';
+import { Area, AreaChart, CartesianGrid, ReferenceArea, ReferenceLine, XAxis, YAxis } from 'recharts';
+import { Clock, ExternalLink, MessagesSquare, MousePointerClick, Plus, Sparkles, Timer, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Progress } from '@/components/ui/progress';
+import { Spinner } from '@/components/ui/spinner';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
 import { Badge } from '@/components/ui/badge';
-import { formatStreamTime } from '@/vod/clock';
+import { formatStreamTime, streamLinkAt } from '@/vod/clock';
+import { useStreamClip } from './use-stream-clip';
 import { VOD_PLATFORM_LABELS } from '@/vod/url';
 import type { StreamDto } from '@/vod/dto';
 import { PlatformMark } from './platform-mark';
 import { cn } from '@/lib/utils';
 
 export interface ClipOnStream {
+  id: string;
   index: number;
   title: string;
   vodStart: number;
@@ -30,8 +37,26 @@ export interface ClipOnStream {
 
 const CHAPTER_TONES = ['bg-muted', 'bg-muted/50'];
 
-export function VodTimeline({ stream, clips }: { stream: StreamDto; clips: ClipOnStream[] }) {
+export function VodTimeline({
+  projectId,
+  stream,
+  clips,
+  onChanged,
+}: {
+  projectId: string;
+  stream: StreamDto;
+  clips: ClipOnStream[];
+  /** A clip was added: the page reloads its clips. */
+  onChanged: () => void;
+}) {
   const chart = stream.chart;
+  // A point picked on the chart, to make a clip at.
+  const [picked, setPicked] = useState<number | null>(null);
+  const streamClip = useStreamClip(projectId, () => {
+    setPicked(null);
+    onChanged();
+  });
+  const ready = stream.sections.length > 0;
   const hasChat = Boolean(chart?.chat);
   const series = chart ? (chart.chat ?? chart.hype) : [];
   const data = series.map((v, i) => ({ t: i * (chart?.binSec ?? 1), v }));
@@ -93,8 +118,20 @@ export function VodTimeline({ stream, clips }: { stream: StreamDto; clips: ClipO
 
         {chart && data.length > 1 ? (
           <div className="space-y-1.5">
-            <ChartContainer config={config} className="aspect-auto h-44 w-full">
-              <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+            <ChartContainer config={config} className={cn('aspect-auto h-44 w-full', ready && 'cursor-crosshair')}>
+              <AreaChart
+                data={data}
+                margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
+                onClick={(e) => {
+                  if (!ready || streamClip.busy) return;
+                  // The point under the pointer, by index into the data (the
+                  // label is the axis value, which a numeric axis may not set).
+                  const ev = e as { activeIndex?: number | string | null; activeLabel?: number | string } | null;
+                  const index = Number(ev?.activeIndex);
+                  const t = Number.isFinite(index) && data[index] ? data[index].t : Number(ev?.activeLabel);
+                  if (Number.isFinite(t)) setPicked(Math.round(t));
+                }}
+              >
                 <CartesianGrid vertical={false} strokeDasharray="3 3" />
                 <XAxis
                   dataKey="t"
@@ -123,6 +160,9 @@ export function VodTimeline({ stream, clips }: { stream: StreamDto; clips: ClipO
                     label={{ value: String(c.index), position: 'insideTop', fontSize: 10, fill: 'hsl(var(--foreground))' }}
                   />
                 ))}
+                {picked !== null && (
+                  <ReferenceLine x={picked} stroke="hsl(var(--foreground))" strokeDasharray="4 3" ifOverflow="visible" />
+                )}
                 <ChartTooltip
                   cursor={{ stroke: 'hsl(var(--muted-foreground))', strokeWidth: 1 }}
                   content={
@@ -160,6 +200,53 @@ export function VodTimeline({ stream, clips }: { stream: StreamDto; clips: ClipO
           </p>
         )}
 
+        {ready && chart && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            {streamClip.busy ? (
+              <div className="flex w-full items-center gap-2">
+                <Spinner className="size-3.5" />
+                <span className="shrink-0">
+                  Making a clip at {formatStreamTime(streamClip.pendingAt ?? 0)} — {streamClip.step ?? 'starting…'}
+                </span>
+                <Progress value={streamClip.progress} className="h-1 flex-1" />
+              </div>
+            ) : picked !== null ? (
+              <>
+                <span>
+                  At <span className="font-medium tabular-nums text-foreground">{formatStreamTime(picked)}</span>
+                </span>
+                <Button size="sm" className="h-7 px-2.5 text-xs" onClick={() => void streamClip.request(picked)}>
+                  <Plus className="size-3.5" />
+                  Make a clip here
+                </Button>
+                <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-xs">
+                  <a href={streamLinkAt(stream.platform, stream.url, picked)} target="_blank" rel="noreferrer">
+                    Watch on {VOD_PLATFORM_LABELS[stream.platform]} <ExternalLink className="size-3" />
+                  </a>
+                </Button>
+                <Button variant="ghost" size="icon-sm" className="size-7" onClick={() => setPicked(null)} aria-label="Clear the picked point">
+                  <X className="size-3.5" />
+                </Button>
+              </>
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <MousePointerClick className="size-3.5" />
+                Click anywhere on the chart to make a clip of that point of the stream.
+              </span>
+            )}
+          </div>
+        )}
+
+        {stream.moments.length > 0 && (
+          <MomentList
+            stream={stream}
+            clips={clips}
+            busy={streamClip.busy}
+            pendingAt={streamClip.pendingAt}
+            onMake={(m) => void streamClip.request(m.peak, m.id)}
+          />
+        )}
+
         {stream.mode === 'long' && stream.chart && (
           <p className="text-xs text-muted-foreground">
             Long videos are whole stretches — a match, a react, a story — so a stream usually gives only a few.
@@ -179,6 +266,94 @@ export function VodTimeline({ stream, clips }: { stream: StreamDto; clips: ClipO
         )}
       </CardContent>
     </Card>
+  );
+}
+
+type MomentDto = StreamDto['moments'][number];
+
+/**
+ * Every moment the stream algorithm found, in stream order, with why — and
+ * the ones that did not become clips one click from being one.
+ */
+function MomentList({
+  stream,
+  clips,
+  busy,
+  pendingAt,
+  onMake,
+}: {
+  stream: StreamDto;
+  clips: ClipOnStream[];
+  busy: boolean;
+  pendingAt: number | null;
+  onMake: (m: MomentDto) => void;
+}) {
+  const [all, setAll] = useState(false);
+  const sorted = [...stream.moments].sort((a, b) => a.peak - b.peak);
+  const shown = all ? sorted : sorted.slice(0, 8);
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-medium text-muted-foreground">
+        {stream.mode === 'long' ? 'Periods' : 'Moments'} found ({stream.moments.length})
+      </p>
+      <ul className="divide-y divide-border rounded-lg border border-border">
+        {shown.map((m) => {
+          const clip = clips.find((c) => m.peak >= c.vodStart - 1 && m.peak <= c.vodEnd + 1);
+          return (
+            <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-xs">
+              <a
+                href={streamLinkAt(stream.platform, stream.url, m.start)}
+                target="_blank"
+                rel="noreferrer"
+                className="w-16 shrink-0 font-medium tabular-nums hover:underline"
+                title="Watch on the stream"
+              >
+                {formatStreamTime(m.peak)}
+              </a>
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+                {m.userAdded && <Badge variant="outline">added by you</Badge>}
+                {m.label && stream.mode === 'long' && <Badge variant="secondary">{m.label}</Badge>}
+                {m.reasons.length ? (
+                  m.reasons.map((r) => (
+                    <Badge key={r} variant="secondary" className="font-normal">
+                      {r}
+                    </Badge>
+                  ))
+                ) : (
+                  <span className="text-muted-foreground">picked from the stream’s activity</span>
+                )}
+                {m.chatSample[0] && (
+                  <span className="truncate text-muted-foreground" title={m.chatSample.join(' · ')}>
+                    “{m.chatSample[0]}”
+                  </span>
+                )}
+              </div>
+              {clip ? (
+                <Button asChild variant="ghost" size="sm" className="h-7 px-2 text-xs">
+                  <Link href={`/clips/${clip.id}`}>Clip {clip.index}</Link>
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  disabled={busy}
+                  onClick={() => onMake(m)}
+                >
+                  {pendingAt === m.peak ? <Spinner className="size-3" /> : <Plus className="size-3" />}
+                  Make a clip
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {sorted.length > 8 && (
+        <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => setAll((v) => !v)}>
+          {all ? 'Show fewer' : `Show all ${sorted.length}`}
+        </Button>
+      )}
+    </div>
   );
 }
 

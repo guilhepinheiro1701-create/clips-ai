@@ -9,8 +9,8 @@
  * spread a rolling MAD, and every series becomes a robust z-score: "how
  * unusual is this second, here, for this stream".
  */
-import { REACTION_KINDS, type ChatMessage, type ReactionKind, type VodTimeline } from './types';
-import { classifyMessage, messageGist } from './reactions';
+import { REACTION_KINDS, type ChatMessage, type ReactionKind, type ViewerClip, type VodTimeline } from './types';
+import { classifyMessage, isExcitedMessage, isNoiseMessage, messageGist } from './reactions';
 import { signatureDistance } from './scan';
 
 export interface TimelineInput {
@@ -21,6 +21,8 @@ export interface TimelineInput {
   loudness: number[] | null;
   /** Keyframe signatures from `measureVisual`. */
   visual: { stepSec: number; frames: Uint8Array[] } | null;
+  /** Clips viewers made, on the VOD clock. */
+  viewerClips?: ViewerClip[] | null;
 }
 
 export function buildTimeline(input: TimelineInput): VodTimeline {
@@ -31,11 +33,15 @@ export function buildTimeline(input: TimelineInput): VodTimeline {
   let chatters: number[] | null = null;
   let reactions: Record<ReactionKind, number[]> | null = null;
   let consensus: number[] | null = null;
+  let noise: number[] | null = null;
+  let excited: number[] | null = null;
 
   if (input.messages) {
     chat = new Array(n).fill(0);
     chatters = new Array(n).fill(0);
     consensus = new Array(n).fill(0);
+    noise = new Array(n).fill(0);
+    excited = new Array(n).fill(0);
     reactions = Object.fromEntries(REACTION_KINDS.map((k) => [k, new Array(n).fill(0)])) as Record<ReactionKind, number[]>;
     const users: Array<Set<string>> = Array.from({ length: n }, () => new Set());
     const gists: Array<Map<string, number>> = Array.from({ length: n }, () => new Map());
@@ -43,9 +49,16 @@ export function buildTimeline(input: TimelineInput): VodTimeline {
     for (const m of input.messages) {
       const i = Math.floor(m.t / binSec);
       if (i < 0 || i >= n) continue;
+      // Alerts, raids and commands are counted apart, never as the crowd.
+      if (isNoiseMessage(m.text)) {
+        noise[i]++;
+        continue;
+      }
       chat[i]++;
       users[i].add(m.user);
-      for (const kind of classifyMessage(m.text)) reactions[kind][i]++;
+      const kinds = classifyMessage(m.text);
+      for (const kind of kinds) reactions[kind][i]++;
+      if (!kinds.size && isExcitedMessage(m.text)) excited[i]++;
       const gist = messageGist(m.text);
       if (gist) gists[i].set(gist, (gists[i].get(gist) ?? 0) + 1);
     }
@@ -77,7 +90,21 @@ export function buildTimeline(input: TimelineInput): VodTimeline {
     }
   }
 
-  return { binSec, durationSec: input.durationSec, chat, chatters, reactions, consensus, loudness, motion, signature };
+  let viewerClips: number[] | null = null;
+  if (input.viewerClips?.length) {
+    viewerClips = new Array(n).fill(0);
+    for (const c of input.viewerClips) {
+      // A popular clip says more than an unwatched one, but a thousand views
+      // should not drown out ten clips of the same moment.
+      const weight = Math.log2(2 + Math.max(0, c.views));
+      for (let i = Math.max(0, Math.floor(c.start / binSec)); i < Math.min(n, Math.ceil(c.end / binSec)); i++) viewerClips[i] += weight;
+    }
+  }
+
+  return {
+    binSec, durationSec: input.durationSec, chat, chatters, reactions, consensus, noise, excited, viewerClips,
+    loudness, motion, signature,
+  };
 }
 
 // ---------------------------------------------------------------------------

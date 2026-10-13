@@ -28,14 +28,15 @@ import { getStorage, storageKeys } from '@/storage';
 import { fetchRemoteMetadata } from '@/video/ytdlp';
 import type { ProcessingOptions } from '@/types';
 import { fetchVodChat, loadChat, saveChat } from '@/vod/chat';
-import { withoutBots } from '@/vod/reactions';
+import { isNoiseMessage, withoutBots } from '@/vod/reactions';
+import { fetchViewerClips } from '@/vod/clips';
 import { downloadScanMedia, measureLoudness, measureVisual } from '@/vod/scan';
 import { buildTimeline, estimateChatLag, robustZ, smooth } from '@/vod/timeline';
 import { autoShortsCount, findShortsMoments, hypeCurve } from '@/vod/moments';
 import { autoLongCount, findLongPeriods } from '@/vod/periods';
 import { chooseQuality, downloadSections, planSections, stitchSections } from '@/vod/sections';
 import { readVodState, vodBounds } from '@/vod/state';
-import type { ChatMessage, VodChart, VodState, VodTimeline } from '@/vod/types';
+import type { ChatMessage, VodChapter, VodChart, VodState, VodTimeline } from '@/vod/types';
 import { step, type PipelineContext } from './steps';
 
 export interface VodStepsInput {
@@ -96,6 +97,15 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
       if (messages.length < 50) {
         await noteDegraded('This VOD has almost no chat, so moments are found from the streamer’s audio.');
       }
+      const noise = messages.filter((m) => isNoiseMessage(m.text)).length;
+      if (noise > messages.length * 0.05) {
+        await logJob(
+          ctx.jobId,
+          'info',
+          `${Math.round((noise / Math.max(1, messages.length)) * 100)}% of chat was alerts, bits, raids or commands — counted apart, so a donation train is not mistaken for a moment.`,
+          'vod_chat',
+        );
+      }
     } catch (err) {
       if (ctx.signal.aborted) throw err;
       const reason = (err as Error).message.slice(0, 300);
@@ -104,6 +114,26 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
       await noteDegraded(
         `The chat replay could not be read (${reason}). Moments will be found from the streamer’s audio alone, which misses quiet funny moments.`,
       );
+    }
+
+    // Clips viewers made: best effort, never fatal.
+    try {
+      const found = await fetchViewerClips(state.info, { signal: ctx.signal });
+      state.viewerClips = found.clips;
+      await saveState(videoId, state);
+      await logJob(
+        ctx.jobId,
+        'info',
+        found.clips.length
+          ? `Found ${found.clips.length} clip${found.clips.length === 1 ? '' : 's'} viewers made of this broadcast (${found.clips.reduce((s, c) => s + c.views, 0).toLocaleString('en-US')} views) via ${found.method}; they count as strong evidence.`
+          : `No viewer-made clips of this broadcast were listed (${found.method}).`,
+        'vod_chat',
+      );
+    } catch (err) {
+      if (ctx.signal.aborted) throw err;
+      state.viewerClips = [];
+      await saveState(videoId, state);
+      await logJob(ctx.jobId, 'info', `Viewer clips could not be listed (${(err as Error).message.slice(0, 200)}); the stream is read without them.`, 'vod_chat');
     }
   });
 
@@ -126,7 +156,9 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
           onProgress: (f) => void report(0.6 + f * 0.2),
         });
         if (scan.hasVideo) {
-          visual = await measureVisual(scan.path, { signal: ctx.signal });
+          // The picture is a supporting signal: a scan without a video track
+          // (an audio-only rendition) still works.
+          visual = await measureVisual(scan.path, { signal: ctx.signal }).catch(() => null);
           await report(0.95);
         }
         await rm(scan.path, { force: true });
@@ -143,7 +175,13 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
       }
 
       const messages: ChatMessage[] | null = state.chat?.available && state.chat.key ? await loadChat(state.chat.key) : null;
-      const timeline = buildTimeline({ durationSec: state.info.durationSec, messages, loudness, visual });
+      const timeline = buildTimeline({
+        durationSec: state.info.durationSec,
+        messages,
+        loudness,
+        visual,
+        viewerClips: state.viewerClips ?? null,
+      });
 
       const lag = measureLag(timeline);
       state.lagSec = lag.lagSec;
@@ -175,9 +213,10 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
               lagSec: lag.lagSec,
               chapters: state.info.chapters,
               messages,
+              viewerClips: state.viewerClips ?? [],
             });
       state.moments = found.moments;
-      state.chart = chartFrom(timeline, lag.lagSec);
+      state.chart = chartFrom(timeline, lag.lagSec, state.info.chapters);
       await saveState(videoId, state);
 
       if (!found.moments.length) {
@@ -195,7 +234,7 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
         state.mode === 'long'
           ? `Found ${found.moments.length} period${found.moments.length === 1 ? '' : 's'} worth a long video` +
               `${found.moments.length <= 2 ? ' — finding only a few is normal: most of a stream does not stand on its own' : ''}.`
-          : `Found ${found.moments.length} candidate moment${found.moments.length === 1 ? '' : 's'} from ${timeline.chat ? 'chat' : ''}${timeline.chat && timeline.loudness ? ' and ' : ''}${timeline.loudness ? 'audio' : ''}; the transcript and AI pick the final clips.`,
+          : `Found ${found.moments.length} candidate moment${found.moments.length === 1 ? '' : 's'} from ${signalList(timeline)}; the transcript and AI pick the final clips.`,
         'vod_scan',
       );
       await report(1);
@@ -209,7 +248,10 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
     const state = await loadState(videoId);
     const limits = planLimits(project.user.plan);
     const budgetBytes = Math.min(limits.maxUploadBytes, env.MAX_UPLOAD_BYTES);
-    const pad = state.mode === 'long' ? { before: 30, after: 30 } : { before: 45, after: 30 };
+    // Room either side of each moment, so the transcript can find a clean
+    // start and the editor can stretch a clip without fetching anything.
+    // Past this, the editor fetches more of the stream on demand.
+    const pad = state.mode === 'long' ? { before: 60, after: 60 } : { before: 90, after: 60 };
     const maxSourceSec = Math.min(limits.maxVideoDurationSec, env.MAX_VIDEO_DURATION_SEC);
 
     // Strongest first, until the plan's duration allowance is used up.
@@ -268,6 +310,7 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
       const key = storageKeys.video(project.userId, project.id, filename);
       const stored = await getStorage().putFile(key, joined, 'video/mp4');
       state.sections = sections;
+      state.quality = { selector: quality.selector, height: quality.height };
       // Moments that were not downloaded (plan limit) are not clips.
       state.moments = state.moments.filter((m) => sections.some((s) => s.momentIds.includes(m.id)));
       await prisma.video.update({
@@ -288,6 +331,17 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
   });
 }
 
+/** "chat, its reactions, the streamer's voice and the picture" — what this run read. */
+function signalList(timeline: VodTimeline): string {
+  const parts: string[] = [];
+  if (timeline.chat) parts.push('chat activity', 'what chat typed');
+  if (timeline.loudness) parts.push('the streamer’s voice');
+  if (timeline.motion?.some((m) => m > 0)) parts.push('the picture');
+  if (timeline.viewerClips) parts.push('viewer clips');
+  if (!parts.length) return 'nothing';
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
 function measureLag(timeline: VodTimeline) {
   const radius = Math.round(300 / timeline.binSec);
   const chatZ = timeline.chat ? robustZ(smooth(timeline.chat, 2), radius, 1) : null;
@@ -296,11 +350,11 @@ function measureLag(timeline: VodTimeline) {
 }
 
 /** A few hundred points of the timeline, for the chart. */
-export function chartFrom(timeline: VodTimeline, lagSec: number, maxPoints = 600): VodChart {
+export function chartFrom(timeline: VodTimeline, lagSec: number, chapters: VodChapter[] = [], maxPoints = 600): VodChart {
   const n = Math.ceil(timeline.durationSec / timeline.binSec);
   const per = Math.max(1, Math.ceil(n / maxPoints));
   const binSec = per * timeline.binSec;
-  const hype = hypeCurve(timeline, lagSec).hype;
+  const hype = hypeCurve(timeline, lagSec, chapters).hype;
   const reduce = (series: number[] | null, how: 'mean' | 'max') => {
     if (!series) return null;
     const out: number[] = [];

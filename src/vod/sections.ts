@@ -171,12 +171,26 @@ export async function stitchSections(
     cursor += length;
   }
 
+  await concatFiles(files, outPath, options);
+  const size = (await stat(outPath)).size;
+  if (!size) throw new Error('Joining the sections produced an empty file.');
+  return sections;
+}
+
+/**
+ * Join media files of the same rendition, one after another, without
+ * re-encoding. Also how a later piece of the stream is added to the end of a
+ * project's source.
+ */
+export async function concatFiles(files: string[], outPath: string, options: { signal?: AbortSignal } = {}): Promise<void> {
   if (files.length === 1) {
     await runFfmpeg(['-i', files[0], '-c', 'copy', '-movflags', '+faststart', outPath], { signal: options.signal });
-  } else {
-    const list = path.join(path.dirname(outPath), 'sections.txt');
-    // The concat demuxer's own quoting: single quotes, with ' escaped.
-    await writeFile(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'));
+    return;
+  }
+  const list = `${outPath}.txt`;
+  // The concat demuxer's own quoting: single quotes, with ' escaped.
+  await writeFile(list, files.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join('\n'));
+  try {
     await runFfmpeg(
       [
         '-f', 'concat', '-safe', '0', '-i', list,
@@ -188,11 +202,9 @@ export async function stitchSections(
       ],
       { signal: options.signal },
     );
+  } finally {
     await rm(list, { force: true });
   }
-  const size = (await stat(outPath)).size;
-  if (!size) throw new Error('Joining the sections produced an empty file.');
-  return sections;
 }
 
 export { sectionAt, toVodTime, fromVodTime, clampToSection } from './clock';

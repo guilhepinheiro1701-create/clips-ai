@@ -92,7 +92,8 @@ import { getPresetConfig, mergeCaptionStyle } from '@/lib/captions/presets';
 import { clamp, formatDuration } from '@/lib/utils';
 import type { AspectRatio, CaptionStyleConfig, ProcessingOptions } from '@/types';
 import type { ClipDto } from '@/services/clips';
-import { sectionAt } from '@/vod/clock';
+import { formatStreamTime, sectionAt } from '@/vod/clock';
+import { StreamReach } from '@/features/vod/stream-reach';
 import type { VodSection } from '@/vod/types';
 
 /** Pause removal off: the state a clip starts in. */
@@ -115,6 +116,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   // Found by the pipeline, not edited here: the split layout's cam region.
   const [facecam, setFacecam] = useState<LayoutRect | null>(null);
   const [trimBounds, setTrimBounds] = useState<{ min: number; max: number } | null>(null);
+  const [stream, setStream] = useState<{ section: VodSection; vodDurationSec: number } | null>(null);
   const [source, setSource] = useState<{ url: string; poster?: string; width: number; height: number; duration: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ title: string; message: string } | null>(null);
@@ -164,19 +166,23 @@ export function ClipEditor({ clipId }: { clipId: string }) {
           options: Partial<ProcessingOptions>;
           video: { width: number; height: number; durationSec: number; posterKey: string | null } | null;
         };
-        stream: { sections: VodSection[] } | null;
+        stream: { sections: VodSection[]; durationSec: number } | null;
       }>(`/api/projects/${loaded.projectId}`);
 
-      // A stream clip may only be trimmed within its downloaded section.
+      // A stream clip is trimmed within the part of the broadcast downloaded
+      // around it, and the timeline shows just that part, in stream time.
       const section = project.stream?.sections.length ? sectionAt(project.stream.sections, loaded.start) : null;
       setTrimBounds(section ? { min: section.start, max: section.end } : null);
+      setStream(section && project.stream ? { section, vodDurationSec: project.stream.durationSec } : null);
 
       setProjectOptions(project.project.options ?? {});
       const video = project.project.video;
       setSource(
         video
           ? {
-              url: `/api/projects/${loaded.projectId}/source`,
+              // The source can grow (a stream clip extended past what was
+              // downloaded); a new length is a new URL, so the player reloads.
+              url: `/api/projects/${loaded.projectId}/source?v=${Math.round(video.durationSec)}`,
               poster: video.posterKey ? localFileUrl(video.posterKey) : undefined,
               width: video.width,
               height: video.height,
@@ -274,6 +280,28 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   // --- Caption operations --------------------------------------------------
 
   const clipDuration = Math.max(0.01, state.end - state.start);
+
+  /** Move the clip's edges. Cues are clip-relative, so a moved start shifts them all. */
+  const trimTo = useCallback(
+    (start: number, end: number) =>
+      commit((prev) => {
+        const nextDuration = end - start;
+        return {
+          ...prev,
+          start,
+          end,
+          captions: normalizeCues(
+            prev.captions.map((c) => ({
+              ...c,
+              start: c.start + (prev.start - start),
+              end: c.end + (prev.start - start),
+            })),
+            nextDuration,
+          ),
+        };
+      }, 'trim'),
+    [commit],
+  );
 
   const splitAtPlayhead = useCallback(() => {
     const index = selectedCue ?? cueIndexAt(state.captions, currentTime);
@@ -616,31 +644,15 @@ export function ClipEditor({ clipId }: { clipId: string }) {
               <Timeline
                 sourceDuration={source?.duration ?? state.end}
                 bounds={trimBounds}
+                view={stream ? { start: stream.section.start, end: stream.section.end, offset: stream.section.vodStart } : null}
+                formatLabel={formatStreamTime}
                 start={state.start}
                 end={state.end}
                 currentTime={currentTime}
                 captions={state.captions}
                 removedRanges={state.pauses.enabled ? state.pauses.ranges : undefined}
                 selectedCueIndex={selectedCue}
-                onTrim={(start, end) =>
-                  commit((prev) => {
-                    const nextDuration = end - start;
-                    return {
-                      ...prev,
-                      start,
-                      end,
-                      // Cues are clip-relative; a moved start shifts them all.
-                      captions: normalizeCues(
-                        prev.captions.map((c) => ({
-                          ...c,
-                          start: c.start + (prev.start - start),
-                          end: c.end + (prev.start - start),
-                        })),
-                        nextDuration,
-                      ),
-                    };
-                  }, 'trim')
-                }
+                onTrim={trimTo}
                 onSeek={setCurrentTime}
                 onSelectCue={setSelectedCue}
                 onMoveCue={(index, start, end) =>
@@ -651,6 +663,21 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 }
                 onSplitAtPlayhead={splitAtPlayhead}
               />
+              {stream && clip && (
+                <div className="mt-2">
+                  <StreamReach
+                    clipId={clip.id}
+                    section={stream.section}
+                    vodDurationSec={stream.vodDurationSec}
+                    start={state.start}
+                    end={state.end}
+                    dirty={dirty}
+                    save={() => save.run()}
+                    onLocalTrim={trimTo}
+                    onFetched={() => void load()}
+                  />
+                </div>
+              )}
             </CardContent>
           </Card>
         </main>

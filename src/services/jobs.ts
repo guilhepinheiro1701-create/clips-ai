@@ -14,7 +14,7 @@ import { JobStatus, JobStepStatus, JobType, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
 import { AppError, errors } from '@/lib/errors';
-import { PIPELINE_STEPS, STEP_STAGE, VOD_PIPELINE_STEPS, type JobStage, type PipelineStepKey } from '@/types';
+import { PIPELINE_STEPS, STEP_STAGE, VOD_EDIT_STEPS, VOD_PIPELINE_STEPS, type JobStage, type PipelineStepKey } from '@/types';
 import { clamp, round } from '@/lib/utils';
 
 export const JOB_TERMINAL_STATUSES: JobStatus[] = [
@@ -39,6 +39,56 @@ export interface CreateJobInput {
   maxAttempts?: number;
   /** A live-stream VOD: the chat, scan and download steps go first. */
   vod?: boolean;
+}
+
+export function vodEditDedupeKey(projectId: string): string {
+  return `vod-edit:${projectId}`;
+}
+
+export type VodEditPayload =
+  | { kind: 'extend'; clipId: string; before: number; after: number }
+  | { kind: 'clipAt'; vodTime: number; momentId: string | null };
+
+/**
+ * Queue a VOD edit: one at a time per project, like processing. A second
+ * request while one runs gets the running one back.
+ */
+export async function createVodEditJob(projectId: string, payload: VodEditPayload) {
+  const dedupeKey = vodEditDedupeKey(projectId);
+  const existing = await prisma.job.findUnique({ where: { dedupeKey } });
+  if (existing) {
+    if (!JOB_TERMINAL_STATUSES.includes(existing.status)) return { job: existing, created: false };
+    await prisma.job.update({ where: { id: existing.id }, data: { dedupeKey: null } });
+  }
+  try {
+    const job = await prisma.job.create({
+      data: {
+        projectId,
+        type: JobType.VOD_EDIT,
+        status: JobStatus.PENDING,
+        stage: 'PENDING',
+        payload: payload as unknown as Prisma.InputJsonValue,
+        maxAttempts: 2,
+        dedupeKey,
+        steps: {
+          create: VOD_EDIT_STEPS.map((step, index) => ({
+            key: step.key,
+            label: step.label,
+            index,
+            weight: step.weight,
+            status: JobStepStatus.PENDING,
+          })),
+        },
+      },
+    });
+    return { job, created: true };
+  } catch (err) {
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+      const winner = await prisma.job.findUnique({ where: { dedupeKey } });
+      if (winner) return { job: winner, created: false };
+    }
+    throw err;
+  }
 }
 
 /**

@@ -10,7 +10,7 @@
  * process — the same code, just a different host.
  */
 import { randomUUID } from 'node:crypto';
-import { ClipStatus, JobStatus, NotificationLevel, ProjectStatus } from '@prisma/client';
+import { ClipStatus, JobStatus, JobType, NotificationLevel, ProjectStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
 import { AppError, toAppError } from '@/lib/errors';
@@ -20,6 +20,7 @@ import {
   claimNextRenderJob,
   completeJob,
   failJob,
+  failStep,
   heartbeat,
   isCancelRequested,
   logJob,
@@ -31,6 +32,7 @@ import { usageService } from '@/services/usage';
 import { videoService } from '@/services/video';
 import { LocalStorage } from '@/storage';
 import { JobCancelledError, runPipeline } from './pipeline';
+import { failingStep, runVodEdit } from './vod-edit';
 import { CommandCancelledError } from '@/video/process';
 import { sleep } from '@/lib/utils';
 
@@ -109,6 +111,40 @@ async function runProcessingJob(jobId: string): Promise<void> {
       throw new JobCancelledError();
     }
   };
+
+  // Fetching more of a stream for one clip: its own short job, and a failure
+  // there leaves the project as it was.
+  if (job.type === JobType.VOD_EDIT) {
+    try {
+      const result = await runVodEdit({ jobId, projectId: job.projectId, signal: controller.signal, checkCancelled });
+      await completeJob(jobId, result as unknown as object);
+      const project = await prisma.project.findUnique({ where: { id: job.projectId }, select: { userId: true, name: true } });
+      if (project) {
+        await notificationService.notify({
+          userId: project.userId,
+          level: NotificationLevel.SUCCESS,
+          title: result.kind === 'extend' ? 'Clip extended' : 'Clip added from the stream',
+          body: `"${project.name}"${result.fetched ? ': the extra part of the stream was downloaded.' : '.'}`,
+          href: `/clips/${result.clipId}`,
+        });
+      }
+    } catch (err) {
+      if (err instanceof JobCancelledError || err instanceof CommandCancelledError || controller.signal.aborted) {
+        await cancelJob(jobId);
+        await logJob(jobId, 'warn', 'Cancelled.');
+        return;
+      }
+      const appError = toAppError(err);
+      const finalAttempt = job.attempts >= job.maxAttempts || !appError.retryable;
+      await failStep(jobId, await failingStep(jobId), appError.message).catch(() => {});
+      await failJob(jobId, appError, finalAttempt);
+      await logJob(jobId, 'error', `${finalAttempt ? 'Failed' : 'Attempt failed, retrying'}: ${appError.message}`);
+    } finally {
+      stopHeartbeat();
+      await pruneJobLogs(jobId).catch(() => {});
+    }
+    return;
+  }
 
   try {
     await logJob(jobId, 'info', `Worker picked up the job (attempt ${job.attempts}).`);

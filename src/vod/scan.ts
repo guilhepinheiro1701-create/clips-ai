@@ -30,14 +30,14 @@ export const SIG_H = 9;
  */
 export async function downloadScanMedia(
   url: string,
-  mode: VodMode,
+  _mode: VodMode,
   dir: string,
   options: { signal?: AbortSignal; onProgress?: (fraction: number) => void } = {},
 ): Promise<{ path: string; sizeBytes: number; hasVideo: boolean }> {
-  // Shorts are found from chat and voice; the picture is not needed. Long
-  // mode tells a game from a react from a "be right back" screen by the
-  // picture, so it takes the smallest video instead.
-  const format = mode === 'shorts' ? 'ba[vcodec=none]/worst[height<=360]/worst' : 'worst[height>=144][vcodec!=none]/worst';
+  // The smallest video, not audio alone: the picture changing (a fight, a
+  // death screen, a game switching to a browser) is a signal in both modes,
+  // and 160p costs barely more than the audio track.
+  const format = 'worst[height>=144][vcodec!=none]/worst';
   await runYtDlp(url, ['-f', format, '-N', '8', '-o', path.join(dir, 'scan.%(ext)s')], {
     signal: options.signal,
     timeoutMs: 3 * 60 * 60 * 1000,
@@ -52,7 +52,7 @@ export async function downloadScanMedia(
   if (!files.length) throw new Error('yt-dlp finished without producing the scan file.');
   const file = path.join(dir, files[0]);
   const size = (await stat(file)).size;
-  return { path: file, sizeBytes: size, hasVideo: mode === 'long' };
+  return { path: file, sizeBytes: size, hasVideo: true };
 }
 
 /**

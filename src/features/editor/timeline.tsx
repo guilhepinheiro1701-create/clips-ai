@@ -35,6 +35,14 @@ export interface TimelineProps {
    * a stream clip stays inside the stretch of broadcast downloaded around it.
    */
   bounds?: { min: number; max: number } | null;
+  /**
+   * Show only this stretch of the source, labelled with a different clock —
+   * for a stream clip, the part of the broadcast downloaded around it, in
+   * broadcast time. `offset` is the label at `start`.
+   */
+  view?: { start: number; end: number; offset: number } | null;
+  /** Formats the ruler and readout when `view` is set. */
+  formatLabel?: (sec: number) => string;
 }
 
 type DragKind = 'start' | 'end' | 'playhead' | 'cue-move' | 'cue-start' | 'cue-end' | null;
@@ -54,15 +62,26 @@ export function Timeline({
   minDuration = 0.5,
   removedRanges = [],
   bounds = null,
+  view = null,
+  formatLabel,
 }: TimelineProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const [drag, setDrag] = useState<{ kind: DragKind; cueIndex?: number; grabOffset: number } | null>(null);
 
   const duration = Math.max(0.01, sourceDuration);
-  const lo = bounds ? Math.max(0, bounds.min) : 0;
-  const hi = bounds ? Math.min(duration, bounds.max) : duration;
+  // The visible window: the whole source, or the stretch `view` names.
+  const v0 = view ? Math.max(0, view.start) : 0;
+  const v1 = view ? Math.min(duration, view.end) : duration;
+  const span = Math.max(0.01, v1 - v0);
+  const lo = Math.max(v0, bounds ? bounds.min : 0);
+  const hi = Math.min(v1, bounds ? bounds.max : duration);
   const clipDuration = Math.max(0.01, end - start);
+  /** A source time as the user reads it: broadcast time for a stream clip. */
+  const label = useCallback(
+    (t: number, decimals: number) => (view && formatLabel ? formatLabel(view.offset + (t - v0)) : formatTimecode(t, decimals)),
+    [view, formatLabel, v0],
+  );
 
   /** Pixel x → time in source seconds. */
   const timeFromEvent = useCallback(
@@ -70,12 +89,14 @@ export function Timeline({
       const rect = trackRef.current?.getBoundingClientRect();
       if (!rect || rect.width === 0) return 0;
       const ratio = clamp((clientX - rect.left) / rect.width, 0, 1);
-      return ratio * duration;
+      return v0 + ratio * span;
     },
-    [duration],
+    [v0, span],
   );
 
-  const pct = useCallback((time: number) => `${clamp((time / duration) * 100, 0, 100)}%`, [duration]);
+  const pct = useCallback((time: number) => `${clamp(((time - v0) / span) * 100, 0, 100)}%`, [v0, span]);
+  /** A length on the track, as a width. */
+  const width = useCallback((sec: number) => `${clamp((sec / span) * 100, 0, 100)}%`, [span]);
 
   // Global listeners while dragging: the pointer routinely leaves the track.
   useEffect(() => {
@@ -137,14 +158,24 @@ export function Timeline({
     };
   }, [drag, timeFromEvent, onTrim, onSeek, onMoveCue, start, end, lo, hi, clipDuration, captions, minDuration]);
 
-  const ticks = buildTicks(duration, zoom);
+  const ticks = buildTicks(span, zoom).map((t) => v0 + t);
+
+  /** Arrow keys on a trim handle: a tenth of a second, a second with Shift. */
+  const nudge = (side: 'start' | 'end', event: React.KeyboardEvent) => {
+    const step = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+    if (!step) return;
+    event.preventDefault();
+    const by = step * (event.shiftKey ? 1 : 0.1);
+    if (side === 'start') onTrim(round(clamp(start + by, lo, end - minDuration), 3), end);
+    else onTrim(start, round(clamp(end + by, start + minDuration, hi), 3));
+  };
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <span className="font-mono tabular">
-            {formatTimecode(start, 1)} → {formatTimecode(end, 1)}
+            {label(start, 1)} → {label(end, 1)}
           </span>
           <span className="rounded bg-muted px-1.5 py-0.5 font-medium tabular text-foreground">
             {clipDuration.toFixed(1)}s
@@ -185,13 +216,14 @@ export function Timeline({
         <div style={{ width: `${zoom * 100}%`, minWidth: '100%' }}>
           {/* Ruler */}
           <div className="relative h-5 select-none border-b border-border">
-            {ticks.map((t) => (
+            {ticks.map((t, i) => (
               <span
                 key={t}
-                className="absolute top-0 -translate-x-1/2 font-mono text-[10px] tabular text-muted-foreground"
+                // The first label starts at the edge rather than centring on it, so it is not cut in half.
+                className={cn('absolute top-0 font-mono text-[10px] tabular text-muted-foreground', i === 0 ? '' : '-translate-x-1/2')}
                 style={{ left: pct(t) }}
               >
-                {formatTimecode(t, 0)}
+                {label(t, 0)}
               </span>
             ))}
           </div>
@@ -210,7 +242,7 @@ export function Timeline({
             {/* Dimmed regions outside the clip */}
             <div
               className="pointer-events-none absolute inset-y-0 left-0 rounded-l-md bg-background/70"
-              style={{ width: pct(start) }}
+              style={{ width: width(Math.max(0, start - v0)) }}
             />
             <div
               className="pointer-events-none absolute inset-y-0 right-0 rounded-r-md bg-background/70"
@@ -218,14 +250,14 @@ export function Timeline({
             />
 
             {/* Other parts of the stream: the clip cannot be trimmed into them. */}
-            {bounds && lo > 0 && (
+            {bounds && lo > v0 && (
               <div
                 title="Another part of the stream"
                 className="pointer-events-none absolute inset-y-0 left-0 bg-[repeating-linear-gradient(135deg,hsl(var(--muted-foreground)/0.25)_0_2px,transparent_2px_8px)]"
-                style={{ width: pct(lo) }}
+                style={{ width: width(lo - v0) }}
               />
             )}
-            {bounds && hi < duration && (
+            {bounds && hi < v1 && (
               <div
                 title="Another part of the stream"
                 className="pointer-events-none absolute inset-y-0 right-0 bg-[repeating-linear-gradient(135deg,hsl(var(--muted-foreground)/0.25)_0_2px,transparent_2px_8px)]"
@@ -236,7 +268,7 @@ export function Timeline({
             {/* Selected range */}
             <div
               className="absolute inset-y-0 border-y-2 border-primary/60 bg-primary/15"
-              style={{ left: pct(start), width: pct(end - start) }}
+              style={{ left: pct(start), width: width(end - start) }}
             />
 
             {removedRanges
@@ -246,7 +278,7 @@ export function Timeline({
                   key={`${r.start}-${r.end}`}
                   title={`Pause removed (${(r.end - r.start).toFixed(1)}s)`}
                   className="pointer-events-none absolute inset-y-0 bg-[repeating-linear-gradient(135deg,hsl(var(--destructive)/0.45)_0_3px,transparent_3px_7px)]"
-                  style={{ left: pct(Math.max(r.start, start)), width: pct(Math.min(r.end, end) - Math.max(r.start, start)) }}
+                  style={{ left: pct(Math.max(r.start, start)), width: width(Math.min(r.end, end) - Math.max(r.start, start)) }}
                 />
               ))}
 
@@ -255,12 +287,16 @@ export function Timeline({
               left={pct(start)}
               active={drag?.kind === 'start'}
               onPointerDown={() => setDrag({ kind: 'start', grabOffset: 0 })}
+              onKeyDown={(e) => nudge('start', e)}
+              valueText={label(start, 1)}
             />
             <TrimHandle
               side="end"
               left={pct(end)}
               active={drag?.kind === 'end'}
               onPointerDown={() => setDrag({ kind: 'end', grabOffset: 0 })}
+              onKeyDown={(e) => nudge('end', e)}
+              valueText={label(end, 1)}
             />
 
             {/* Playhead */}
@@ -304,7 +340,7 @@ export function Timeline({
                       ? 'z-10 border-primary bg-primary/25 text-foreground ring-1 ring-primary'
                       : 'border-border bg-card text-muted-foreground hover:border-primary/50 hover:bg-accent',
                   )}
-                  style={{ left: pct(cueStart), width: `max(${pct(cueEnd - cueStart)}, 14px)` }}
+                  style={{ left: pct(cueStart), width: `max(${width(cueEnd - cueStart)}, 14px)` }}
                 >
                   <span
                     onPointerDown={(event) => {
@@ -345,18 +381,24 @@ function TrimHandle({
   left,
   active,
   onPointerDown,
+  onKeyDown,
+  valueText,
 }: {
   side: 'start' | 'end';
   left: string;
   active: boolean;
   onPointerDown: () => void;
+  onKeyDown: (event: React.KeyboardEvent) => void;
+  valueText: string;
 }) {
   return (
     <div
       role="slider"
       tabIndex={0}
-      aria-label={`Clip ${side}`}
+      aria-label={`Clip ${side} — arrow keys move it by 0.1 s, with Shift by 1 s`}
       aria-valuenow={0}
+      aria-valuetext={valueText}
+      onKeyDown={onKeyDown}
       onPointerDown={(event) => {
         event.stopPropagation();
         onPointerDown();

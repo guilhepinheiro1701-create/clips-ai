@@ -183,7 +183,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
     clips.forEach((c, i) => {
       const vodStart = toVodTime(stream.sections, c.start);
       const vodEnd = toVodTime(stream.sections, c.end);
-      if (vodStart !== null) onStream.set(c.id, { index: i + 1, title: c.title, vodStart, vodEnd: vodEnd ?? vodStart + (c.end - c.start) });
+      if (vodStart !== null) onStream.set(c.id, { id: c.id, index: i + 1, title: c.title, vodStart, vodEnd: vodEnd ?? vodStart + (c.end - c.start) });
     });
   }
   const video = project.video;
@@ -296,7 +296,9 @@ export function ProjectView({ projectId }: { projectId: string }) {
         </Card>
       )}
 
-      {stream && <VodTimeline stream={stream} clips={[...onStream.values()]} />}
+      {stream && (
+        <VodTimeline projectId={projectId} stream={stream} clips={[...onStream.values()]} onChanged={() => void load()} />
+      )}
 
       {/* Job */}
       {job && (job.status !== 'COMPLETED' || clips.length === 0) && (

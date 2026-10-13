@@ -28,9 +28,10 @@ import type { ClipCandidate, ProcessingOptions, ScoreBreakdown, TranscriptSegmen
 import type { EnergyEnvelope } from '@/video/audio-energy';
 import { windowActionStrength } from '@/ai/action';
 import { fromVodTime, sectionAt } from './sections';
+import { isTalkCategory } from './probe';
 import type { VodMode, VodMoment, VodSection, VodState } from './types';
 
-export const STREAM_SCORER_VERSION = 'stream-v1';
+export const STREAM_SCORER_VERSION = 'stream-v2';
 
 export interface StreamAnalyzeInput {
   state: VodState;
@@ -60,8 +61,6 @@ export interface StreamAnalyzeResult {
   stream: { moments: number; judged: number; droppedByAi: number; mode: VodMode };
 }
 
-/** Categories that are a person talking rather than a game on screen. */
-const TALK_CATEGORY = /just chatting|irl|talk|podcast|music|asmr|art|makers|watch party|react|special events|pools|travel|cooking|fitness/i;
 
 export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAnalyzeResult> {
   const { state, segments, minSec, maxSec } = input;
@@ -172,7 +171,7 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
  */
 export function streamNiche(state: VodState): StreamAnalyzeResult['niche'] {
   const titles = [...state.info.chapters.map((c) => c.title), ...state.info.categories];
-  const talk = titles.filter((t) => TALK_CATEGORY.test(t)).length;
+  const talk = titles.filter((t) => isTalkCategory(t)).length;
   const game = titles.length - talk;
   const niche = titles.length && talk > game ? 'podcast' : 'gameplay';
   return {
@@ -242,6 +241,8 @@ function placeMoment(
       dominant: moment.signals.dominant,
       clipRequests: moment.signals.clipRequests,
       category: moment.chapter ?? moment.label ?? null,
+      viewerClips: moment.signals.viewerClips ?? 0,
+      viewerClipTitle: moment.viewerClipTitle ?? null,
     },
   };
 }
@@ -365,7 +366,12 @@ function buildCandidate(
     input.options.weights,
   );
 
-  const score = streamScore(p.moment, transcriptScore, verdict, input.state.mode);
+  // What the streamer said in the seconds around the peak.
+  const nearPeak = windowSegments
+    .filter((s) => s.end > p.peak - 12 && s.start < p.peak + 8)
+    .map((s) => s.text)
+    .join(' ');
+  const score = streamScore(p.moment, transcriptScore, verdict, input.state.mode, streamerCallStrength(nearPeak));
   const meta = generateMetadata(text, input.options.focus, ctx.df, ctx.count);
   const title = verdict?.title || fallbackTitle(p.moment, meta.title, input.state.mode);
 
@@ -392,6 +398,24 @@ function buildCandidate(
 const sat = (v: number, k: number) => (v <= 0 ? 0 : 1 - Math.exp(-v / k));
 
 /**
+ * What a streamer says when something just happened: asking chat to clip it,
+ * swearing in disbelief, checking chat saw it. Heard in the transcript right
+ * around the peak, it is the streamer confirming the moment.
+ */
+const STREAMER_CALLS: RegExp[] = [
+  /\b(?:clip (?:that|it|this)|someone clip|clipa(?:m)?(?: isso| a[ií])?|clipem|clipea(?:lo)?|clipeen)\b/i,
+  /\b(?:oh my god|oh my gosh|no way|what the (?:hell|heck|fuck)|let'?s go+|holy (?:shit|moly|cow)|are you kidding|i can'?t believe|did you see that)\b/i,
+  /\b(?:meu deus|n[ãa]o acredito|caralho|que isso|nossa senhora|bora+|vamo+s?|olha isso|viu isso|vocês viram)\b/i,
+  /\b(?:dios m[ií]o|no puede ser|no mames|qu[eé] fue eso|vamos+)\b/i,
+  /\bchat,? (?:did you|you saw|look|olha|viu|vieron)\b/i,
+];
+
+export function streamerCallStrength(text: string): number {
+  const hits = STREAMER_CALLS.reduce((n, re) => n + (re.test(text) ? 1 : 0), 0);
+  return Math.min(1, hits * 0.5);
+}
+
+/**
  * The audience leads. A moment chat exploded over is worth more than a
  * well-formed sentence nobody reacted to — that is the difference between a
  * stream and a podcast. The transcript still counts (a clip has to make sense
@@ -403,22 +427,36 @@ export function streamScore(
   transcript: ScoreBreakdown,
   verdict: MomentVerdict | null,
   mode: VodMode,
+  streamerCall = 0,
 ): ScoreBreakdown {
+  const sig = m.signals;
+  const clipViews = sig.viewerClipViews ?? 0;
   const stream = {
-    chatSurge: round(sat(m.signals.chatZ, 3), 4),
-    chatReaction: round(sat(m.signals.reactionZ, 3), 4),
-    clipRequests: round(Math.min(1, m.signals.clipRequests / 3), 4),
-    crowdConsensus: round(Math.min(1, Math.max(0, m.signals.consensus)), 4),
-    voiceEnergy: round(sat(m.signals.audioZ, 2.5), 4),
+    chatSurge: round(sat(sig.chatZ, 3), 4),
+    chatReaction: round(sat(sig.reactionZ, 3), 4),
+    clipRequests: round(Math.min(1, sig.clipRequests / 3), 4),
+    crowdConsensus: round(Math.min(1, Math.max(0, sig.consensus)), 4),
+    voiceEnergy: round(sat(Math.max(sig.audioZ, sig.onsetZ ?? 0), 2.5), 4),
+    viewerClips: round(sig.viewerClips ? Math.min(1, 0.45 + 0.2 * sig.viewerClips + 0.06 * Math.log2(1 + clipViews)) : 0, 4),
+    streamerCall: round(streamerCall, 4),
+    screenAction: round(sat(sig.motionZ ?? 0, 3), 4),
     ...(verdict ? { aiVerdict: round(verdict.score, 4) } : {}),
   };
   const transcriptNorm = Math.max(0, (transcript.total - 20) / 79);
-  const crowd =
-    0.5 * m.strength +
-    0.15 * stream.chatReaction +
-    0.1 * stream.clipRequests +
-    0.1 * stream.voiceEnergy +
-    0.15 * Math.max(stream.chatSurge, stream.crowdConsensus);
+  let crowd =
+    0.42 * m.strength +
+    0.13 * stream.chatReaction +
+    0.08 * stream.clipRequests +
+    0.08 * stream.voiceEnergy +
+    0.11 * Math.max(stream.chatSurge, stream.crowdConsensus) +
+    0.1 * stream.viewerClips +
+    0.05 * stream.streamerCall +
+    0.03 * stream.screenAction;
+  // Mostly alerts and raid spam: the crowd was cheering the channel, not this.
+  crowd *= 1 - 0.6 * Math.min(1, Math.max(0, ((sig.noiseShare ?? 0) - 0.2) / 0.5));
+  // Viewers clipping it, or the streamer calling it, is worth something even
+  // when chat was slow — a small chat can still have a great moment.
+  crowd = Math.max(crowd, 0.55 * stream.viewerClips, 0.35 * stream.streamerCall);
   const blended = verdict
     ? 0.45 * crowd + 0.35 * verdict.score + 0.2 * transcriptNorm
     : mode === 'long'
@@ -427,10 +465,13 @@ export function streamScore(
   const total = round(Math.min(99, Math.max(0, 20 + Math.pow(Math.min(1, blended), 0.9) * 79)), 1);
 
   const highlights: string[] = [];
+  if (sig.viewerClips) highlights.push(`Clipped by ${sig.viewerClips} viewer${sig.viewerClips === 1 ? '' : 's'}`);
   if (stream.chatSurge >= 0.6) highlights.push('Chat exploded');
-  if (m.signals.dominant) highlights.push(REACTION_HIGHLIGHT[m.signals.dominant] ?? 'Strong chat reaction');
+  if (sig.dominant) highlights.push(REACTION_HIGHLIGHT[sig.dominant] ?? 'Strong chat reaction');
   if (stream.clipRequests >= 0.66) highlights.push('Viewers asked to clip it');
+  if (stream.streamerCall >= 0.5) highlights.push('Streamer called it');
   if (stream.voiceEnergy >= 0.6) highlights.push('Streamer at full volume');
+  if (stream.screenAction >= 0.6) highlights.push('Big action on screen');
   if (stream.crowdConsensus >= 0.5) highlights.push('Chat typing in unison');
   for (const h of transcript.highlights) if (highlights.length < 4 && !highlights.includes(h)) highlights.push(h);
 
@@ -473,7 +514,9 @@ function streamReason(m: VodMoment, mode: VodMode): string {
   if (m.signals.chatZ >= 2) parts.push(`chat activity ${m.signals.chatZ.toFixed(1)}× its usual spread above normal`);
   if (m.signals.dominant) parts.push(`mostly ${m.signals.dominant} reactions`);
   if (m.signals.clipRequests) parts.push(`${m.signals.clipRequests} "clip it" message${m.signals.clipRequests === 1 ? '' : 's'}`);
-  if (m.signals.audioZ >= 2) parts.push('the streamer got loud');
+  if (m.signals.audioZ >= 2 || (m.signals.onsetZ ?? 0) >= 2.5) parts.push('the streamer got loud');
+  if (m.signals.viewerClips) parts.push(`${m.signals.viewerClips} viewer clip${m.signals.viewerClips === 1 ? '' : 's'} of it`);
+  if ((m.signals.motionZ ?? 0) >= 2.5) parts.push('a burst of action on screen');
   return parts.length ? `Picked from the stream: ${parts.join(', ')}.` : 'Picked from the stream’s activity.';
 }
 

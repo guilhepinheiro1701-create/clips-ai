@@ -147,7 +147,17 @@ export const SCORE_FACTOR_LABELS: Record<ScoreFactor, string> = {
  * Factors only a live-stream clip has: they are measured off the chat replay
  * and the streamer's voice, which an ordinary video does not come with.
  */
-export const STREAM_SCORE_FACTORS = ['chatSurge', 'chatReaction', 'clipRequests', 'crowdConsensus', 'voiceEnergy', 'aiVerdict'] as const;
+export const STREAM_SCORE_FACTORS = [
+  'chatSurge',
+  'chatReaction',
+  'clipRequests',
+  'crowdConsensus',
+  'voiceEnergy',
+  'viewerClips',
+  'streamerCall',
+  'screenAction',
+  'aiVerdict',
+] as const;
 export type StreamScoreFactor = (typeof STREAM_SCORE_FACTORS)[number];
 
 export const STREAM_FACTOR_LABELS: Record<StreamScoreFactor, string> = {
@@ -156,6 +166,9 @@ export const STREAM_FACTOR_LABELS: Record<StreamScoreFactor, string> = {
   clipRequests: '"Clip it" requests',
   crowdConsensus: 'Chat in unison',
   voiceEnergy: 'Streamer energy',
+  viewerClips: 'Clipped by viewers',
+  streamerCall: 'Streamer reaction',
+  screenAction: 'Action on screen',
   aiVerdict: 'AI verdict',
 };
 
@@ -391,9 +404,16 @@ export const VOD_PIPELINE_STEPS = [
   { key: 'vod_download', label: 'Moment download', weight: 6 },
 ] as const;
 
+/** A clip extended past its stretch, or made from any point of a stream. */
+export const VOD_EDIT_STEPS = [
+  { key: 'vod_more', label: 'Fetch that part of the stream', weight: 6 },
+  { key: 'vod_more_clip', label: 'Prepare the clip', weight: 2 },
+] as const;
+
 export type PipelineStepKey =
   | (typeof PIPELINE_STEPS)[number]['key']
-  | (typeof VOD_PIPELINE_STEPS)[number]['key'];
+  | (typeof VOD_PIPELINE_STEPS)[number]['key']
+  | (typeof VOD_EDIT_STEPS)[number]['key'];
 
 export type JobStage =
   | 'PENDING'
@@ -415,6 +435,8 @@ export const STEP_STAGE: Record<PipelineStepKey, JobStage> = {
   vod_chat: 'SCANNING',
   vod_scan: 'SCANNING',
   vod_download: 'DOWNLOADING',
+  vod_more: 'DOWNLOADING',
+  vod_more_clip: 'GENERATING_CLIPS',
   validate: 'VALIDATING',
   audio: 'VALIDATING',
   preview: 'VALIDATING',

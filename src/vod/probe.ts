@@ -35,6 +35,8 @@ export function vodInfoFromMetadata(ref: VodRef, raw: Record<string, unknown>): 
     url: str(raw.webpage_url) ?? ref.url,
     title: str(raw.title) ?? `${ref.platform === 'twitch' ? 'Twitch' : 'Kick'} VOD`,
     channel: str(raw.channel) ?? str(raw.uploader) ?? ref.channel,
+    // Twitch: uploader_id is the login; Kick: channel is the slug.
+    channelSlug: (ref.platform === 'twitch' ? str(raw.uploader_id) : str(raw.channel)) ?? ref.channel,
     channelId: str(raw.channel_id) ?? (num(raw.channel_id) !== null ? String(num(raw.channel_id)) : null),
     durationSec,
     startedAt: ts !== null ? new Date(ts * 1000).toISOString() : null,
@@ -47,4 +49,15 @@ export function vodInfoFromMetadata(ref: VodRef, raw: Record<string, unknown>): 
 /** The chapter a time falls in. */
 export function chapterAt(chapters: VodChapter[], t: number): VodChapter | null {
   return chapters.find((c) => t >= c.start && t < c.end) ?? null;
+}
+
+/**
+ * Categories that are a person talking rather than a game on screen. They
+ * change how the stream is read: chat weighs more and the picture nothing,
+ * and clips frame like a podcast rather than split a facecam from a game.
+ */
+const TALK_CATEGORY = /just chatting|irl|talk|podcast|music|asmr|art\b|makers|watch party|react|special events|pools|travel|cooking|fitness|conversando|charla/i;
+
+export function isTalkCategory(title: string): boolean {
+  return TALK_CATEGORY.test(title);
 }

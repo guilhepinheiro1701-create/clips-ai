@@ -27,6 +27,9 @@ export interface MomentBrief {
   dominant: string | null;
   clipRequests: number;
   category: string | null;
+  /** Clips viewers made of this moment, and the most-watched one's title. */
+  viewerClips?: number;
+  viewerClipTitle?: string | null;
 }
 
 export interface MomentVerdict {
@@ -79,6 +82,9 @@ export function judgeUserPrompt(brief: MomentBrief, context: { title: string; ch
     brief.category ? `Category: ${brief.category}` : null,
     brief.dominant ? `Chat's reaction: mostly ${brief.dominant}` : null,
     brief.clipRequests > 0 ? `Viewers asking to clip it: ${brief.clipRequests}` : null,
+    brief.viewerClips
+      ? `Viewers already clipped this ${brief.viewerClips} time${brief.viewerClips === 1 ? '' : 's'}${brief.viewerClipTitle ? ` (top clip: "${brief.viewerClipTitle}")` : ''}`
+      : null,
   ].filter(Boolean);
   const chat = brief.chatSample.length ? ['What chat typed right after:', ...brief.chatSample.map((c) => `- ${c}`)] : [];
   const lines = brief.lines.map(
