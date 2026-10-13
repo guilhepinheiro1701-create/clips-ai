@@ -19,7 +19,9 @@ export const POST = route<{ id: string }>(async ({ user, params }) => {
   if (video.status === VideoStatus.UPLOADING) {
     throw errors.conflict('The upload is still in progress.');
   }
-  if (!video.storageKey) {
+  // A stream VOD has no file yet: the worker downloads its moments.
+  const isVod = video.vod !== null;
+  if (!video.storageKey && !isVod) {
     throw errors.validation('The uploaded file is missing. Upload it again.');
   }
 
@@ -34,7 +36,7 @@ export const POST = route<{ id: string }>(async ({ user, params }) => {
 
   // Two clicks on "Start analysis" must not queue two pipelines. The unique
   // dedupe key makes the second call return the first job.
-  const { job, created } = await createProcessingJob({ projectId: project.id });
+  const { job, created } = await createProcessingJob({ projectId: project.id, vod: isVod });
 
   if (created && capabilities.demoMode !== project.demoMode) {
     await prisma.project.update({

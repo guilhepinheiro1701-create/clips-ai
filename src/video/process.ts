@@ -165,9 +165,17 @@ export async function commandExists(
 export function runCommandBinary(
   command: string,
   args: string[],
-  options: RunOptions & { maxStdoutBytes?: number } = {},
+  options: RunOptions & {
+    maxStdoutBytes?: number;
+    /**
+     * Take stdout as it arrives instead of collecting it. For outputs too big
+     * to hold — hours of PCM — that are reduced on the fly. `stdout` then
+     * comes back empty and no size limit applies.
+     */
+    onStdoutData?: (chunk: Buffer) => void;
+  } = {},
 ): Promise<{ stdout: Buffer; stderr: string }> {
-  const { signal, timeoutMs = 30 * 60 * 1000, onStderr, maxStdoutBytes = 256 * 1024 * 1024, cwd } = options;
+  const { signal, timeoutMs = 30 * 60 * 1000, onStderr, maxStdoutBytes = 256 * 1024 * 1024, cwd, onStdoutData } = options;
 
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -204,6 +212,11 @@ export function runCommandBinary(
     };
 
     child.stdout.on('data', (chunk: Buffer) => {
+      if (onStdoutData) {
+        total += chunk.length;
+        onStdoutData(chunk);
+        return;
+      }
       total += chunk.length;
       if (total > maxStdoutBytes) {
         overflow = true;
@@ -245,7 +258,7 @@ export function runCommandBinary(
       }
       // A non-zero exit with usable output still counts (ffmpeg -f null exits 0,
       // but some builds warn); the caller validates the payload length.
-      if (code === 0 || chunks.length) {
+      if (code === 0 || chunks.length || (onStdoutData && total > 0)) {
         resolve({ stdout: Buffer.concat(chunks), stderr });
       } else {
         const tail = stderr.trim().split('\n').slice(-8).join('\n');

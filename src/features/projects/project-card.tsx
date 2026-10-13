@@ -183,6 +183,8 @@ export function ProjectCard({
 export function formatStage(stage: string): string {
   const map: Record<string, string> = {
     PENDING: 'Queued',
+    SCANNING: 'Reading the stream',
+    DOWNLOADING: 'Downloading moments',
     UPLOADING: 'Uploading',
     VALIDATING: 'Validating media',
     TRANSCRIBING: 'Transcribing',

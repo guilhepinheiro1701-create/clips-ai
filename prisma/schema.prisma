@@ -46,6 +46,8 @@ enum VideoSource {
   UPLOAD
   URL
   SAMPLE
+  /// A live-stream VOD (Twitch, Kick): scanned whole, downloaded in pieces.
+  VOD
 }
 
 enum JobType {
@@ -201,6 +203,9 @@ model Video {
   videoCodec   String?
   audioCodec   String?
   hasAudio     Boolean     @default(true)
+  /// Live-stream VODs only: the broadcast's metadata, the chat/loudness
+  /// timeline, the moments found and the sections downloaded (VodState).
+  vod          Json?
   errorMessage String?
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt

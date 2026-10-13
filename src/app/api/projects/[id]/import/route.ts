@@ -29,6 +29,10 @@ import {
   ytDlpStatus,
 } from '@/video/ytdlp';
 import { sniffVideoMagic, validateUploadMetadata } from '@/services/video';
+import { parseVodUrl, VOD_PLATFORM_LABELS, type VodRef } from '@/vod/url';
+import { probeVod } from '@/vod/probe';
+import { newVodState } from '@/vod/state';
+import type { VodMode } from '@/vod/types';
 import { usageService } from '@/services/usage';
 
 export const runtime = 'nodejs';
@@ -36,9 +40,15 @@ export const maxDuration = 600;
 
 export const POST = route<{ id: string }>(async ({ req, user, params }) => {
   const project = await requireOwnedProject(params.id, user.id);
-  const { url, filename: requestedName } = await parseBody(req, importUrlSchema);
+  const { url, filename: requestedName, vodMode } = await parseBody(req, importUrlSchema);
 
   const limits = planLimits(user.plan);
+
+  // A Twitch or Kick VOD is not downloaded here: it is hours long, and only
+  // its best moments are ever needed. Its metadata is read and the worker
+  // takes it from there (src/workers/vod.ts).
+  const vod = parseVodUrl(url);
+  if (vod) return importVod({ ref: vod, mode: vodMode ?? 'shorts', project });
 
   if (isSupportedPlatform(url)) {
     return importFromPlatform({ url, project, user, limits });
@@ -317,6 +327,69 @@ async function importFromPlatform({
   } finally {
     await downloaded?.cleanup();
   }
+}
+
+/** The longest broadcast the stream scan takes on. */
+const MAX_VOD_SEC = 24 * 60 * 60;
+
+async function importVod({ ref, mode, project }: { ref: VodRef; mode: VodMode; project: { id: string } }) {
+  const platform = VOD_PLATFORM_LABELS[ref.platform];
+  const ytdlp = await ytDlpStatus();
+  if (!ytdlp.version) {
+    const looked = [...new Set(ytdlp.tried.map((t) => t.via))].join(', ');
+    throw new AppError(
+      'importer_unavailable',
+      `Reading a ${platform} VOD needs yt-dlp, and ClipForge could not run it. Looked in: ${looked}.`,
+      { action: 'Install it with pip install -U "yt-dlp[default,curl-cffi]" or winget install yt-dlp.yt-dlp. Settings → Server capabilities shows what was found.' },
+    );
+  }
+
+  const info = await probeVod(ref).catch((err) => {
+    throw asAppError(err, platform);
+  });
+  if (!info.durationSec) {
+    throw new AppError('validation_error', `${platform} did not say how long this VOD is — it may still be live.`, {
+      action: 'Wait for the stream to end and the VOD to finish processing, then try again.',
+    });
+  }
+  if (info.durationSec > MAX_VOD_SEC) {
+    throw new AppError('file_too_large', `That VOD is ${Math.round(info.durationSec / 3600)} hours long; ClipForge reads up to ${MAX_VOD_SEC / 3600}.`);
+  }
+
+  const state = newVodState(info, mode);
+  const name = `${sanitiseTitle(info.title)}.mp4`;
+  const data = {
+    status: VideoStatus.PENDING,
+    source: VideoSource.VOD,
+    sourceUrl: info.url.slice(0, 2048),
+    originalName: name,
+    mimeType: 'video/mp4',
+    storageKey: null,
+    sizeBytes: BigInt(0),
+    durationSec: 0,
+    audioKey: null,
+    posterKey: null,
+    previewKey: null,
+    errorMessage: null,
+    vod: state as unknown as object,
+  };
+  const video = await prisma.video.upsert({
+    where: { projectId: project.id },
+    create: { projectId: project.id, ...data },
+    update: data,
+  });
+
+  return json({
+    video: { id: video.id, originalName: name, sizeBytes: 0, status: video.status },
+    source: {
+      platform,
+      title: info.title,
+      uploader: info.channel,
+      durationSec: info.durationSec,
+      chapters: info.chapters.length,
+      mode,
+    },
+  });
 }
 
 /** yt-dlp's failure reasons, turned into something a user can act on. */

@@ -9,21 +9,16 @@
  * That last property is what makes retry cheap: a job that failed at RENDERING
  * does not re-transcribe on retry.
  */
-import { ClipStatus, JobStepStatus, NotificationLevel, ProjectStatus } from '@prisma/client';
+import { ClipStatus, NotificationLevel, ProjectStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
-import { AppError, toAppError } from '@/lib/errors';
+import { AppError } from '@/lib/errors';
 import { getStorage, storageKeys } from '@/storage';
 import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import {
-  completeStep,
-  failStep,
-  logJob,
-  skipStep,
-  startStep,
-  updateStepProgress,
-} from '@/services/jobs';
+import { logJob } from '@/services/jobs';
+import { step, type PipelineContext } from './steps';
+export { JobCancelledError, type PipelineContext } from './steps';
 import { videoService } from '@/services/video';
 import { transcriptionService, inferSpeakerTurns } from '@/services/transcription';
 import { highlightService } from '@/services/highlight';
@@ -50,79 +45,11 @@ import {
   type TranscriptSegmentData,
 } from '@/types';
 import { round } from '@/lib/utils';
-
-export class JobCancelledError extends Error {
-  constructor() {
-    super('Job cancelled');
-    this.name = 'JobCancelledError';
-  }
-}
-
-export interface PipelineContext {
-  jobId: string;
-  projectId: string;
-  signal: AbortSignal;
-  /** Throws JobCancelledError if the user asked to stop. */
-  checkCancelled: () => Promise<void>;
-}
-
-/** Progress writes are throttled: one DB round trip per 900 ms per step. */
-function throttleProgress(jobId: string, key: PipelineStepKey) {
-  let last = 0;
-  let pending: number | null = null;
-  return async (fraction: number) => {
-    pending = fraction;
-    const now = Date.now();
-    if (now - last < 900 && fraction < 1) return;
-    last = now;
-    const value = pending;
-    pending = null;
-    await updateStepProgress(jobId, key, value).catch(() => {});
-  };
-}
-
-/**
- * Run one step, honouring resume semantics and translating cancellation.
- * Returns the value the step produced, or `undefined` when it was skipped.
- */
-async function step<T>(
-  ctx: PipelineContext,
-  key: PipelineStepKey,
-  fn: (report: (fraction: number) => Promise<void>) => Promise<T>,
-  options: { skipIfCompleted?: boolean } = {},
-): Promise<T | undefined> {
-  await ctx.checkCancelled();
-
-  if (options.skipIfCompleted !== false) {
-    const existing = await prisma.jobStep.findUnique({
-      where: { jobId_key: { jobId: ctx.jobId, key } },
-      select: { status: true },
-    });
-    if (existing?.status === JobStepStatus.COMPLETED) {
-      await logJob(ctx.jobId, 'debug', `Step "${key}" already completed — resuming past it.`, key);
-      return undefined;
-    }
-  }
-
-  await startStep(ctx.jobId, key);
-  const report = throttleProgress(ctx.jobId, key);
-
-  try {
-    const result = await fn(report);
-    await completeStep(ctx.jobId, key);
-    return result;
-  } catch (err) {
-    if (err instanceof JobCancelledError || err instanceof CommandCancelledError) {
-      throw new JobCancelledError();
-    }
-    const appError = toAppError(err);
-    await failStep(ctx.jobId, key, appError.message);
-    await logJob(ctx.jobId, 'error', `${key} failed: ${appError.message}`, key, {
-      code: appError.code,
-    });
-    throw appError;
-  }
-}
+import { readVodState, vodBounds } from '@/vod/state';
+import { analyzeStream } from '@/vod/analyze';
+import { autoShortsCount } from '@/vod/moments';
+import { autoLongCount } from '@/vod/periods';
+import { runVodSteps } from './vod';
 
 export interface PipelineResult {
   clipsCreated: number;
@@ -165,6 +92,12 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     });
   }
 
+  // --- 0. A live-stream VOD: read the broadcast, fetch its moments --------
+  // Everything after this works on the joined moments as an ordinary video.
+  if (readVodState(video.vod)) {
+    await runVodSteps({ ctx, project, videoId: video.id, options, noteDegraded });
+  }
+
   // --- 1. Validate ---------------------------------------------------------
   await step(ctx, 'validate', async (report) => {
     await report(0.2);
@@ -175,6 +108,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
 
   const probed = await prisma.video.findUniqueOrThrow({ where: { id: video.id } });
   const durationSec = probed.durationSec;
+  const vodState = readVodState(probed.vod);
 
   // --- 2. Audio ------------------------------------------------------------
   await step(ctx, 'audio', async (report) => {
@@ -228,7 +162,9 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
   });
 
   const segments: TranscriptSegmentData[] = await transcriptionService.load(video.id);
-  if (!segments.length) {
+  // A stream's moments come from chat and audio, so a VOD with no speech in
+  // it (a silent gameplay stream) still has clips; a video does not.
+  if (!segments.length && !vodState) {
     throw new AppError('transcription_failed', 'The transcript is empty — no speech was detected in this video.', {
       action: 'Check that the video contains audible speech, then retry.',
     });
@@ -283,10 +219,46 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
   // --- 6+7+8. Analysis, scoring, highlights --------------------------------
   const transcript = await prisma.transcript.findUnique({ where: { videoId: video.id } });
 
-  let analysis: Awaited<ReturnType<typeof highlightService.analyze>> | undefined;
+  let analysis:
+    | Awaited<ReturnType<typeof highlightService.analyze>>
+    | Awaited<ReturnType<typeof analyzeStream>>
+    | undefined;
 
   await step(ctx, 'analyze', async (report) => {
-    analysis = await highlightService.analyze({
+    if (vodState) {
+      // The stream algorithm's second half: the moments found from chat and
+      // audio, fitted to speech, judged by the AI and scored.
+      const bounds = vodBounds(vodState.mode, options);
+      const result = await analyzeStream({
+        state: vodState,
+        segments,
+        options,
+        minSec: bounds.minSec,
+        maxSec: bounds.maxSec,
+        target:
+          bounds.target ??
+          (vodState.mode === 'long' ? autoLongCount(vodState.info.durationSec) : autoShortsCount(vodState.info.durationSec)),
+        transcriptionConfidence: transcript?.confidence ?? 0.85,
+        energy,
+        signal: ctx.signal,
+        onProgress: report,
+        onDegraded: (reason) => void noteDegraded(reason),
+      });
+      analysis = result;
+      await logJob(
+        ctx.jobId,
+        'info',
+        `Read ${result.stream.moments} ${vodState.mode === 'long' ? 'period' : 'moment'}${result.stream.moments === 1 ? '' : 's'} of the stream` +
+          (result.stream.judged
+            ? `; the AI judged ${result.stream.judged} and passed on ${result.stream.droppedByAi}.`
+            : '.') +
+          ` ${result.niche.label}: ${result.niche.rationale}`,
+        'analyze',
+      );
+      return;
+    }
+
+    const videoAnalysis = await highlightService.analyze({
       segments,
       scenes,
       videoDurationSec: durationSec,
@@ -297,21 +269,22 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       onProgress: report,
       onDegraded: (reason) => void noteDegraded(reason),
     });
+    analysis = videoAnalysis;
     // Say what the video was taken to be and why. A niche silently changing
     // clip length and scoring is the kind of thing that looks like a bug when
     // it is not explained.
-    if (analysis.niche.applied) {
+    if (videoAnalysis.niche.applied) {
       await logJob(
         ctx.jobId,
         'info',
-        `Detected ${analysis.niche.label} (${Math.round(analysis.niche.confidence * 100)}% confidence` +
-          `${analysis.niche.reasons.length ? `: ${analysis.niche.reasons.slice(0, 2).join(', ')}` : ''}). ` +
-          analysis.niche.rationale,
+        `Detected ${videoAnalysis.niche.label} (${Math.round(videoAnalysis.niche.confidence * 100)}% confidence` +
+          `${videoAnalysis.niche.reasons.length ? `: ${videoAnalysis.niche.reasons.slice(0, 2).join(', ')}` : ''}). ` +
+          videoAnalysis.niche.rationale,
         'analyze',
       );
     }
-    if (analysis.discovery && analysis.discovery.failedChunks < analysis.discovery.chunks) {
-      const d = analysis.discovery;
+    if (videoAnalysis.discovery && videoAnalysis.discovery.failedChunks < videoAnalysis.discovery.chunks) {
+      const d = videoAnalysis.discovery;
       await logJob(
         ctx.jobId,
         'info',
@@ -323,9 +296,9 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     await logJob(
       ctx.jobId,
       'info',
-      `Evaluated ${analysis.candidates.length} candidate windows with ${analysis.provider}` +
-        (analysis.actionCandidates
-          ? `, ${analysis.actionCandidates} of them found in the audio rather than the transcript.`
+      `Evaluated ${videoAnalysis.candidates.length} candidate windows with ${videoAnalysis.provider}` +
+        (videoAnalysis.actionCandidates
+          ? `, ${videoAnalysis.actionCandidates} of them found in the audio rather than the transcript.`
           : '.'),
       'analyze',
     );

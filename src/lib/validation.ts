@@ -86,6 +86,7 @@ export const processingOptionsSchema = z.object({
   // null means "let the detected niche decide", which is the default and not
   // the same as 0 ("never cut on action").
   speechActionBalance: z.number().min(0).max(1).nullable().default(null),
+  longDurationPreset: z.enum(['5-15', '10-30', '20-60']).optional(),
 });
 
 export const createProjectSchema = z.object({
@@ -115,6 +116,8 @@ export const importUrlSchema = z.object({
     .max(2048)
     .refine((v) => /^https?:\/\//i.test(v), 'Only http and https URLs are supported.'),
   filename: z.string().trim().max(200).optional(),
+  /** Live-stream VODs: cut into Shorts, or into a few long videos. */
+  vodMode: z.enum(['shorts', 'long']).optional(),
 });
 
 export const captionCueSchema = z.object({

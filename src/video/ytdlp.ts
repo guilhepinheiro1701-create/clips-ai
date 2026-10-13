@@ -27,7 +27,7 @@ import { ffmpegLocationFor, ytDlpCandidates, type Invocation } from './locate';
 /** Platforms yt-dlp may be pointed at. */
 const SUPPORTED_HOSTS = [
   'youtube.com', 'youtu.be', 'youtube-nocookie.com',
-  'vimeo.com', 'dailymotion.com', 'twitch.tv',
+  'vimeo.com', 'dailymotion.com', 'twitch.tv', 'kick.com',
   'tiktok.com', 'instagram.com', 'facebook.com',
   'twitter.com', 'x.com', 'reddit.com', 'soundcloud.com',
 ];
@@ -164,11 +164,14 @@ function explain(err: unknown, url: string): YtDlpError {
   return new YtDlpError('The download failed.', 'failed', text);
 }
 
-/** Read the video's metadata without downloading it. */
-export async function probeRemoteVideo(
+/**
+ * yt-dlp's full metadata for a link, as JSON, without downloading anything.
+ * The VOD importer reads chapters and the broadcast's start time out of it.
+ */
+export async function fetchRemoteMetadata(
   url: string,
   options: { signal?: AbortSignal } = {},
-): Promise<RemoteVideoInfo> {
+): Promise<Record<string, unknown>> {
   if (!isSupportedPlatform(url)) {
     throw new YtDlpError('That site is not one ClipForge can import from.', 'unsupported');
   }
@@ -185,12 +188,53 @@ export async function probeRemoteVideo(
     throw explain(err, url);
   }
 
-  let raw: Record<string, unknown>;
   try {
-    raw = JSON.parse(stdout) as Record<string, unknown>;
+    return JSON.parse(stdout) as Record<string, unknown>;
   } catch {
     throw new YtDlpError('yt-dlp returned something that was not video metadata.', 'failed', stdout.slice(0, 400));
   }
+}
+
+/**
+ * Run yt-dlp with ClipForge's fixed base arguments and a real ffmpeg path.
+ * For callers that need a download other than "the whole video as mp4" —
+ * the VOD scan and the VOD sections.
+ */
+export async function runYtDlp(
+  url: string,
+  args: string[],
+  options: { signal?: AbortSignal; timeoutMs?: number; onStdout?: (chunk: string) => void; cwd?: string } = {},
+): Promise<void> {
+  if (!isSupportedPlatform(url)) {
+    throw new YtDlpError('That site is not one ClipForge can import from.', 'unsupported');
+  }
+  const ytdlp = await invocation();
+  const full = [
+    ...BASE_ARGS.filter((a) => a !== '--no-progress'),
+    '--newline',
+    '--progress',
+    ...((loc) => (loc ? ['--ffmpeg-location', loc] : []))(ffmpegLocationFor(env.FFMPEG_PATH)),
+    ...args,
+    url,
+  ];
+  try {
+    await runCommand(ytdlp.command, [...ytdlp.prefix, ...full], {
+      signal: options.signal,
+      timeoutMs: options.timeoutMs ?? 60 * 60 * 1000,
+      onStdout: options.onStdout,
+      cwd: options.cwd,
+    });
+  } catch (err) {
+    throw explain(err, url);
+  }
+}
+
+/** Read the video's metadata without downloading it. */
+export async function probeRemoteVideo(
+  url: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<RemoteVideoInfo> {
+  const raw = await fetchRemoteMetadata(url, options);
 
   // A playlist slipped through despite --no-playlist: take the first entry.
   const entries = raw.entries as Array<Record<string, unknown>> | undefined;

@@ -14,7 +14,7 @@ import { JobStatus, JobStepStatus, JobType, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
 import { AppError, errors } from '@/lib/errors';
-import { PIPELINE_STEPS, STEP_STAGE, type JobStage, type PipelineStepKey } from '@/types';
+import { PIPELINE_STEPS, STEP_STAGE, VOD_PIPELINE_STEPS, type JobStage, type PipelineStepKey } from '@/types';
 import { clamp, round } from '@/lib/utils';
 
 export const JOB_TERMINAL_STATUSES: JobStatus[] = [
@@ -37,6 +37,8 @@ export interface CreateJobInput {
   type?: JobType;
   payload?: Prisma.InputJsonValue;
   maxAttempts?: number;
+  /** A live-stream VOD: the chat, scan and download steps go first. */
+  vod?: boolean;
 }
 
 /**
@@ -67,7 +69,7 @@ export async function createProcessingJob(input: CreateJobInput) {
         maxAttempts: input.maxAttempts ?? 3,
         dedupeKey,
         steps: {
-          create: PIPELINE_STEPS.map((step, index) => ({
+          create: [...(input.vod ? VOD_PIPELINE_STEPS : []), ...PIPELINE_STEPS].map((step, index) => ({
             key: step.key,
             label: step.label,
             index,

@@ -1,0 +1,334 @@
+/**
+ * Finding Shorts in a broadcast.
+ *
+ * A stream is not a video someone edited. Hours of it are the streamer
+ * playing quietly, reading chat, waiting in a lobby; the moments worth a
+ * clip are short and the audience flags them as they happen. So where the
+ * video algorithm reads the transcript for well-formed thoughts, this one
+ * listens to the crowd first:
+ *
+ *   1. **Chat surge** — messages and distinct chatters per second, against
+ *      this stream's own rolling normal (robust z-scores, see timeline.ts).
+ *   2. **What chat says** — laughter, hype, shock, "CLIP IT"; one person
+ *      spamming does not count, a room typing the same emote counts double.
+ *   3. **The streamer's voice** — loudness against their own normal; a
+ *      shout or a scream is a moment even when chat is slow.
+ *
+ * Chat trails the stream by several seconds, so its series are shifted back
+ * by the measured delay before being combined with the audio. Peaks of the
+ * combined "hype" curve are the moments; each becomes a clip window that
+ * includes the setup before the peak and the reaction after it.
+ *
+ * Everything here works without chat (audio only) and without audio (chat
+ * only), just less well — and the job log says which it had.
+ */
+import { REACTION_KINDS, type ChatMessage, type ReactionKind, type VodChapter, type VodMoment, type VodTimeline } from './types';
+import { CHAT_BOTS, REACTION_WEIGHTS, messageGist } from './reactions';
+import { robustZ, smooth } from './timeline';
+import { chapterAt } from './probe';
+
+export interface ShortsOptions {
+  /** Clip length bounds, seconds. */
+  minSec: number;
+  maxSec: number;
+  /** How many clips the user wants in the end. */
+  target: number;
+  /** Chat delay, seconds. */
+  lagSec: number;
+  chapters: VodChapter[];
+  messages: ChatMessage[] | null;
+}
+
+/** The baseline window: five minutes either side. */
+const BASELINE_RADIUS_SEC = 300;
+
+export interface HypeCurve {
+  /** Combined score per bin, at event time (chat already shifted back). */
+  hype: number[];
+  chatZ: number[] | null;
+  reactZ: number[] | null;
+  audioZ: number[] | null;
+  /** "CLIP IT" messages in the following ten seconds, per bin (event time). */
+  clipRequests: number[] | null;
+  consensus: number[] | null;
+  /** Which signals there were. */
+  sources: { chat: boolean; audio: boolean };
+}
+
+/**
+ * Per-bin z-scores of chat activity, chat reactions and loudness, and the
+ * weighted blend of them at event time.
+ */
+export function hypeCurve(timeline: VodTimeline, lagSec: number): HypeCurve {
+  const bin = timeline.binSec;
+  const n = Math.max(1, Math.ceil(timeline.durationSec / bin));
+  const radius = Math.round(BASELINE_RADIUS_SEC / bin);
+  const lag = Math.round(lagSec / bin);
+  const shift = (series: number[]) => series.map((_, i) => series[Math.min(series.length - 1, i + lag)] ?? 0);
+
+  let chatZ: number[] | null = null;
+  let reactZ: number[] | null = null;
+  let clipRequests: number[] | null = null;
+  let consensus: number[] | null = null;
+
+  if (timeline.chat && timeline.chatters && timeline.reactions) {
+    // Five-second windows: chat is bursty, and one second of it is noise.
+    const msgRate = smooth(timeline.chat, 2);
+    const peopleRate = smooth(timeline.chatters, 2);
+    const baseRate = median(msgRate);
+    const floor = Math.max(0.6, baseRate * 0.35);
+    const zMsg = robustZ(msgRate, radius, floor);
+    const zPeople = robustZ(peopleRate, radius, Math.max(0.5, median(peopleRate) * 0.35));
+    // Distinct chatters weigh more than raw messages: ten people typing once
+    // is a reaction, one person typing ten times is not.
+    chatZ = shift(zMsg.map((v, i) => 0.4 * v + 0.6 * zPeople[i]));
+
+    const reactionScore = new Array<number>(n).fill(0);
+    for (const kind of REACTION_KINDS) {
+      const series = timeline.reactions[kind];
+      for (let i = 0; i < n; i++) reactionScore[i] += REACTION_WEIGHTS[kind] * (series[i] ?? 0);
+    }
+    const reactRate = smooth(reactionScore, 2);
+    reactZ = shift(robustZ(reactRate, radius, Math.max(0.5, median(reactRate) * 0.35)));
+
+    const clips = timeline.reactions.clip;
+    clipRequests = shift(clips.map((_, i) => sumRange(clips, i, i + Math.round(10 / bin))));
+    consensus = shift(smooth(timeline.consensus ?? new Array(n).fill(0), 2));
+  }
+
+  let audioZ: number[] | null = null;
+  if (timeline.loudness) {
+    // dB is already logarithmic; a two-second window keeps one clap from
+    // reading as a moment. The 2.5 dB floor: below that nobody hears a change.
+    audioZ = robustZ(smooth(timeline.loudness, 1), radius, 2.5);
+  }
+
+  const hype = new Array<number>(n).fill(0);
+  for (let i = 0; i < n; i++) {
+    const c = chatZ ? clamp(chatZ[i], 0, 8) : 0;
+    const r = reactZ ? clamp(reactZ[i], 0, 8) : 0;
+    const a = audioZ ? clamp(audioZ[i], 0, 6) : 0;
+    const asks = clipRequests ? Math.min(3, clipRequests[i]) * 0.6 : 0;
+    const agree = consensus ? clamp((consensus[i] - 0.2) * 2.5, 0, 1) : 0;
+    if (chatZ && audioZ) hype[i] = 0.42 * c + 0.33 * r + 0.25 * a + asks + agree * 0.6;
+    else if (chatZ) hype[i] = 0.55 * c + 0.45 * r + asks + agree * 0.6;
+    else hype[i] = a;
+  }
+
+  return {
+    hype: smooth(hype, Math.max(1, Math.round(2 / bin))),
+    chatZ,
+    reactZ,
+    audioZ,
+    clipRequests,
+    consensus,
+    sources: { chat: Boolean(chatZ), audio: Boolean(audioZ) },
+  };
+}
+
+/** "auto" for a VOD: a couple of Shorts an hour, within reason. */
+export function autoShortsCount(durationSec: number): number {
+  return Math.max(3, Math.min(15, Math.round((durationSec / 3600) * 2.5)));
+}
+
+/**
+ * The moments, strongest first. Returns more than `target`: the transcript
+ * and the AI get the final say on which become clips, so they need a few to
+ * throw away.
+ */
+export function findShortsMoments(timeline: VodTimeline, options: ShortsOptions): { moments: VodMoment[]; curve: HypeCurve } {
+  const bin = timeline.binSec;
+  const curve = hypeCurve(timeline, options.lagSec);
+  const { hype } = curve;
+  const n = hype.length;
+  const want = Math.ceil(options.target * 1.6) + 1;
+
+  // Without chat the only signal is loudness, whose z is on a different scale.
+  const threshold = curve.sources.chat ? 1.4 : 2.2;
+  const minGap = Math.round((options.maxSec + 15) / bin);
+  // The first and last minutes are "starting soon" and "raid out": chat goes
+  // wild for reasons that have nothing to do with content.
+  const edge = Math.round(90 / bin);
+
+  const peaks: number[] = [];
+  for (let i = edge; i < n - edge; i++) {
+    if (hype[i] < threshold) continue;
+    if (hype[i] >= (hype[i - 1] ?? 0) && hype[i] > (hype[i + 1] ?? 0)) peaks.push(i);
+  }
+  peaks.sort((a, b) => hype[b] - hype[a]);
+
+  const chosen: number[] = [];
+  for (const p of peaks) {
+    if (chosen.every((q) => Math.abs(q - p) >= minGap)) chosen.push(p);
+    if (chosen.length >= want) break;
+  }
+
+  const strongest = chosen.length ? hype[chosen[0]] : 1;
+  const moments = chosen.map((p, rank): VodMoment => {
+    const peakSec = p * bin;
+    const { start, end } = momentWindow(hype, p, bin, options, timeline.durationSec);
+    const chapter = chapterAt(options.chapters, peakSec);
+    return {
+      id: `m${rank + 1}`,
+      peak: round(peakSec),
+      start: round(start),
+      end: round(end),
+      // Relative to the best of this VOD, softened so a stream with one huge
+      // moment does not make every other one look worthless.
+      strength: round(Math.min(1, Math.sqrt(hype[p] / Math.max(strongest, threshold))), 3),
+      signals: {
+        chatZ: round(curve.chatZ?.[p] ?? 0, 2),
+        reactionZ: round(curve.reactZ?.[p] ?? 0, 2),
+        audioZ: round(curve.audioZ?.[p] ?? 0, 2),
+        clipRequests: Math.round(curve.clipRequests?.[p] ?? 0),
+        consensus: round(curve.consensus?.[p] ?? 0, 2),
+        dominant: dominantReaction(timeline, p + Math.round(options.lagSec / bin), bin),
+      },
+      chapter: chapter?.title ?? null,
+      chatSample: options.messages ? sampleChat(options.messages, peakSec + options.lagSec) : [],
+    };
+  });
+
+  return { moments, curve };
+}
+
+/**
+ * Where a clip around a peak starts and ends.
+ *
+ * The peak is the punchline, not the clip. Viewers need the setup — what was
+ * happening, the line before the fail — so the clip opens where the build-up
+ * began (the hype curve leaving its normal) and then a little earlier; it
+ * ends once the reaction has died down. About two thirds before the peak,
+ * one third after, inside the length bounds.
+ */
+export function momentWindow(
+  hype: number[],
+  p: number,
+  bin: number,
+  bounds: { minSec: number; maxSec: number },
+  durationSec: number,
+): { start: number; end: number } {
+  const peak = hype[p];
+  const quiet = Math.max(0.6, peak * 0.3);
+  const maxBack = Math.round((bounds.maxSec * 0.75) / bin);
+  const maxFwd = Math.round((bounds.maxSec * 0.45) / bin);
+
+  let rise = p;
+  while (rise > 0 && p - rise < maxBack && hype[rise - 1] > quiet) rise--;
+  let fall = p;
+  while (fall < hype.length - 1 && fall - p < maxFwd && hype[fall + 1] > quiet) fall++;
+
+  const peakSec = p * bin;
+  // Setup: the rise plus a few seconds of what led into it.
+  let start = Math.min(rise * bin - 6, peakSec - bounds.minSec * 0.55);
+  // Reaction: until it fades, and never less than a few seconds of it.
+  let end = Math.max(fall * bin + 2, peakSec + Math.max(4, bounds.minSec * 0.3));
+
+  // Fit the bounds, keeping the peak at roughly two thirds.
+  const length = end - start;
+  if (length > bounds.maxSec) {
+    const after = Math.min(end - peakSec, bounds.maxSec * 0.4);
+    end = peakSec + after;
+    start = end - bounds.maxSec;
+  } else if (length < bounds.minSec) {
+    const missing = bounds.minSec - length;
+    start -= missing * 0.65;
+    end += missing * 0.35;
+  }
+
+  if (start < 0) {
+    end = Math.min(durationSec, end - start);
+    start = 0;
+  }
+  if (end > durationSec) {
+    start = Math.max(0, start - (end - durationSec));
+    end = durationSec;
+  }
+  return { start, end };
+}
+
+/** The reaction kind most over-represented around the peak (chat time). */
+function dominantReaction(timeline: VodTimeline, chatBin: number, bin: number): ReactionKind | null {
+  if (!timeline.reactions || !timeline.chat) return null;
+  const from = Math.max(0, chatBin - Math.round(3 / bin));
+  const to = Math.min(timeline.chat.length, chatBin + Math.round(15 / bin));
+  const total = sumRange(timeline.chat, from, to);
+  if (total < 3) return null;
+  let best: ReactionKind | null = null;
+  let bestScore = 0;
+  for (const kind of REACTION_KINDS) {
+    // "Clip it" and "???" say how much, not what kind of moment it was.
+    if (kind === 'question' || kind === 'clip') continue;
+    const series = timeline.reactions[kind];
+    const local = sumRange(series, from, to) / total;
+    const overall = (sumRange(series, 0, series.length) + 1) / (sumRange(timeline.chat, 0, timeline.chat.length) + 1);
+    const lift = local / Math.max(overall, 0.01);
+    const score = local >= 0.12 ? lift : 0;
+    if (score > bestScore) {
+      bestScore = score;
+      best = kind;
+    }
+  }
+  return bestScore >= 1.5 ? best : null;
+}
+
+/**
+ * A dozen chat lines from just after a moment: what the crowd said, for the
+ * AI and for the user. The most repeated reactions first, then the longest
+ * messages — a long message usually says what happened ("he jumped off the
+ * map again"), which an emote cannot.
+ */
+export function sampleChat(messages: ChatMessage[], chatSec: number, limit = 12): string[] {
+  const from = chatSec - 3;
+  const to = chatSec + 20;
+  const window = sliceByTime(messages, from, to).filter((m) => !CHAT_BOTS.has(m.user.toLowerCase()));
+  if (!window.length) return [];
+
+  const counts = new Map<string, { text: string; n: number }>();
+  for (const m of window) {
+    const gist = messageGist(m.text);
+    const entry = counts.get(gist);
+    if (entry) entry.n++;
+    else counts.set(gist, { text: m.text, n: 1 });
+  }
+  const repeated = [...counts.values()]
+    .filter((e) => e.n >= 3)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 4)
+    .map((e) => `${e.text.slice(0, 40)} (×${e.n})`);
+  const wordy = window
+    .filter((m) => m.text.split(/\s+/).length >= 4 && !/https?:\/\//.test(m.text))
+    .sort((a, b) => b.text.length - a.text.length)
+    .slice(0, limit - repeated.length)
+    .map((m) => m.text.slice(0, 140));
+  return [...repeated, ...wordy].slice(0, limit);
+}
+
+/** Messages with from <= t < to, from a time-sorted list. */
+export function sliceByTime(messages: ChatMessage[], from: number, to: number): ChatMessage[] {
+  let lo = 0;
+  let hi = messages.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (messages[mid].t < from) lo = mid + 1;
+    else hi = mid;
+  }
+  const out: ChatMessage[] = [];
+  for (let i = lo; i < messages.length && messages[i].t < to; i++) out.push(messages[i]);
+  return out;
+}
+
+function sumRange(series: ArrayLike<number>, from: number, to: number): number {
+  let s = 0;
+  for (let i = Math.max(0, from); i < Math.min(series.length, to); i++) s += series[i];
+  return s;
+}
+
+function median(values: number[]): number {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[sorted.length >> 1];
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const round = (v: number, d = 2) => Math.round(v * 10 ** d) / 10 ** d;

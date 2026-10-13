@@ -143,11 +143,36 @@ export const SCORE_FACTOR_LABELS: Record<ScoreFactor, string> = {
   action: 'Action intensity',
 };
 
+/**
+ * Factors only a live-stream clip has: they are measured off the chat replay
+ * and the streamer's voice, which an ordinary video does not come with.
+ */
+export const STREAM_SCORE_FACTORS = ['chatSurge', 'chatReaction', 'clipRequests', 'crowdConsensus', 'voiceEnergy', 'aiVerdict'] as const;
+export type StreamScoreFactor = (typeof STREAM_SCORE_FACTORS)[number];
+
+export const STREAM_FACTOR_LABELS: Record<StreamScoreFactor, string> = {
+  chatSurge: 'Chat surge',
+  chatReaction: 'Chat reactions',
+  clipRequests: '"Clip it" requests',
+  crowdConsensus: 'Chat in unison',
+  voiceEnergy: 'Streamer energy',
+  aiVerdict: 'AI verdict',
+};
+
+/** A label for any factor key, stream or not. */
+export function factorLabel(key: string): string {
+  return (
+    (SCORE_FACTOR_LABELS as Record<string, string>)[key] ??
+    (STREAM_FACTOR_LABELS as Record<string, string>)[key] ??
+    key
+  );
+}
+
 export interface ScoreBreakdown {
   /** 0-100. */
   total: number;
-  /** Raw 0-1 value per factor. */
-  factors: Record<ScoreFactor, number>;
+  /** Raw 0-1 value per factor. Stream clips carry the stream factors too. */
+  factors: Record<ScoreFactor, number> & Partial<Record<StreamScoreFactor, number>>;
   /** Short human-readable strengths, e.g. "Strong hook". */
   highlights: string[];
   weights: ScoreWeights;
@@ -172,8 +197,8 @@ export interface ClipCandidate {
   /** Indices into the transcript segment array that this candidate covers. */
   segmentIndices: number[];
   thumbnailTime: number;
-  /** What proposed it: the transcript heuristics, a loudness peak, or the AI reading the transcript. */
-  origin?: 'speech' | 'action' | 'ai';
+  /** What proposed it: the transcript heuristics, a loudness peak, the AI reading the transcript, or the stream algorithm. */
+  origin?: 'speech' | 'action' | 'ai' | 'stream';
 }
 
 // ---------------------------------------------------------------------------
@@ -271,6 +296,8 @@ export interface CaptionPreset {
 
 export type ClipCountOption = 'auto' | '3' | '5' | '10';
 export type DurationPreset = '15-30' | '30-60' | '60-90';
+/** Long videos cut from a stream, in minutes. */
+export type LongDurationPreset = '5-15' | '10-30' | '20-60';
 export type SelectionIntensity = 'balanced' | 'strict' | 'broad';
 export type ContentFocus =
   | 'auto'
@@ -301,6 +328,8 @@ export interface ProcessingOptions {
    * what makes a gameplay video produce clips at all when nobody is talking.
    */
   speechActionBalance: number | null;
+  /** Live-stream VODs in long mode: how long each video may run. */
+  longDurationPreset?: LongDurationPreset;
 }
 
 export const DEFAULT_PROCESSING_OPTIONS: ProcessingOptions = {
@@ -316,6 +345,12 @@ export const DEFAULT_PROCESSING_OPTIONS: ProcessingOptions = {
   weights: DEFAULT_SCORE_WEIGHTS,
   applyBrandKit: true,
   speechActionBalance: null,
+};
+
+export const LONG_DURATION_PRESETS: Record<LongDurationPreset, { min: number; max: number; label: string }> = {
+  '5-15': { min: 5 * 60, max: 15 * 60, label: '5–15 min' },
+  '10-30': { min: 10 * 60, max: 30 * 60, label: '10–30 min' },
+  '20-60': { min: 20 * 60, max: 60 * 60, label: '20–60 min' },
 };
 
 export const DURATION_PRESETS: Record<DurationPreset, { min: number; max: number; label: string }> = {
@@ -345,10 +380,25 @@ export const PIPELINE_STEPS = [
   { key: 'thumbnails', label: 'Thumbnails', weight: 2 },
 ] as const;
 
-export type PipelineStepKey = (typeof PIPELINE_STEPS)[number]['key'];
+/**
+ * Steps a live-stream VOD runs before the ones above: the broadcast is read
+ * whole (chat and a low-quality scan), and only then are the moments
+ * downloaded at full quality and handed to the ordinary pipeline.
+ */
+export const VOD_PIPELINE_STEPS = [
+  { key: 'vod_chat', label: 'Chat replay', weight: 3 },
+  { key: 'vod_scan', label: 'Stream scan', weight: 5 },
+  { key: 'vod_download', label: 'Moment download', weight: 6 },
+] as const;
+
+export type PipelineStepKey =
+  | (typeof PIPELINE_STEPS)[number]['key']
+  | (typeof VOD_PIPELINE_STEPS)[number]['key'];
 
 export type JobStage =
   | 'PENDING'
+  | 'SCANNING'
+  | 'DOWNLOADING'
   | 'UPLOADING'
   | 'VALIDATING'
   | 'TRANSCRIBING'
@@ -362,6 +412,9 @@ export type JobStage =
 
 /** Which coarse stage each fine-grained pipeline step maps to. */
 export const STEP_STAGE: Record<PipelineStepKey, JobStage> = {
+  vod_chat: 'SCANNING',
+  vod_scan: 'SCANNING',
+  vod_download: 'DOWNLOADING',
   validate: 'VALIDATING',
   audio: 'VALIDATING',
   preview: 'VALIDATING',
