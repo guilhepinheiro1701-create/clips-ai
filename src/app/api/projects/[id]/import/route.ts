@@ -410,7 +410,9 @@ function asAppError(err: unknown, platform: string): AppError {
       action:
         err.status === 404
           ? 'Check that the VOD still exists and is public, then paste its link again.'
-          : /Cloudflare|did not answer|impersonat/i.test(err.message)
+          : err.blocked
+            ? 'Kick\'s bot protection refused every way of asking, including yt-dlp\'s browser impersonation. Check that the Python ClipForge uses has it: run  yt-dlp --list-impersonate-targets  and look for targets marked available (not "unavailable"). If none are, reinstall with  pip install -U "yt-dlp[default,curl-cffi]"  in that same Python, restart ClipForge and try again.'
+            : /Cloudflare|did not answer|impersonat/i.test(err.message)
             ? 'Kick is turning requests away: install yt-dlp with its curl-cffi extra (pip install -U "yt-dlp[default,curl-cffi]") so ClipForge can reach it like a browser, then try again.'
             : 'Kick answered, but not with this VOD. Check the VOD is public and finished processing; if it is, the message above lists what Kick sent back — share it so the importer can follow Kick\'s change.',
     });

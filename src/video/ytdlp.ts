@@ -17,6 +17,7 @@
  *   - **`--no-playlist`.** A link copied from a playlist carries the list id,
  *     and without this one paste downloads two hundred videos.
  */
+import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -168,6 +169,45 @@ export function ytDlpImpersonation(): Promise<boolean | null> {
   return pending;
 }
 
+/**
+ * ClipForge's yt-dlp plugins (vendor/yt-dlp-plugins): today, a fix for Kick
+ * VODs, whose ids Kick changed in 2026 in a way yt-dlp's own extractor does
+ * not follow yet. Passed with --plugin-dirs, only for the sites they fix, and
+ * only to a yt-dlp that knows the option (2025 onward) — an older one would
+ * reject the whole command.
+ */
+const PLUGIN_HOSTS = /(^|\.)kick\.com$/i;
+let pluginSupport: Promise<boolean> | null = null;
+
+export function ytDlpPluginDir(): string {
+  return process.env.YTDLP_PLUGIN_DIR || path.join(process.cwd(), 'vendor', 'yt-dlp-plugins');
+}
+
+async function pluginArgs(url: string): Promise<string[]> {
+  let host = '';
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return [];
+  }
+  if (!PLUGIN_HOSTS.test(host)) return [];
+  const dir = ytDlpPluginDir();
+  if (!existsSync(dir)) return [];
+  pluginSupport ??= (async () => {
+    const status = await ytDlpStatus();
+    if (!status.invocation) return false;
+    try {
+      const { stdout } = await runCommand(status.invocation.command, [...status.invocation.prefix, '--ignore-config', '--help'], {
+        timeoutMs: PROBE_TIMEOUT_MS,
+      });
+      return stdout.includes('--plugin-dirs');
+    } catch {
+      return false;
+    }
+  })();
+  return (await pluginSupport) ? ['--plugin-dirs', dir] : [];
+}
+
 /** The yt-dlp to run, or a clear error saying what was tried. */
 async function invocation(): Promise<Invocation> {
   const status = await ytDlpStatus();
@@ -222,7 +262,7 @@ export async function fetchRemoteMetadata(
   try {
     ({ stdout } = await runCommand(
       ytdlp.command,
-      [...ytdlp.prefix, ...BASE_ARGS, '--dump-single-json', '--skip-download', url],
+      [...ytdlp.prefix, ...BASE_ARGS, ...(await pluginArgs(url)), '--dump-single-json', '--skip-download', url],
       { signal: options.signal, timeoutMs: 90_000 },
     ));
   } catch (err) {
@@ -252,6 +292,7 @@ export async function runYtDlp(
   const ytdlp = await invocation();
   const full = [
     ...BASE_ARGS.filter((a) => a !== '--no-progress'),
+    ...(await pluginArgs(url)),
     '--newline',
     '--progress',
     ...((loc) => (loc ? ['--ffmpeg-location', loc] : []))(ffmpegLocationFor(env.FFMPEG_PATH)),

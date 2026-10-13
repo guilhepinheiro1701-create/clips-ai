@@ -196,6 +196,16 @@ describe.skipIf(!hasFfmpeg)('a stand-in Kick', () => {
     await expect(resolveKickVod({ ...ref, id: '00000000-0000-0000-0000-000000000000' }, { getters: [direct] })).rejects.toThrow(/does not list this VOD/);
   });
 
+  it('tries the next client when the first is turned away with a JSON block, not just a Cloudflare page', async () => {
+    const blockedClient: HttpGetter = {
+      label: 'direct',
+      get: async () => ({ status: 403, body: JSON.stringify({ error: 'Request blocked by security policy.', reference: 'r1' }) }),
+    };
+    const src = await resolveKickVod(ref, { getters: [blockedClient, { ...direct, label: 'yt-dlp impersonation' }] });
+    expect(src.playlistUrl).toBe(`${base}/hls/master.m3u8`);
+    expect(src.creatorId).toBe('4242');
+  });
+
   it('falls back to the channel video list when the playback answer has another shape', async () => {
     playbackMode = 'reshaped';
     try {
@@ -215,8 +225,10 @@ describe.skipIf(!hasFfmpeg)('a stand-in Kick', () => {
     try {
       const err = await resolveKickVod(ref, { getters: [direct] }).catch((e) => e);
       expect(err).toBeInstanceOf(KickVodError);
-      expect(err.message).toMatch(/playback answered 401 with \{message:string\}/);
+      // A 401/403 is Kick's protection, not an answer: every client is tried, and the error says so.
+      expect(err.message).toMatch(/bot protection turned every client away \(direct: 401 \("Unauthorized"\)\)/);
       expect(err.message).toMatch(/does not list this VOD/);
+      expect(err.blocked).toBe(true);
     } finally {
       playbackMode = 'ok';
     }

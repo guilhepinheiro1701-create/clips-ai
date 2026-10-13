@@ -48,7 +48,7 @@ export async function probeVodSource(ref: VodRef, options: { signal?: AbortSigna
       if (options.signal?.aborted) throw kickErr;
       // Both ways failed: say what each one hit.
       const ytdlp = err instanceof Error ? err.message.replace(/^The download failed:\s*/, '') : String(err);
-      throw new KickVodError(`${(kickErr as Error).message} (yt-dlp: ${ytdlp.slice(0, 160)})`, kickErr instanceof KickVodError ? kickErr.status : null);
+      throw new KickVodError(`${(kickErr as Error).message} (yt-dlp: ${ytdlp.slice(0, 160)})`, kickErr instanceof KickVodError ? kickErr.status : null, kickErr instanceof KickVodError && kickErr.blocked);
     }
   }
 }

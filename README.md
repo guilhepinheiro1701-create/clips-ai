@@ -243,8 +243,12 @@ onto it. Nothing else in the project shifts.
 **Kick VODs since the 2026 id change.** Kick changed how VOD ids are made,
 and yt-dlp's Kick extractor still calls the endpoint Kick retired — it answers
 `HTTP Error 404` for new VODs (yt-dlp issues #17284/#17428; a fix is pending in
-PR #17322). When yt-dlp fails on a Kick link, ClipForge reads Kick's current
-API itself — `POST web.kick.com/api/v1/stream/{id}/playback` for the HLS
+PR #17322). ClipForge ships that fix as a yt-dlp plugin
+(`vendor/yt-dlp-plugins`, passed with `--plugin-dirs` for kick.com links only,
+to a yt-dlp that has the option): it asks Kick's playback API, falls back to
+the channel's video list, and goes through yt-dlp's browser impersonation —
+so it works with the pip install and with the standalone `yt-dlp.exe` alike.
+If even that fails, ClipForge reads Kick's current API itself — `POST web.kick.com/api/v1/stream/{id}/playback` for the HLS
 playlist, the channel's video list for title, length and start time — and
 downloads straight from the playlist with ffmpeg: whole segments for each
 section, the scan copy in parallel pieces, and any ad segments spliced into

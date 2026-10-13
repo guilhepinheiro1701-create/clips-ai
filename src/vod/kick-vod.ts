@@ -17,7 +17,12 @@ import { defaultKickGetters } from './chat/kick';
 import type { VodRef } from './url';
 
 export class KickVodError extends Error {
-  constructor(message: string, readonly status: number | null = null) {
+  constructor(
+    message: string,
+    readonly status: number | null = null,
+    /** Kick's bot protection refused the request, rather than the VOD being missing. */
+    readonly blocked = false,
+  ) {
     super(message);
     this.name = 'KickVodError';
   }
@@ -39,8 +44,11 @@ const PLAYBACK_BODY = JSON.stringify({
 
 /**
  * One request through the getter chain: a plain client first, then yt-dlp's
- * impersonating one when Cloudflare turns the first away. A JSON answer —
- * even a 404 carrying Kick's error object — ends the chain.
+ * impersonating one. Kick's bot protection answers clients it does not take
+ * for a browser with a 403 — sometimes a Cloudflare page, sometimes JSON
+ * (`{"error":"Request blocked by security policy.","reference":…}`) — and
+ * either way the next client is tried. Any other answer, a 404 with Kick's
+ * error object included, ends the chain: that is Kick talking about the VOD.
  */
 async function request(
   getters: HttpGetter[],
@@ -48,25 +56,49 @@ async function request(
   init: HttpRequestInit | undefined,
   signal?: AbortSignal,
 ): Promise<{ status: number; json: unknown }> {
-  let last: { status: number; detail: string } | null = null;
+  const refusals: string[] = [];
+  let blockedStatus: number | null = null;
   for (const getter of getters) {
     try {
       const res = await getter.get(url, signal, init);
       const body = res.body.trim();
+      let json: unknown = undefined;
       if (body.startsWith('{') || body.startsWith('[')) {
         try {
-          return { status: res.status, json: JSON.parse(body) };
+          json = JSON.parse(body);
         } catch {
-          // Fall through to the next client.
+          // Not JSON after all.
         }
       }
-      last = { status: res.status, detail: `${getter.label} got ${res.status}${body.startsWith('<') ? ' (a web page — Cloudflare)' : ''}` };
+      if (json !== undefined && !isBlock(res.status, json)) return { status: res.status, json };
+      blockedStatus = res.status;
+      const reason = json !== undefined ? blockReason(json) : body.startsWith('<') ? 'a web page — Cloudflare' : null;
+      refusals.push(`${getter.label}: ${res.status}${reason ? ` (${reason})` : ''}`);
     } catch (err) {
       if (signal?.aborted) throw err;
-      last = { status: 0, detail: `${getter.label}: ${(err as Error).message}` };
+      refusals.push(`${getter.label}: ${(err as Error).message}`);
     }
   }
-  throw new KickVodError(`Kick did not answer (${last?.detail ?? 'no client available'}).`, last?.status ?? null);
+  throw new KickVodError(
+    blockedStatus !== null
+      ? `Kick's bot protection turned every client away (${refusals.join('; ')}).`
+      : `Kick did not answer (${refusals.join('; ') || 'no client available'}).`,
+    blockedStatus,
+    blockedStatus !== null,
+  );
+}
+
+/** A refusal by Kick's protection, not an answer about the VOD. */
+export function isBlock(status: number, json: unknown): boolean {
+  const o = json && typeof json === 'object' && !Array.isArray(json) ? (json as Record<string, unknown>) : null;
+  if (status === 401 || status === 403 || status === 429) return true;
+  return Boolean(o && typeof o.error === 'string' && 'reference' in o && /block|security|denied|forbidden/i.test(o.error));
+}
+
+function blockReason(json: unknown): string | null {
+  const o = json && typeof json === 'object' && !Array.isArray(json) ? (json as Record<string, unknown>) : null;
+  const text = typeof o?.error === 'string' ? o.error : typeof o?.message === 'string' ? o.message : null;
+  return text ? `"${text.replace(/\s+/g, ' ').slice(0, 80)}"` : null;
 }
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -217,6 +249,7 @@ export async function resolveKickVod(
     let playlistUrl: string | null = null;
     let creatorId: string | null = null;
     let refusal: KickVodError | null = null;
+    let blocked = false;
     try {
       const playback = await request(
         getters,
@@ -231,6 +264,7 @@ export async function resolveKickVod(
     } catch (err) {
       if (options.signal?.aborted) throw err;
       if (err instanceof KickVodError && /subscribers only|refused this VOD/.test(err.message)) refusal = err;
+      if (err instanceof KickVodError && err.blocked) blocked = true;
       tried.push(`playback: ${(err as Error).message}`);
     }
 
@@ -254,6 +288,7 @@ export async function resolveKickVod(
         }
       } catch (err) {
         if (options.signal?.aborted) throw err;
+        if (err instanceof KickVodError && err.blocked) blocked = true;
         tried.push(`channel videos: ${(err as Error).message}`);
       }
     };
@@ -261,7 +296,7 @@ export async function resolveKickVod(
 
     if (!playlistUrl) {
       if (refusal) throw refusal;
-      throw new KickVodError(`Kick gave no playback address for this VOD. ${tried.join('; ')}.`, null);
+      throw new KickVodError(`Kick gave no playback address for this VOD. ${tried.join('; ')}.`, blocked ? 403 : null, blocked);
     }
 
     // The channel id (chat is keyed by it), from the channel itself if still missing.
