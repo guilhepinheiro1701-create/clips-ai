@@ -23,7 +23,7 @@ vi.mock('@/video/ytdlp', async (orig) => {
 });
 
 import { isMasterPlaylist, parseMaster, parseMedia, pickVariant, rangePlaylist } from '@/vod/hls';
-import { readPlayback, readVideoEntry, resolveKickVod, KickVodError } from '@/vod/kick-vod';
+import { describeShape, findPlaylistUrl, readPlayback, readVideoEntry, resolveKickVod, KickVodError } from '@/vod/kick-vod';
 import { downloadVodScan, downloadVodSections, probeVodSource, vodFormats } from '@/vod/source';
 import { parseVodUrl } from '@/vod/url';
 import type { HttpGetter } from '@/vod/chat/kick';
@@ -93,7 +93,24 @@ describe('playback answers', () => {
       playlistUrl: 'https://web.kick.com/api/v1/stream/manifest.m3u8?init=x', creatorId: '668', live: false,
     });
     expect(() => readPlayback({ data: { type: 'subscriber_only', details: 'subscribe to watch' } })).toThrow(/subscribers only/);
-    expect(() => readPlayback({})).toThrow(KickVodError);
+    expect(readPlayback({})).toEqual({ playlistUrl: null, creatorId: null, live: false });
+  });
+
+  it('finds the address and the creator wherever a reshaped answer puts them', () => {
+    const reshaped = { data: { stream: { channel_id: 4242, sources: [{ type: 'hls', src: 'https://stream.kick.com/x/master.m3u8?token=a' }] } } };
+    expect(readPlayback(reshaped)).toEqual({ playlistUrl: 'https://stream.kick.com/x/master.m3u8?token=a', creatorId: '4242', live: false });
+    expect(findPlaylistUrl({ thumb: 'https://x/a.jpg', vod: 'https://x/v.m3u8' })).toBe('https://x/v.m3u8');
+    // The error names the keys it got, never the values (addresses carry tokens).
+    expect(describeShape({ message: 'Unauthorized', data: { session: { id: 1 } } })).toBe('{message:string, data:{session:{…}}}');
+  });
+
+  it('reads an entry of kick.com\'s channel video list (older field names)', () => {
+    const meta = readVideoEntry(
+      [{ id: 123, session_title: 'DONA vs YURI22', start_time: '2026-10-11 18:00:00', duration: 22242000, source: 'https://stream.kick.com/abc/master.m3u8', categories: [{ name: 'Counter-Strike' }], channel_id: 4242, video: { uuid: ID } }],
+      ID, ref, '4242', 'ms',
+    );
+    expect(meta.duration).toBe(22242);
+    expect(meta).toMatchObject({ found: true, title: 'DONA vs YURI22', categories: ['Counter-Strike'], playlist: 'https://stream.kick.com/abc/master.m3u8', timestamp: Date.parse('2026-10-11T18:00:00Z') / 1000 });
   });
 
   it('reads the video entry into yt-dlp-shaped metadata', () => {
@@ -110,6 +127,8 @@ describe.skipIf(!hasFfmpeg)('a stand-in Kick', () => {
   let base: string;
   let dir: string;
   const requests: string[] = [];
+  /** How the stand-in's playback endpoint behaves. */
+  let playbackMode: 'ok' | 'reshaped' | 'empty' = 'ok';
   const seg = (name: string) => path.join(dir, name);
 
   beforeAll(async () => {
@@ -124,7 +143,13 @@ describe.skipIf(!hasFfmpeg)('a stand-in Kick', () => {
       requests.push(`${req.method} ${url.pathname}`);
       const send = (status: number, body: string | Buffer, type = 'application/json') => res.writeHead(status, { 'content-type': type }).end(body);
       if (req.method === 'POST' && url.pathname === `/api/v1/stream/${ID}/playback`) {
+        if (playbackMode === 'reshaped') return send(200, JSON.stringify({ message: 'ok', session: { token: 'x' } }));
+        if (playbackMode === 'empty') return send(401, JSON.stringify({ message: 'Unauthorized' }));
         return send(200, JSON.stringify({ playback_url: { vod: `${base}/hls/master.m3u8` }, video_session: { creator_id: '4242' } }));
+      }
+      if (url.pathname === '/api/v2/channels/dona/videos') {
+        if (playbackMode === 'empty') return send(200, JSON.stringify([]));
+        return send(200, JSON.stringify([{ id: 9, session_title: 'DONA vs YURI22 (site list)', start_time: '2026-10-11 18:00:00', duration: 30000, source: `${base}/hls/master.m3u8`, categories: [{ name: 'Counter-Strike' }], channel_id: 4242, video: { uuid: ID } }]));
       }
       if (req.method === 'POST' && url.pathname.startsWith('/api/v1/stream/')) return send(404, JSON.stringify({ message: 'not found' }));
       if (url.pathname === '/api/v1/channels/4242/videos') {
@@ -146,10 +171,12 @@ describe.skipIf(!hasFfmpeg)('a stand-in Kick', () => {
     await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
     process.env.CLIPFORGE_KICK_API_BASE = base;
+    process.env.CLIPFORGE_KICK_SITE_BASE = base;
   }, 60_000);
 
   afterAll(async () => {
     delete process.env.CLIPFORGE_KICK_API_BASE;
+    delete process.env.CLIPFORGE_KICK_SITE_BASE;
     await new Promise<void>((r) => server.close(() => r()));
     await rm(dir, { recursive: true, force: true });
   });
@@ -166,7 +193,33 @@ describe.skipIf(!hasFfmpeg)('a stand-in Kick', () => {
     const src = await resolveKickVod(ref, { getters: [direct] });
     expect(src.playlistUrl).toBe(`${base}/hls/master.m3u8`);
     expect(src.meta).toMatchObject({ title: 'DONA vs YURI22 no CS', duration: 30, channel_id: '4242', categories: ['Counter-Strike'] });
-    await expect(resolveKickVod({ ...ref, id: '00000000-0000-0000-0000-000000000000' }, { getters: [direct] })).rejects.toThrow(/no VOD with that id/);
+    await expect(resolveKickVod({ ...ref, id: '00000000-0000-0000-0000-000000000000' }, { getters: [direct] })).rejects.toThrow(/does not list this VOD/);
+  });
+
+  it('falls back to the channel video list when the playback answer has another shape', async () => {
+    playbackMode = 'reshaped';
+    try {
+      const src = await resolveKickVod(ref, { getters: [direct] });
+      expect(src.playlistUrl).toBe(`${base}/hls/master.m3u8`);
+      expect(src.creatorId).toBe('4242');
+      // The creator came from kick.com's list; the details then from the web API's.
+      expect(src.meta).toMatchObject({ title: 'DONA vs YURI22 no CS', duration: 30, categories: ['Counter-Strike'] });
+      expect(requests).toContain('GET /api/v2/channels/dona/videos');
+    } finally {
+      playbackMode = 'ok';
+    }
+  });
+
+  it('says what each way got back when none of them work', async () => {
+    playbackMode = 'empty';
+    try {
+      const err = await resolveKickVod(ref, { getters: [direct] }).catch((e) => e);
+      expect(err).toBeInstanceOf(KickVodError);
+      expect(err.message).toMatch(/playback answered 401 with \{message:string\}/);
+      expect(err.message).toMatch(/does not list this VOD/);
+    } finally {
+      playbackMode = 'ok';
+    }
   });
 
   it('imports when yt-dlp answers 404, and downloads the scan and sections without the ad', async () => {

@@ -410,7 +410,9 @@ function asAppError(err: unknown, platform: string): AppError {
       action:
         err.status === 404
           ? 'Check that the VOD still exists and is public, then paste its link again.'
-          : 'If Kick is turning requests away, install yt-dlp with its curl-cffi extra (pip install -U "yt-dlp[default,curl-cffi]") so ClipForge can reach it like a browser, then try again.',
+          : /Cloudflare|did not answer|impersonat/i.test(err.message)
+            ? 'Kick is turning requests away: install yt-dlp with its curl-cffi extra (pip install -U "yt-dlp[default,curl-cffi]") so ClipForge can reach it like a browser, then try again.'
+            : 'Kick answered, but not with this VOD. Check the VOD is public and finished processing; if it is, the message above lists what Kick sent back — share it so the importer can follow Kick\'s change.',
     });
   }
   if (err instanceof YtDlpError) {

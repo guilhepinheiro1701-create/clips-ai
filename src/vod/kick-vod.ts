@@ -72,77 +72,219 @@ async function request(
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : typeof v === 'number' ? String(v) : null);
 
+/**
+ * Every value in a JSON tree with its key, depth-first. Kick's answers have
+ * changed shape more than once; reading them by what the values are (an
+ * .m3u8 address, a numeric creator id) survives the next reshuffle better
+ * than one fixed path.
+ */
+function* walk(v: unknown, key = '', depth = 0): Generator<[string, unknown]> {
+  if (depth > 6) return;
+  if (Array.isArray(v)) {
+    for (const item of v) yield* walk(item, key, depth + 1);
+  } else if (v && typeof v === 'object') {
+    for (const [k, child] of Object.entries(v as Record<string, unknown>)) {
+      yield [k, child];
+      yield* walk(child, k, depth + 1);
+    }
+  }
+}
+
+const PLAYLIST_KEYS = ['vod', 'source', 'playback_url', 'hls', 'url', 'src'];
+
+/** The HLS address in an answer: under a key that names it, else any .m3u8 URL. */
+export function findPlaylistUrl(json: unknown): string | null {
+  const found: Array<[string, string]> = [];
+  for (const [k, v] of walk(json)) {
+    if (typeof v === 'string' && /^https?:\/\/\S+\.m3u8(?:[?#]\S*)?$/i.test(v)) found.push([k, v]);
+  }
+  found.sort((a, b) => (PLAYLIST_KEYS.indexOf(a[0]) + 1 || 99) - (PLAYLIST_KEYS.indexOf(b[0]) + 1 || 99));
+  return found[0]?.[1] ?? null;
+}
+
+/** A numeric id under the first of these keys found anywhere in the answer. */
+function findId(json: unknown, keys: string[]): string | null {
+  for (const wanted of keys) {
+    for (const [k, v] of walk(json)) {
+      if (k === wanted && (typeof v === 'number' || (typeof v === 'string' && /^\d+$/.test(v)))) return String(v);
+    }
+  }
+  return null;
+}
+
+/**
+ * What an answer looked like, for the error message when nothing usable was
+ * in it: its keys two levels deep, with no values (addresses carry tokens).
+ */
+export function describeShape(json: unknown): string {
+  const keys = (v: unknown, depth: number): string => {
+    if (Array.isArray(v)) return `[${v.length ? keys(v[0], depth) : ''}]`;
+    const o = obj(v);
+    if (!o) return typeof v;
+    if (depth >= 2) return '{…}';
+    return `{${Object.entries(o)
+      .slice(0, 12)
+      .map(([k, child]) => `${k}:${keys(child, depth + 1)}`)
+      .join(', ')}}`;
+  };
+  return keys(json, 0).slice(0, 400);
+}
+
 /** The playback answer: the HLS URL and whose VOD it is — or Kick's reason for refusing. */
-export function readPlayback(json: unknown): { playlistUrl: string | null; creatorId: string; live: boolean } {
+export function readPlayback(json: unknown): { playlistUrl: string | null; creatorId: string | null; live: boolean } {
   const root = obj(json) ?? {};
   const err = obj(root.data);
-  if (err && (err.type || err.details)) {
+  if (err && (err.type || err.details) && !findPlaylistUrl(json)) {
     const reason = [str(err.type), str(err.details)].filter(Boolean).join(': ');
     throw new KickVodError(/sub/i.test(reason) ? `This VOD is for channel subscribers only (${reason}).` : `Kick refused this VOD: ${reason}.`);
   }
-  const creatorId = str(obj(root.video_session)?.creator_id);
-  if (!creatorId) throw new KickVodError('Kick answered without saying whose VOD this is — the link may be wrong or the VOD deleted.');
-  const playback = obj(root.playback_url);
-  const playlistUrl = str(playback?.vod) ?? str(root.playback_url) ?? null;
-  return { playlistUrl: playlistUrl && /^https?:\/\//.test(playlistUrl) ? playlistUrl : null, creatorId, live: Boolean(root.live) };
+  return {
+    playlistUrl: findPlaylistUrl(json),
+    creatorId: str(obj(root.video_session)?.creator_id) ?? findId(json, ['creator_id', 'creatorId', 'channel_id', 'channelId']),
+    live: Boolean(root.live),
+  };
 }
 
-/** The VOD's entry in the channel's video list, as yt-dlp-shaped metadata. */
-export function readVideoEntry(json: unknown, id: string, ref: VodRef, creatorId: string): Record<string, unknown> {
-  const list = obj(json)?.data;
-  const entry = Array.isArray(list) ? (list.map(obj).find((v) => v && str(v.id) === id) ?? null) : null;
+function thumbnailOf(v: unknown): string | null {
+  const t = obj(v);
+  const srcSet = str(t?.srcSet) ?? str(t?.srcset) ?? str(t?.src) ?? str(t?.url) ?? str(v);
+  return srcSet?.split(',').map((s) => s.trim().split(/\s+/)[0]).filter((u) => /^https?:\/\//.test(u)).pop() ?? null;
+}
+
+/** Seconds, from a value that may be seconds or (Kick's older API) milliseconds. */
+function seconds(v: unknown): number | null {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return n > 360_000 ? n / 1000 : n;
+}
+
+/** "2026-10-11 18:00:00" (UTC, no zone — Kick's older API) or ISO. */
+function unixTime(v: unknown): number | null {
+  const s = str(v);
+  if (!s) return null;
+  const iso = /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(s) ? `${s.replace(' ', 'T')}Z` : s;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? Math.round(ms / 1000) : null;
+}
+
+/** The VOD's entry in the channel's video list (web API), as yt-dlp-shaped metadata. */
+export function readVideoEntry(
+  json: unknown,
+  id: string,
+  ref: VodRef,
+  creatorId: string,
+  /** kick.com's older channel list gives lengths in milliseconds; the web API in seconds. */
+  durationUnit: 's' | 'ms' = 's',
+): Record<string, unknown> {
+  const list = obj(json)?.data ?? json;
+  const entry = Array.isArray(list) ? (list.map(obj).find((v) => v && (str(v.id) === id || str(v.uuid) === id || str(obj(v.video)?.uuid) === id)) ?? null) : null;
   const channel = obj(entry?.channel);
   const category = obj(entry?.category);
-  const started = str(entry?.start_time);
-  const startedMs = started ? Date.parse(started) : NaN;
-  const srcSet = str(obj(entry?.thumbnail)?.srcSet) ?? str(obj(entry?.thumbnail)?.src) ?? str(entry?.thumbnail);
-  const thumbnail = srcSet?.split(',').map((s) => s.trim().split(/\s+/)[0]).filter((u) => /^https?:\/\//.test(u)).pop() ?? null;
-  const duration = Number(entry?.duration);
+  const categories = Array.isArray(entry?.categories)
+    ? (entry.categories as unknown[]).map((c) => str(obj(c)?.name)).filter((c): c is string => Boolean(c))
+    : category && str(category.name)
+      ? [str(category.name)!]
+      : [];
   return {
     id,
     title: str(entry?.title) ?? str(entry?.session_title) ?? null,
-    // Seconds, as yt-dlp reads it. A value in milliseconds would be a 100-hour VOD.
-    duration: Number.isFinite(duration) && duration > 0 ? (duration > 360_000 ? duration / 1000 : duration) : null,
+    duration: durationUnit === 'ms' ? (Number(entry?.duration) > 0 ? Number(entry?.duration) / 1000 : null) : seconds(entry?.duration),
     channel: str(channel?.slug) ?? ref.channel,
     uploader: str(channel?.username) ?? ref.channel,
     channel_id: creatorId,
-    timestamp: Number.isFinite(startedMs) ? Math.round(startedMs / 1000) : null,
-    categories: category && str(category.name) ? [str(category.name)] : [],
-    thumbnail,
+    timestamp: unixTime(entry?.start_time) ?? unixTime(entry?.created_at),
+    categories,
+    thumbnail: thumbnailOf(entry?.thumbnail),
     webpage_url: ref.url,
     is_live: entry?.is_live === true,
+    playlist: entry ? findPlaylistUrl(entry) : null,
     found: Boolean(entry),
   };
 }
 
 export async function resolveKickVod(
   ref: VodRef,
-  options: { getters?: HttpGetter[]; baseUrl?: string; signal?: AbortSignal; withMeta?: boolean } = {},
+  options: { getters?: HttpGetter[]; baseUrl?: string; siteUrl?: string; signal?: AbortSignal; withMeta?: boolean } = {},
 ): Promise<KickVodSource> {
-  // CLIPFORGE_KICK_API_BASE points the whole importer at a stand-in Kick (tests).
+  // CLIPFORGE_KICK_API_BASE / _SITE_BASE point the importer at a stand-in Kick (tests).
   const base = (options.baseUrl ?? process.env.CLIPFORGE_KICK_API_BASE ?? 'https://web.kick.com').replace(/\/$/, '');
+  const site = (options.siteUrl ?? process.env.CLIPFORGE_KICK_SITE_BASE ?? 'https://kick.com').replace(/\/$/, '');
   const getters = options.getters ?? defaultKickGetters();
   const own = !options.getters;
+  const tried: string[] = [];
   try {
-    const playback = await request(
-      getters,
-      `${base}/api/v1/stream/${encodeURIComponent(ref.id)}/playback`,
-      { method: 'POST', body: PLAYBACK_BODY, headers: { 'Content-Type': 'application/json' } },
-      options.signal,
-    );
-    if (playback.status === 404 && !obj(obj(playback.json)?.data)) {
-      throw new KickVodError('Kick has no VOD with that id — it may have been deleted or made private.', 404);
+    // 1. The player's own playback call.
+    let playlistUrl: string | null = null;
+    let creatorId: string | null = null;
+    let refusal: KickVodError | null = null;
+    try {
+      const playback = await request(
+        getters,
+        `${base}/api/v1/stream/${encodeURIComponent(ref.id)}/playback`,
+        { method: 'POST', body: PLAYBACK_BODY, headers: { 'Content-Type': 'application/json' } },
+        options.signal,
+      );
+      const read = readPlayback(playback.json);
+      playlistUrl = read.playlistUrl;
+      creatorId = read.creatorId;
+      if (!playlistUrl) tried.push(`playback answered ${playback.status} with ${describeShape(playback.json)}`);
+    } catch (err) {
+      if (options.signal?.aborted) throw err;
+      if (err instanceof KickVodError && /subscribers only|refused this VOD/.test(err.message)) refusal = err;
+      tried.push(`playback: ${(err as Error).message}`);
     }
-    const { playlistUrl, creatorId } = readPlayback(playback.json);
-    if (!playlistUrl) throw new KickVodError('Kick did not give a playback address for this VOD (it may be subscriber-only or still processing).');
 
-    let meta: Record<string, unknown> = { id: ref.id, channel: ref.channel, channel_id: creatorId, webpage_url: ref.url };
-    if (options.withMeta !== false) {
-      // Best-effort: without it the title is generic and the length comes from the playlist.
-      const videos = await request(getters, `${base}/api/v1/channels/${encodeURIComponent(creatorId)}/videos`, undefined, options.signal).catch(() => null);
-      if (videos) meta = readVideoEntry(videos.json, ref.id, ref, creatorId);
+    // 2. The channel's video list on kick.com, which carries each VOD's
+    //    address too — the way people found them while yt-dlp was broken.
+    let siteMeta: Record<string, unknown> | null = null;
+    const readSiteList = async () => {
+      if (!ref.channel) return;
+      try {
+        const list = await request(getters, `${site}/api/v2/channels/${encodeURIComponent(ref.channel)}/videos`, undefined, options.signal);
+        const entry = readVideoEntry(list.json, ref.id, ref, creatorId ?? '', 'ms');
+        if (entry.found) {
+          siteMeta = entry;
+          playlistUrl ??= str(entry.playlist);
+          const listed = Array.isArray(obj(list.json)?.data ?? list.json)
+            ? ((obj(list.json)?.data ?? list.json) as unknown[]).map(obj).find((v) => v && (str(v.id) === ref.id || str(v.uuid) === ref.id || str(obj(v.video)?.uuid) === ref.id))
+            : null;
+          creatorId ??= findId(listed, ['channel_id', 'creator_id']);
+        } else {
+          tried.push(`the channel's video list (${describeShape(list.json)}) does not list this VOD`);
+        }
+      } catch (err) {
+        if (options.signal?.aborted) throw err;
+        tried.push(`channel videos: ${(err as Error).message}`);
+      }
+    };
+    if (!playlistUrl || !creatorId) await readSiteList();
+
+    if (!playlistUrl) {
+      if (refusal) throw refusal;
+      throw new KickVodError(`Kick gave no playback address for this VOD. ${tried.join('; ')}.`, null);
     }
-    return { playlistUrl, creatorId, meta };
+
+    // The channel id (chat is keyed by it), from the channel itself if still missing.
+    if (!creatorId && ref.channel) {
+      const channel = await request(getters, `${site}/api/v2/channels/${encodeURIComponent(ref.channel)}`, undefined, options.signal).catch(() => null);
+      creatorId = channel ? (str(obj(channel.json)?.id) ?? null) : null;
+    }
+
+    // Metadata, best-effort: the web API's list first, kick.com's as a fallback.
+    // Without either the title is generic and the length comes from the playlist.
+    let meta: Record<string, unknown> | null = null;
+    if (options.withMeta !== false) {
+      if (creatorId) {
+        const videos = await request(getters, `${base}/api/v1/channels/${encodeURIComponent(creatorId)}/videos`, undefined, options.signal).catch(() => null);
+        const entry = videos ? readVideoEntry(videos.json, ref.id, ref, creatorId) : null;
+        if (entry?.found) meta = entry;
+      }
+      if (!meta && !siteMeta) await readSiteList();
+    }
+    // (Assigned inside readSiteList, which TypeScript cannot see through.)
+    const fromSite = siteMeta as Record<string, unknown> | null;
+    meta ??= fromSite ? { ...fromSite, channel_id: creatorId } : { id: ref.id, channel: ref.channel, channel_id: creatorId, webpage_url: ref.url };
+    return { playlistUrl, creatorId: creatorId ?? '', meta };
   } finally {
     if (own) for (const g of getters) g.close?.();
   }
