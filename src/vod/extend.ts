@@ -30,7 +30,6 @@ import { fromJsonOr, toJson } from '@/lib/json';
 import { mergeEditorState, type EditorState } from '@/lib/editor-state';
 import { getStorage, storageKeys } from '@/storage';
 import { extractAudio, probeMedia } from '@/video/ffmpeg';
-import { fetchRemoteMetadata } from '@/video/ytdlp';
 import { getSubjectDetector } from '@/video/subject';
 import type { FacecamRegion } from '@/video/facecam';
 import { getPresetConfig } from '@/lib/captions/presets';
@@ -40,7 +39,8 @@ import { inferSpeakerTurns, transcriptionService } from '@/services/transcriptio
 import { usageService } from '@/services/usage';
 import { DEFAULT_PROCESSING_OPTIONS, type ProcessingOptions, type ReframePlan } from '@/types';
 import { captionClip, frameClip, thumbnailClip } from '@/workers/clip-finish';
-import { chooseQuality, concatFiles, downloadSections } from './sections';
+import { chooseQuality, concatFiles } from './sections';
+import { downloadVodSections, vodFormats } from './source';
 import { fromVodTime, sectionAt, toVodTime } from './clock';
 import { readVodState, vodBounds } from './state';
 import { analyzeStream, streamNiche } from './analyze';
@@ -110,26 +110,23 @@ export async function appendVodRange(
   }
 
   let selector = state.quality?.selector ?? null;
+  let height = state.quality?.height ?? null;
   if (!selector) {
-    const meta = await fetchRemoteMetadata(state.info.url, { signal: ctx.signal });
-    const formats = Array.isArray(meta.formats) ? (meta.formats as Array<Record<string, unknown>>) : [];
-    selector = chooseQuality(
-      formats.map((f) => ({
-        height: typeof f.height === 'number' ? f.height : null,
-        tbr: typeof f.tbr === 'number' ? f.tbr : null,
-        vcodec: typeof f.vcodec === 'string' ? f.vcodec : null,
-      })),
-      vodEnd - vodStart,
-      Math.min(limits.maxUploadBytes, env.MAX_UPLOAD_BYTES),
-    ).selector;
+    const chosen = chooseQuality(await vodFormats(state.info, ctx.signal), vodEnd - vodStart, Math.min(limits.maxUploadBytes, env.MAX_UPLOAD_BYTES));
+    selector = chosen.selector;
+    height = chosen.height;
   }
 
   await ctx.log(`Fetching ${fmt(vodStart)}–${fmt(vodEnd)} of the stream.`);
   const dir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-vodmore-'));
   const storage = getStorage();
   try {
-    const [piece] = await downloadSections(state.info.url, [{ vodStart, vodEnd, momentIds: range.momentIds ?? [] }], dir, {
+    const {
+      files: [piece],
+      planned: [got],
+    } = await downloadVodSections(state.info, [{ vodStart, vodEnd, momentIds: range.momentIds ?? [] }], dir, {
       selector,
+      height,
       signal: ctx.signal,
       onProgress: (f) => void ctx.report(f * 0.45),
     });
@@ -150,7 +147,8 @@ export async function appendVodRange(
     const stored = await storage.putFile(key, joined, 'video/mp4');
     await ctx.report(0.55);
 
-    const section: VodSection = { start: round(before), end: round(after), vodStart, momentIds: range.momentIds ?? [] };
+    // Where the piece really starts: on Kick's direct path, at a segment edge.
+    const section: VodSection = { start: round(before), end: round(after), vodStart: got.vodStart, momentIds: range.momentIds ?? [] };
 
     // Transcribe just the new piece, on the joined file's clock.
     const wav = path.join(dir, 'piece.wav');

@@ -31,7 +31,8 @@ import {
 } from '@/video/ytdlp';
 import { sniffVideoMagic, validateUploadMetadata } from '@/services/video';
 import { parseVodUrl, VOD_PLATFORM_LABELS, type VodRef } from '@/vod/url';
-import { probeVod } from '@/vod/probe';
+import { probeVodSource } from '@/vod/source';
+import { KickVodError } from '@/vod/kick-vod';
 import { newVodState } from '@/vod/state';
 import type { VodMode } from '@/vod/types';
 import { usageService } from '@/services/usage';
@@ -345,7 +346,7 @@ async function importVod({ ref, mode, project }: { ref: VodRef; mode: VodMode; p
     );
   }
 
-  const info = await probeVod(ref).catch(async (err) => {
+  const info = await probeVodSource(ref).catch(async (err) => {
     // Kick refuses yt-dlp unless it can pass for a browser; say so rather
     // than a bare "download failed".
     if (ref.platform === 'kick' && (await ytDlpImpersonation()) === false) {
@@ -403,6 +404,15 @@ async function importVod({ ref, mode, project }: { ref: VodRef; mode: VodMode; p
 /** yt-dlp's failure reasons, turned into something a user can act on. */
 function asAppError(err: unknown, platform: string): AppError {
   if (err instanceof AppError) return err;
+  if (err instanceof KickVodError) {
+    return new AppError(err.status === 404 ? 'not_found' : 'upload_failed', `${platform} import failed: ${err.message}`, {
+      cause: err,
+      action:
+        err.status === 404
+          ? 'Check that the VOD still exists and is public, then paste its link again.'
+          : 'If Kick is turning requests away, install yt-dlp with its curl-cffi extra (pip install -U "yt-dlp[default,curl-cffi]") so ClipForge can reach it like a browser, then try again.',
+    });
+  }
   if (err instanceof YtDlpError) {
     switch (err.code) {
       case 'private':

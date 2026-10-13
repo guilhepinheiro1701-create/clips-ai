@@ -20,9 +20,16 @@ import { createInterface } from 'node:readline';
 import type { ChatFetchResult, ChatMessage } from '../types';
 import { splitRanges } from './twitch';
 
+/** A request other than a plain GET: Kick's VOD playback is a JSON POST. */
+export interface HttpRequestInit {
+  method?: 'GET' | 'POST';
+  body?: string;
+  headers?: Record<string, string>;
+}
+
 export interface HttpGetter {
   label: string;
-  get(url: string, signal?: AbortSignal): Promise<{ status: number; body: string }>;
+  get(url: string, signal?: AbortSignal, init?: HttpRequestInit): Promise<{ status: number; body: string }>;
   close?(): void;
 }
 
@@ -191,13 +198,16 @@ function looksLikeJson(body: string): boolean {
 function fetchGetter(): HttpGetter {
   return {
     label: 'direct',
-    async get(url, signal) {
+    async get(url, signal, init) {
       const res = await fetch(url, {
         signal,
+        method: init?.method ?? 'GET',
+        body: init?.body,
         headers: {
           Accept: 'application/json',
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36',
+          ...init?.headers,
         },
       });
       return { status: res.status, body: await res.text() };
@@ -232,7 +242,10 @@ print(json.dumps({'ready': True, 'impersonate': bool(ext)}), flush=True)
 for line in sys.stdin:
     req = json.loads(line)
     try:
-        r = ydl.urlopen(Request(req['url'], headers={'Accept': 'application/json'}, extensions=ext))
+        data = req.get('body')
+        headers = {'Accept': 'application/json', **(req.get('headers') or {})}
+        r = ydl.urlopen(Request(req['url'], data=data.encode() if data is not None else None, headers=headers,
+                                method=req.get('method') or None, extensions=ext))
         out = {'id': req['id'], 'status': r.status, 'body': r.read().decode('utf-8', 'replace')}
     except HTTPError as e:
         out = {'id': req['id'], 'status': e.status, 'body': ''}
@@ -244,7 +257,7 @@ for line in sys.stdin:
 const PYTHONS = process.platform === 'win32' ? ['py', 'python', 'python3'] : ['python3', 'python'];
 
 export function pythonGetter(pool = 4): HttpGetter {
-  type Worker = { send: (url: string) => Promise<{ status: number; body: string }>; kill: () => void; busy: number };
+  type Worker = { send: (url: string, init?: HttpRequestInit) => Promise<{ status: number; body: string }>; kill: () => void; busy: number };
   let workers: Promise<Worker[]> | null = null;
   let label = 'yt-dlp impersonation';
 
@@ -273,11 +286,11 @@ export function pythonGetter(pool = 4): HttpGetter {
           if (!msg.impersonate) label = 'yt-dlp (no impersonation: install curl-cffi)';
           const worker: Worker = {
             busy: 0,
-            send: (url) =>
+            send: (url, init) =>
               new Promise((res) => {
                 const id = next++;
                 pending.set(id, (v) => res(v));
-                child.stdin.write(`${JSON.stringify({ id, url })}\n`);
+                child.stdin.write(`${JSON.stringify({ id, url, method: init?.method, body: init?.body, headers: init?.headers })}\n`);
               }),
             kill: () => child.kill(),
           };
@@ -310,13 +323,13 @@ export function pythonGetter(pool = 4): HttpGetter {
     get label() {
       return label;
     },
-    async get(url) {
+    async get(url, _signal, init) {
       workers ??= boot();
       const list = await workers;
       const worker = list.reduce((a, b) => (b.busy < a.busy ? b : a));
       worker.busy++;
       try {
-        const res = await worker.send(url);
+        const res = await worker.send(url, init);
         if (res.status === 0 && (res as { error?: string }).error) throw new Error((res as { error?: string }).error);
         return res;
       } finally {

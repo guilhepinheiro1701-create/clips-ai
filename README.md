@@ -240,6 +240,17 @@ clip is trimmed freely within the part of the broadcast downloaded around it
 missing part of the stream is fetched, transcribed and added, and the clip moves
 onto it. Nothing else in the project shifts.
 
+**Kick VODs since the 2026 id change.** Kick changed how VOD ids are made,
+and yt-dlp's Kick extractor still calls the endpoint Kick retired — it answers
+`HTTP Error 404` for new VODs (yt-dlp issues #17284/#17428; a fix is pending in
+PR #17322). When yt-dlp fails on a Kick link, ClipForge reads Kick's current
+API itself — `POST web.kick.com/api/v1/stream/{id}/playback` for the HLS
+playlist, the channel's video list for title, length and start time — and
+downloads straight from the playlist with ffmpeg: whole segments for each
+section, the scan copy in parallel pieces, and any ad segments spliced into
+the playlist dropped before anything is timed, so chat stays in sync. Once a
+yt-dlp with the fix is installed, it is used again first.
+
 Kick sits behind Cloudflare and needs yt-dlp's browser impersonation:
 `pip install -U "yt-dlp[default,curl-cffi]"`, or the standalone `yt-dlp.exe`,
 which includes it. Settings → Server capabilities shows whether you have it.

@@ -25,16 +25,16 @@ import { AppError } from '@/lib/errors';
 import { planLimits } from '@/lib/auth';
 import { logJob, skipStep } from '@/services/jobs';
 import { getStorage, storageKeys } from '@/storage';
-import { fetchRemoteMetadata } from '@/video/ytdlp';
 import type { ProcessingOptions } from '@/types';
 import { fetchVodChat, loadChat, saveChat } from '@/vod/chat';
 import { isNoiseMessage, withoutBots } from '@/vod/reactions';
 import { fetchViewerClips } from '@/vod/clips';
-import { downloadScanMedia, measureLoudness, measureVisual } from '@/vod/scan';
+import { measureLoudness, measureVisual } from '@/vod/scan';
+import { downloadVodScan, downloadVodSections, vodFormats } from '@/vod/source';
 import { buildTimeline, estimateChatLag, robustZ, smooth } from '@/vod/timeline';
 import { autoShortsCount, findShortsMoments, hypeCurve } from '@/vod/moments';
 import { autoLongCount, findLongPeriods } from '@/vod/periods';
-import { chooseQuality, downloadSections, planSections, stitchSections } from '@/vod/sections';
+import { chooseQuality, planSections, stitchSections } from '@/vod/sections';
 import { readVodState, vodBounds } from '@/vod/state';
 import type { ChatMessage, VodChapter, VodChart, VodState, VodTimeline } from '@/vod/types';
 import { step, type PipelineContext } from './steps';
@@ -145,7 +145,7 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
       let loudness: number[] | null = null;
       let visual: Awaited<ReturnType<typeof measureVisual>> | null = null;
       try {
-        const scan = await downloadScanMedia(state.info.url, state.mode, dir, {
+        const scan = await downloadVodScan(state.info, state.mode, dir, {
           signal: ctx.signal,
           onProgress: (f) => void report(f * 0.6),
         });
@@ -277,17 +277,7 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
     const planned = planSections(kept, state.info.durationSec, pad);
     const plannedSec = planned.reduce((s, p) => s + p.vodEnd - p.vodStart, 0);
 
-    const meta = await fetchRemoteMetadata(state.info.url, { signal: ctx.signal });
-    const formats = Array.isArray(meta.formats) ? (meta.formats as Array<Record<string, unknown>>) : [];
-    const quality = chooseQuality(
-      formats.map((f) => ({
-        height: typeof f.height === 'number' ? f.height : null,
-        tbr: typeof f.tbr === 'number' ? f.tbr : null,
-        vcodec: typeof f.vcodec === 'string' ? f.vcodec : null,
-      })),
-      plannedSec,
-      budgetBytes,
-    );
+    const quality = chooseQuality(await vodFormats(state.info, ctx.signal), plannedSec, budgetBytes);
     await logJob(
       ctx.jobId,
       'info',
@@ -297,13 +287,14 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
 
     const dir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-vodsections-'));
     try {
-      const files = await downloadSections(state.info.url, planned, dir, {
+      const got = await downloadVodSections(state.info, planned, dir, {
         selector: quality.selector,
+        height: quality.height,
         signal: ctx.signal,
         onProgress: (f) => void report(f * 0.85),
       });
       const joined = path.join(dir, 'source.mp4');
-      const sections = await stitchSections(files, planned, joined, { signal: ctx.signal });
+      const sections = await stitchSections(got.files, got.planned, joined, { signal: ctx.signal });
       await report(0.92);
 
       const filename = 'stream-moments.mp4';

@@ -34,6 +34,11 @@ export interface VodInfo {
   chapters: VodChapter[];
   /** Categories the platform lists without times (Kick). */
   categories: string[];
+  /**
+   * How the VOD is read: through yt-dlp, or (Kick, when yt-dlp cannot) Kick's
+   * own API and its HLS playlist. Absent on VODs imported before this existed.
+   */
+  backend?: 'ytdlp' | 'kick-api';
 }
 
 export interface ChatMessage {
