@@ -25,6 +25,7 @@ import { cn } from '@/lib/utils';
 import {
   DEFAULT_SCORE_WEIGHTS,
   DURATION_PRESETS,
+  LONG_DURATION_PRESETS,
   SCORE_FACTORS,
   SCORE_FACTOR_LABELS,
   type ProcessingOptions,
@@ -67,10 +68,13 @@ export function ProcessingOptionsForm({
   value,
   onChange,
   disabled,
+  vodMode = null,
 }: {
   value: ProcessingOptions;
   onChange: (next: ProcessingOptions) => void;
   disabled?: boolean;
+  /** A stream VOD: the options that mean something different for one. */
+  vodMode?: 'shorts' | 'long' | null;
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -93,7 +97,16 @@ export function ProcessingOptionsForm({
       </CardHeader>
 
       <CardContent className="space-y-6">
-        <OptionGroup label="Number of clips" hint="Auto scales with the length of the source.">
+        <OptionGroup
+          label={vodMode === 'long' ? 'Number of videos' : 'Number of clips'}
+          hint={
+            vodMode === 'long'
+              ? 'An upper limit: only stretches that held the audience are kept, often just one or two.'
+              : vodMode === 'shorts'
+                ? 'Auto is about two or three per hour of stream.'
+                : 'Auto scales with the length of the source.'
+          }
+        >
           <PillGroup
             value={value.clipCount}
             onChange={(v) => set('clipCount', v as ProcessingOptions['clipCount'])}
@@ -107,17 +120,28 @@ export function ProcessingOptionsForm({
           />
         </OptionGroup>
 
-        <OptionGroup label="Clip duration">
-          <PillGroup
-            value={value.durationPreset}
-            onChange={(v) => set('durationPreset', v as ProcessingOptions['durationPreset'])}
-            disabled={disabled}
-            options={Object.entries(DURATION_PRESETS).map(([key, preset]) => ({
-              value: key,
-              label: preset.label,
-            }))}
-          />
-        </OptionGroup>
+        {vodMode === 'long' ? (
+          <OptionGroup label="Video length" hint="A whole match or react usually runs 10–30 minutes.">
+            <PillGroup
+              value={value.longDurationPreset ?? '10-30'}
+              onChange={(v) => set('longDurationPreset', v as ProcessingOptions['longDurationPreset'])}
+              disabled={disabled}
+              options={Object.entries(LONG_DURATION_PRESETS).map(([key, preset]) => ({ value: key, label: preset.label }))}
+            />
+          </OptionGroup>
+        ) : (
+          <OptionGroup label="Clip duration">
+            <PillGroup
+              value={value.durationPreset}
+              onChange={(v) => set('durationPreset', v as ProcessingOptions['durationPreset'])}
+              disabled={disabled}
+              options={Object.entries(DURATION_PRESETS).map(([key, preset]) => ({
+                value: key,
+                label: preset.label,
+              }))}
+            />
+          </OptionGroup>
+        )}
 
         <OptionGroup label="Aspect ratio" hint="9:16 for Shorts, Reels and TikTok.">
           <PillGroup
@@ -154,6 +178,7 @@ export function ProcessingOptionsForm({
           </RadioGroup>
         </OptionGroup>
 
+        {!vodMode && (
         <OptionGroup label="Where clips come from">
           <div className="rounded-lg border border-border p-3">
             <div className="flex items-center justify-between gap-3">
@@ -197,6 +222,7 @@ export function ProcessingOptionsForm({
             )}
           </div>
         </OptionGroup>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">

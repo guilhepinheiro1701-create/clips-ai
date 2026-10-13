@@ -10,13 +10,15 @@ import { clipSelect, toClipDto } from '@/services/clips';
 import { usageService } from '@/services/usage';
 import { errors } from '@/lib/errors';
 import { JobStatus } from '@prisma/client';
+import { readVodState } from '@/vod/state';
+import { toStreamDto } from '@/vod/dto';
 
 export const runtime = 'nodejs';
 
 export const GET = route<{ id: string }>(async ({ user, params }) => {
   await requireOwnedProject(params.id, user.id);
 
-  const [project, clips, transcript] = await Promise.all([
+  const [project, clips, transcript, vod] = await Promise.all([
     prisma.project.findUniqueOrThrow({ where: { id: params.id }, select: projectCardSelect }),
     prisma.clip.findMany({
       where: { projectId: params.id },
@@ -36,12 +38,15 @@ export const GET = route<{ id: string }>(async ({ user, params }) => {
         _count: { select: { segments: true } },
       },
     }),
+    prisma.video.findUnique({ where: { projectId: params.id }, select: { vod: true } }),
   ]);
+  const vodState = readVodState(vod?.vod);
 
   return json({
     project: toProjectCard(project),
     clips: clips.map(toClipDto),
     transcript,
+    stream: vodState ? toStreamDto(vodState) : null,
   });
 });
 

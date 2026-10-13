@@ -30,6 +30,11 @@ export interface TimelineProps {
   minDuration?: number;
   /** Pauses cut out of the clip, in source seconds. Drawn hatched: they will not play. */
   removedRanges?: Array<{ start: number; end: number }>;
+  /**
+   * Where the clip may be trimmed to, when that is narrower than the source:
+   * a stream clip stays inside the stretch of broadcast downloaded around it.
+   */
+  bounds?: { min: number; max: number } | null;
 }
 
 type DragKind = 'start' | 'end' | 'playhead' | 'cue-move' | 'cue-start' | 'cue-end' | null;
@@ -48,12 +53,15 @@ export function Timeline({
   onSplitAtPlayhead,
   minDuration = 0.5,
   removedRanges = [],
+  bounds = null,
 }: TimelineProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
   const [drag, setDrag] = useState<{ kind: DragKind; cueIndex?: number; grabOffset: number } | null>(null);
 
   const duration = Math.max(0.01, sourceDuration);
+  const lo = bounds ? Math.max(0, bounds.min) : 0;
+  const hi = bounds ? Math.min(duration, bounds.max) : duration;
   const clipDuration = Math.max(0.01, end - start);
 
   /** Pixel x → time in source seconds. */
@@ -78,10 +86,10 @@ export function Timeline({
 
       switch (drag.kind) {
         case 'start':
-          onTrim(round(clamp(time, 0, end - minDuration), 3), end);
+          onTrim(round(clamp(time, lo, end - minDuration), 3), end);
           break;
         case 'end':
-          onTrim(start, round(clamp(time, start + minDuration, duration), 3));
+          onTrim(start, round(clamp(time, start + minDuration, hi), 3));
           break;
         case 'playhead':
           onSeek(round(clamp(time - start, 0, clipDuration), 3));
@@ -127,7 +135,7 @@ export function Timeline({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
     };
-  }, [drag, timeFromEvent, onTrim, onSeek, onMoveCue, start, end, duration, clipDuration, captions, minDuration]);
+  }, [drag, timeFromEvent, onTrim, onSeek, onMoveCue, start, end, lo, hi, clipDuration, captions, minDuration]);
 
   const ticks = buildTicks(duration, zoom);
 
@@ -208,6 +216,22 @@ export function Timeline({
               className="pointer-events-none absolute inset-y-0 right-0 rounded-r-md bg-background/70"
               style={{ left: pct(end) }}
             />
+
+            {/* Other parts of the stream: the clip cannot be trimmed into them. */}
+            {bounds && lo > 0 && (
+              <div
+                title="Another part of the stream"
+                className="pointer-events-none absolute inset-y-0 left-0 bg-[repeating-linear-gradient(135deg,hsl(var(--muted-foreground)/0.25)_0_2px,transparent_2px_8px)]"
+                style={{ width: pct(lo) }}
+              />
+            )}
+            {bounds && hi < duration && (
+              <div
+                title="Another part of the stream"
+                className="pointer-events-none absolute inset-y-0 right-0 bg-[repeating-linear-gradient(135deg,hsl(var(--muted-foreground)/0.25)_0_2px,transparent_2px_8px)]"
+                style={{ left: pct(hi) }}
+              />
+            )}
 
             {/* Selected range */}
             <div

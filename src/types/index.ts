@@ -499,7 +499,14 @@ export interface Capabilities {
   ffmpeg: boolean;
   ffmpegVersion: string | null;
   /** yt-dlp, for importing from YouTube and similar: where it was found, or what was tried. */
-  ytdlp: { version: string | null; via: string | null; command: string | null; tried: string[] };
+  ytdlp: {
+    version: string | null;
+    via: string | null;
+    command: string | null;
+    tried: string[];
+    /** Browser impersonation (curl-cffi), which Kick requires. Null when unknown. */
+    impersonate?: boolean | null;
+  };
   storage: 'local' | 's3';
   aiProvider: string;
   aiConfigured: boolean;

@@ -135,6 +135,39 @@ export async function ytDlpVersion(force = false): Promise<string | null> {
   return (await ytDlpStatus(force)).version;
 }
 
+let impersonation: Promise<boolean | null> | null = null;
+
+/**
+ * Can this yt-dlp impersonate a browser's TLS handshake? Kick is behind
+ * Cloudflare and refuses yt-dlp without it (yt-dlp needs curl-cffi
+ * installed alongside; the standalone .exe ships with it). Null when yt-dlp
+ * is missing or too old to say.
+ */
+export function ytDlpImpersonation(): Promise<boolean | null> {
+  impersonation ??= (async () => {
+    const status = await ytDlpStatus();
+    if (!status.invocation) return null;
+    try {
+      const { stdout } = await runCommand(
+        status.invocation.command,
+        [...status.invocation.prefix, '--ignore-config', '--list-impersonate-targets'],
+        { timeoutMs: PROBE_TIMEOUT_MS },
+      );
+      const rows = stdout.split(/\r?\n/).filter((l) => /curl_cffi|requests|urllib/i.test(l));
+      if (!rows.length) return null;
+      return rows.some((l) => !/unavailable/i.test(l));
+    } catch {
+      return null;
+    }
+  })();
+  const pending = impersonation;
+  // A "no" is looked at again later: installing curl-cffi needs no restart.
+  void pending.then((v) => {
+    if (v !== true) setTimeout(() => { if (impersonation === pending) impersonation = null; }, NEGATIVE_TTL_MS).unref?.();
+  });
+  return pending;
+}
+
 /** The yt-dlp to run, or a clear error saying what was tried. */
 async function invocation(): Promise<Invocation> {
   const status = await ytDlpStatus();
@@ -161,7 +194,15 @@ function explain(err: unknown, url: string): YtDlpError {
   if (lower.includes('unsupported url')) {
     return new YtDlpError(`Nothing downloadable was found at ${url}.`, 'unsupported', text);
   }
-  return new YtDlpError('The download failed.', 'failed', text);
+  // yt-dlp's own last ERROR line says what went wrong ("HTTP Error 403",
+  // "Unable to download JSON metadata"); "the download failed" alone does not.
+  const reason = text
+    .split(/\r?\n/)
+    .reverse()
+    .find((l) => /ERROR:/.test(l))
+    ?.replace(/^.*?ERROR:\s*(\[[^\]]+\]\s*)?/, '')
+    .trim();
+  return new YtDlpError(reason ? `The download failed: ${reason.slice(0, 240)}` : 'The download failed.', 'failed', text);
 }
 
 /**

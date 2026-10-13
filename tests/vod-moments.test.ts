@@ -113,7 +113,7 @@ describe('stream moments (Shorts)', () => {
     const audioZ = robustZ(smooth(tl.loudness!, 1), 300, 2.5);
     const lag = estimateChatLag(audioZ, chatZ);
     expect(lag.measured).toBe(true);
-    expect(Math.abs(lag.lagSec - 11)).toBeLessThanOrEqual(3);
+    expect(Math.abs(lag.lagSec - 11)).toBeLessThanOrEqual(2);
   });
 
   it('finds every real moment, at the moment rather than at the chat spike', () => {

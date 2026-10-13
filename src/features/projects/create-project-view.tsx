@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowLeft, ArrowRight, Check, FileVideo, Link2, Sparkles, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Check, FileVideo, Link2, Radio, Sparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -29,6 +29,10 @@ import { api, ApiError, describeError, uploadFile } from '@/lib/client/api';
 import { useAsync } from '@/hooks/use-async';
 import { cn, formatBytes } from '@/lib/utils';
 import { DEFAULT_PROCESSING_OPTIONS, type ProcessingOptions } from '@/types';
+import { parseVodUrl, VOD_PLATFORM_LABELS } from '@/vod/url';
+import type { VodMode } from '@/vod/types';
+import { VodSourcePanel, VOD_MODES } from '@/features/vod/vod-source-panel';
+import { PlatformMark } from '@/features/vod/platform-mark';
 
 type Step = 'source' | 'configure';
 
@@ -44,7 +48,11 @@ export function CreateProjectView() {
 
   const [file, setFile] = useState<File | null>(null);
   const [importUrl, setImportUrl] = useState('');
-  const [sourceTab, setSourceTab] = useState<'upload' | 'url'>('upload');
+  const [sourceTab, setSourceTab] = useState<'upload' | 'url' | 'vod'>('upload');
+  const [vodUrl, setVodUrl] = useState('');
+  const [vodMode, setVodMode] = useState<VodMode>('shorts');
+  // Which source the configure step is for: the tab can change under it.
+  const [chosen, setChosen] = useState<'file' | 'url' | 'vod' | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [options, setOptions] = useState<ProcessingOptions>(DEFAULT_PROCESSING_OPTIONS);
@@ -54,6 +62,8 @@ export function CreateProjectView() {
   const [failure, setFailure] = useState<{ title: string; message: string; action?: string } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  /** Whether the user typed a project name, so an import does not overwrite it. */
+  const nameEdited = useRef(false);
   const projectIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -96,6 +106,7 @@ export function CreateProjectView() {
   const pickFile = useCallback((picked: File) => {
     setFile(picked);
     setImportUrl('');
+    setChosen('file');
     setFailure(null);
     // Seed the project name from the filename — it is almost always right.
     setName((current) => current || picked.name.replace(/\.[^.]+$/, '').slice(0, 120));
@@ -118,17 +129,48 @@ export function CreateProjectView() {
   const submitUrl = useCallback(() => {
     const trimmed = importUrl.trim();
     if (!trimmed) return;
+    // A stream VOD pasted here goes to the VOD tab: it needs a mode, and a
+    // different import.
+    if (parseVodUrl(trimmed)) {
+      setVodUrl(trimmed);
+      setImportUrl('');
+      setSourceTab('vod');
+      setFailure(null);
+      return;
+    }
     try {
       const parsed = new URL(trimmed);
       if (!/^https?:$/.test(parsed.protocol)) throw new Error('protocol');
       setFile(null);
       setFailure(null);
+      setChosen('url');
       setName((current) => current || nameFromUrl(parsed));
       setStep('configure');
     } catch {
       setFailure({ title: 'Invalid URL', message: 'Enter a full http or https link to a video file.' });
     }
   }, [importUrl]);
+
+  /** Shorts go vertical, long videos stay horizontal; the user can still change it. */
+  const chooseVodMode = useCallback((mode: VodMode) => {
+    setVodMode(mode);
+    setOptions((prev) => ({
+      ...prev,
+      aspectRatio: mode === 'long' ? '16:9' : '9:16',
+      longDurationPreset: prev.longDurationPreset ?? '10-30',
+    }));
+  }, []);
+
+  const submitVod = useCallback(() => {
+    const ref = parseVodUrl(vodUrl);
+    if (!ref) return;
+    setFile(null);
+    setFailure(null);
+    setChosen('vod');
+    chooseVodMode(vodMode);
+    setName((current) => current || `${VOD_PLATFORM_LABELS[ref.platform]} VOD${ref.channel ? ` — ${ref.channel}` : ''}`);
+    setStep('configure');
+  }, [vodUrl, vodMode, chooseVodMode]);
 
   const cancelUpload = useCallback(() => {
     abortRef.current?.abort();
@@ -155,6 +197,7 @@ export function CreateProjectView() {
           focus: options.focus,
           weights: options.weights,
           applyBrandKit: options.applyBrandKit,
+          ...(chosen === 'vod' ? { longDurationPreset: options.longDurationPreset ?? '10-30' } : {}),
         },
       });
       const projectId = created.project.id;
@@ -166,11 +209,23 @@ export function CreateProjectView() {
       const controller = new AbortController();
       abortRef.current = controller;
 
-      if (file) {
+      if (chosen === 'file' && file) {
         await uploadFile(`/api/projects/${projectId}/upload`, file, {
           signal: controller.signal,
           onProgress: (fraction) => setUploadProgress(fraction * 100),
         });
+      } else if (chosen === 'vod') {
+        // Only the VOD's details are read now; the worker reads the stream.
+        const imported = await api.post<{ source: { title: string } }>(
+          `/api/projects/${projectId}/import`,
+          { url: vodUrl.trim(), vodMode },
+          { signal: controller.signal, timeoutMs: 3 * 60_000 },
+        );
+        // Name the project after the broadcast unless the user named it.
+        if (!nameEdited.current && imported.source?.title) {
+          await api.patch(`/api/projects/${projectId}`, { name: imported.source.title.slice(0, 120) }).catch(() => {});
+        }
+        setUploadProgress(100);
       } else {
         await api.post(
           `/api/projects/${projectId}/import`,
@@ -205,7 +260,8 @@ export function CreateProjectView() {
   );
 
   const busy = uploadState !== 'idle';
-  const hasSource = Boolean(file) || importUrl.trim().length > 0;
+  const hasSource = chosen === 'vod' ? Boolean(parseVodUrl(vodUrl)) : Boolean(file) || importUrl.trim().length > 0;
+  const vodRef = chosen === 'vod' ? parseVodUrl(vodUrl) : null;
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
@@ -226,10 +282,11 @@ export function CreateProjectView() {
               className="w-fit [&_button]:whitespace-nowrap"
               layoutId="source-tabs"
               activeTab={sourceTab}
-              onChange={(id) => setSourceTab(id as 'upload' | 'url')}
+              onChange={(id) => setSourceTab(id as 'upload' | 'url' | 'vod')}
               tabs={[
                 { id: 'upload', label: 'Upload file', icon: <FileVideo className="size-4" /> },
                 { id: 'url', label: 'From a link', icon: <Link2 className="size-4" /> },
+                { id: 'vod', label: 'Live VOD', icon: <Radio className="size-4" /> },
               ]}
             />
 
@@ -243,6 +300,14 @@ export function CreateProjectView() {
               >
                 {sourceTab === 'upload' ? (
                   <Dropzone onFile={pickFile} maxBytes={limits.maxUploadBytes} />
+                ) : sourceTab === 'vod' ? (
+                  <VodSourcePanel
+                    url={vodUrl}
+                    onUrlChange={setVodUrl}
+                    mode={vodMode}
+                    onModeChange={setVodMode}
+                    onContinue={submitVod}
+                  />
                 ) : (
                   <div className="space-y-4">
                     <div className="space-y-1.5">
@@ -265,8 +330,9 @@ export function CreateProjectView() {
                     <div className="flex gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
                       <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
                       <p>
-                        YouTube, Vimeo, TikTok, Twitch and similar links work, as does a link straight to a video
-                        file. Import content you own or have the rights to use.
+                        YouTube, Vimeo, TikTok and similar links work, as does a link straight to a video file.
+                        A Twitch or Kick past broadcast goes to the Live VOD tab. Import content you own or have the
+                        rights to use.
                       </p>
                     </div>
 
@@ -283,12 +349,22 @@ export function CreateProjectView() {
           <Card>
             <CardContent className="flex items-center gap-3 p-4">
               <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                {file ? <FileVideo className="size-4" /> : <Link2 className="size-4" />}
+                {vodRef ? (
+                  <PlatformMark platform={vodRef.platform} className="size-6" />
+                ) : file ? (
+                  <FileVideo className="size-4" />
+                ) : (
+                  <Link2 className="size-4" />
+                )}
               </span>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{file ? file.name : importUrl}</p>
+                <p className="truncate text-sm font-medium">{vodRef ? vodUrl : file ? file.name : importUrl}</p>
                 <p className="text-xs text-muted-foreground">
-                  {file ? formatBytes(file.size) : 'Will be downloaded by the server'}
+                  {vodRef
+                    ? `${VOD_PLATFORM_LABELS[vodRef.platform]} VOD → ${VOD_MODES.find((m) => m.value === vodMode)!.title}. Chat and audio are read first; only the moments are downloaded.`
+                    : file
+                      ? formatBytes(file.size)
+                      : 'Will be downloaded by the server'}
                 </p>
               </div>
               {!busy && (
@@ -298,6 +374,7 @@ export function CreateProjectView() {
                   onClick={() => {
                     setFile(null);
                     setImportUrl('');
+                    setChosen(null);
                     setStep('source');
                   }}
                   aria-label="Choose a different source"
@@ -316,7 +393,10 @@ export function CreateProjectView() {
                 <Input
                   id="project-name"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    nameEdited.current = true;
+                    setName(e.target.value);
+                  }}
                   placeholder="Episode 42 — the pricing conversation"
                   maxLength={120}
                   disabled={busy}
@@ -337,7 +417,29 @@ export function CreateProjectView() {
             </CardContent>
           </Card>
 
-          <ProcessingOptionsForm value={options} onChange={setOptions} disabled={busy} />
+          {chosen === 'vod' && (
+            <Card>
+              <CardContent className="space-y-3 p-5">
+                <p className="text-sm font-medium">Cut it into</p>
+                <AnimatedTabs
+                  variant="segment"
+                  className="w-fit [&_button]:whitespace-nowrap"
+                  layoutId="vod-mode-tabs"
+                  activeTab={vodMode}
+                  onChange={(id) => chooseVodMode(id as VodMode)}
+                  tabs={VOD_MODES.map((m) => ({ id: m.value, label: m.title, icon: <m.icon className="size-4" /> }))}
+                />
+                <p className="text-xs text-muted-foreground">{VOD_MODES.find((m) => m.value === vodMode)!.note}</p>
+              </CardContent>
+            </Card>
+          )}
+
+          <ProcessingOptionsForm
+            value={options}
+            onChange={setOptions}
+            disabled={busy}
+            vodMode={chosen === 'vod' ? vodMode : null}
+          />
 
           {failure && (
             <div className="rounded-lg border border-destructive/25 bg-destructive/10 p-4">
@@ -355,7 +457,8 @@ export function CreateProjectView() {
                   <span className="inline-flex items-center gap-2 font-medium">
                     <SiriOrb size="20px" />
                     {uploadState === 'creating' && 'Creating project…'}
-                    {uploadState === 'uploading' && (file ? 'Uploading video…' : 'Downloading from URL…')}
+                    {uploadState === 'uploading' &&
+                      (chosen === 'vod' ? 'Reading the VOD’s details…' : file ? 'Uploading video…' : 'Downloading from URL…')}
                     {uploadState === 'starting' && 'Queueing analysis…'}
                   </span>
                   {uploadState === 'uploading' && file && (

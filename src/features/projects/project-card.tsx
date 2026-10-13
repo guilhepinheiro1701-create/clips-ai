@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { Clapperboard, Clock, Film, MoreVertical, Play, Trash2 } from 'lucide-react';
+import { Clapperboard, Clock, Film, MoreVertical, Play, Radio, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import {
@@ -32,6 +32,7 @@ export interface ProjectCardData {
     durationSec: number;
     posterKey: string | null;
     originalName: string;
+    source?: string;
   } | null;
   job: { id: string; status: string; stage: string; progress: number } | null;
 }
@@ -86,8 +87,14 @@ export function ProjectCard({
               </span>
             )}
 
-            <div className="absolute left-2 top-2">
+            <div className="absolute left-2 top-2 flex items-center gap-1.5">
               <ProjectStatusBadge status={project.status} />
+              {project.video?.source === 'VOD' && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
+                  <Radio className="size-3" />
+                  Live VOD
+                </span>
+              )}
             </div>
 
             {!isProcessing && (

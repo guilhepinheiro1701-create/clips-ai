@@ -1,5 +1,7 @@
 import { ClipStatus, JobStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { readVodState } from '@/vod/state';
+import { sectionAt } from '@/vod/clock';
 import { json, parseBody, route } from '@/lib/api';
 import { errors } from '@/lib/errors';
 import { updateClipSchema } from '@/lib/validation';
@@ -41,6 +43,18 @@ export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
     throw errors.validation(
       `The clip must stay inside the source video (0–${sourceDuration.toFixed(1)}s).`,
     );
+  }
+
+  // A clip cut from a stream VOD lives in one downloaded section; past its
+  // edge the joined source jumps to another part of the broadcast.
+  const vod = readVodState(existing.project.video?.vod);
+  if (vod?.sections.length && (start !== existing.start || end !== existing.end)) {
+    const section = sectionAt(vod.sections, existing.start) ?? sectionAt(vod.sections, start);
+    if (section && (start < section.start - 0.05 || end > section.end + 0.05)) {
+      throw errors.validation(
+        `This clip can only use the part of the stream that was downloaded around it (${section.start.toFixed(1)}–${section.end.toFixed(1)}s).`,
+      );
+    }
   }
 
   const timingChanged = start !== existing.start || end !== existing.end;

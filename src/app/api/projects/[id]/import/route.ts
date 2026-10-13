@@ -26,6 +26,7 @@ import {
   probeRemoteVideo,
   platformFor,
   YtDlpError,
+  ytDlpImpersonation,
   ytDlpStatus,
 } from '@/video/ytdlp';
 import { sniffVideoMagic, validateUploadMetadata } from '@/services/video';
@@ -344,7 +345,14 @@ async function importVod({ ref, mode, project }: { ref: VodRef; mode: VodMode; p
     );
   }
 
-  const info = await probeVod(ref).catch((err) => {
+  const info = await probeVod(ref).catch(async (err) => {
+    // Kick refuses yt-dlp unless it can pass for a browser; say so rather
+    // than a bare "download failed".
+    if (ref.platform === 'kick' && (await ytDlpImpersonation()) === false) {
+      throw new AppError('importer_unavailable', 'Kick refused the request: yt-dlp here cannot impersonate a browser, which Kick requires.', {
+        action: 'Install yt-dlp with its curl-cffi extra (pip install -U "yt-dlp[default,curl-cffi]") or use the standalone yt-dlp.exe, then try again.',
+      });
+    }
     throw asAppError(err, platform);
   });
   if (!info.durationSec) {

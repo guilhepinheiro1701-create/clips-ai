@@ -3,11 +3,12 @@
 import Link from 'next/link';
 import { BorderBeam } from '@/components/magicui/border-beam';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
-import { SCORE_FACTORS, SCORE_FACTOR_LABELS } from '@/types';
+import { SCORE_FACTORS, STREAM_SCORE_FACTORS, factorLabel } from '@/types';
 import { useState } from 'react';
 import {
   Copy,
   Download,
+  ExternalLink,
   Film,
   Loader2,
   MoreVertical,
@@ -39,10 +40,13 @@ export function ClipCard({
   clip,
   onChanged,
   onDeleted,
+  streamAt,
 }: {
   clip: ClipDto;
   onChanged: () => void;
   onDeleted: (id: string) => void;
+  /** For a clip cut from a stream VOD: its number on the timeline and where it is in the broadcast. */
+  streamAt?: { index: number; time: string; href: string };
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -147,6 +151,20 @@ export function ClipCard({
           <h3 className="line-clamp-2 text-sm font-medium leading-snug" title={clip.title}>
             {clip.title}
           </h3>
+
+          {streamAt && (
+            <a
+              href={streamAt.href}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex w-fit items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+              title="Open the VOD at this moment"
+            >
+              <span className="rounded bg-muted px-1 font-semibold tabular-nums text-foreground">{streamAt.index}</span>
+              On stream at <span className="tabular-nums">{streamAt.time}</span>
+              <ExternalLink className="size-3" />
+            </a>
+          )}
 
           {clip.score && clip.score.highlights.length > 0 && (
             <p className="line-clamp-1 text-[11px] text-muted-foreground">
@@ -265,7 +283,13 @@ function ScoreBreakdownCard({
   score: NonNullable<ClipDto['score']>;
   children: React.ReactNode;
 }) {
-  const top = SCORE_FACTORS.map((f) => ({ factor: f, value: score.factors?.[f] ?? 0 }))
+  // Stream clips carry chat and voice factors as well; they count when present.
+  const keys: string[] = [
+    ...STREAM_SCORE_FACTORS.filter((f) => typeof (score.factors as Record<string, number> | undefined)?.[f] === 'number'),
+    ...SCORE_FACTORS,
+  ];
+  const top = keys
+    .map((f) => ({ factor: f, value: (score.factors as Record<string, number> | undefined)?.[f] ?? 0 }))
     .sort((a, b) => b.value - a.value)
     .slice(0, 5);
   return (
@@ -284,7 +308,7 @@ function ScoreBreakdownCard({
           {top.map(({ factor, value }) => (
             <li key={factor} className="space-y-1">
               <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">{SCORE_FACTOR_LABELS[factor]}</span>
+                <span className="text-muted-foreground">{factorLabel(factor)}</span>
                 <span className="font-medium tabular-nums">{Math.round(value * 100)}</span>
               </div>
               <Progress value={value * 100} className="h-1" />

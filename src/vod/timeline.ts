@@ -197,11 +197,18 @@ export function estimateChatLag(audioZ: number[] | null, chatZ: number[] | null,
     for (let i = 0; i + lag < n; i++) sum += a[i] * c[i + lag];
     scores.push(sum / (n - lag));
   }
-  let best = 0;
-  for (let lag = 1; lag < scores.length; lag++) if (scores[lag] > scores[best]) best = lag;
+  let top = 0;
+  for (let lag = 1; lag < scores.length; lag++) if (scores[lag] > scores[top]) top = lag;
+  // A reaction outlasts the moment that caused it, so the correlation is a
+  // plateau, not a spike: every delay that lines the moment up with *some*
+  // part of the reaction scores about the same. The delay wanted is where the
+  // reaction starts — the near edge of the plateau, not wherever noise put
+  // the maximum.
+  let best = top;
+  while (best > 0 && scores[best - 1] >= scores[top] * 0.9) best--;
   const mean = scores.reduce((s, v) => s + v, 0) / scores.length;
-  const strength = mean > 0 ? scores[best] / mean : 0;
+  const strength = mean > 0 ? scores[top] / mean : 0;
   // A clear bump, not a flat line with a wobble on top.
-  if (!(scores[best] > 0) || strength < 1.25) return { ...fallback, strength };
+  if (!(scores[top] > 0) || strength < 1.25) return { ...fallback, strength };
   return { lagSec: best * binSec, measured: true, strength };
 }

@@ -160,6 +160,13 @@ export async function fetchTwitchChat(videoId: string, options: TwitchChatOption
           cursor = null;
           continue;
         }
+        // Any other refusal while still on the app client id: try the web
+        // player's offset paging once before giving up on chat.
+        if (mode === 'cursor' && err instanceof TwitchChatError && !options.signal?.aborted) {
+          mode = 'offset';
+          cursor = null;
+          continue;
+        }
         throw err;
       }
 

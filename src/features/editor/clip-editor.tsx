@@ -92,6 +92,8 @@ import { getPresetConfig, mergeCaptionStyle } from '@/lib/captions/presets';
 import { clamp, formatDuration } from '@/lib/utils';
 import type { AspectRatio, CaptionStyleConfig, ProcessingOptions } from '@/types';
 import type { ClipDto } from '@/services/clips';
+import { sectionAt } from '@/vod/clock';
+import type { VodSection } from '@/vod/types';
 
 /** Pause removal off: the state a clip starts in. */
 const NO_PAUSES: PauseSettings = { enabled: false, minPauseSec: DEFAULT_MIN_PAUSE_SEC, ranges: [] };
@@ -112,6 +114,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   const [projectOptions, setProjectOptions] = useState<Partial<ProcessingOptions>>({});
   // Found by the pipeline, not edited here: the split layout's cam region.
   const [facecam, setFacecam] = useState<LayoutRect | null>(null);
+  const [trimBounds, setTrimBounds] = useState<{ min: number; max: number } | null>(null);
   const [source, setSource] = useState<{ url: string; poster?: string; width: number; height: number; duration: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<{ title: string; message: string } | null>(null);
@@ -161,7 +164,12 @@ export function ClipEditor({ clipId }: { clipId: string }) {
           options: Partial<ProcessingOptions>;
           video: { width: number; height: number; durationSec: number; posterKey: string | null } | null;
         };
+        stream: { sections: VodSection[] } | null;
       }>(`/api/projects/${loaded.projectId}`);
+
+      // A stream clip may only be trimmed within its downloaded section.
+      const section = project.stream?.sections.length ? sectionAt(project.stream.sections, loaded.start) : null;
+      setTrimBounds(section ? { min: section.start, max: section.end } : null);
 
       setProjectOptions(project.project.options ?? {});
       const video = project.project.video;
@@ -607,6 +615,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
             <CardContent className="p-4">
               <Timeline
                 sourceDuration={source?.duration ?? state.end}
+                bounds={trimBounds}
                 start={state.start}
                 end={state.end}
                 currentTime={currentTime}

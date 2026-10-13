@@ -42,6 +42,9 @@ import {
 import { BlurFade } from '@/components/magicui/blur-fade';
 import { ClipCard } from './clip-card';
 import { TranscriptPanel } from './transcript-panel';
+import { VodTimeline, type ClipOnStream } from '@/features/vod/vod-timeline';
+import { formatStreamTime, streamLinkAt, toVodTime } from '@/vod/clock';
+import type { StreamDto } from '@/vod/dto';
 import { useJob } from '@/hooks/use-job';
 import { useAsync } from '@/hooks/use-async';
 import { api, describeError } from '@/lib/client/api';
@@ -81,6 +84,8 @@ interface ProjectResponse {
     speakers: Array<{ key: string; label: string; color: string; totalSpeakingSec: number }>;
     _count: { segments: number };
   } | null;
+  /** Set when the project was cut from a Twitch or Kick VOD. */
+  stream: StreamDto | null;
 }
 
 export function ProjectView({ projectId }: { projectId: string }) {
@@ -171,7 +176,16 @@ export function ProjectView({ projectId }: { projectId: string }) {
     );
   }
 
-  const { project, clips, transcript } = data;
+  const { project, clips, transcript, stream } = data;
+  // Where each clip sits in the broadcast, numbered in grid order.
+  const onStream: Map<string, ClipOnStream> = new Map();
+  if (stream?.sections.length) {
+    clips.forEach((c, i) => {
+      const vodStart = toVodTime(stream.sections, c.start);
+      const vodEnd = toVodTime(stream.sections, c.end);
+      if (vodStart !== null) onStream.set(c.id, { index: i + 1, title: c.title, vodStart, vodEnd: vodEnd ?? vodStart + (c.end - c.start) });
+    });
+  }
   const video = project.video;
   const poster = video?.posterKey ? localFileUrl(video.posterKey) : null;
   // Until the job hook has fetched, fall back to the job status that came with
@@ -282,6 +296,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
         </Card>
       )}
 
+      {stream && <VodTimeline stream={stream} clips={[...onStream.values()]} />}
+
       {/* Job */}
       {job && (job.status !== 'COMPLETED' || clips.length === 0) && (
         <PipelineProgress job={job} streaming={streaming} onCancel={cancel} onRetry={retry} />
@@ -322,6 +338,15 @@ export function ProjectView({ projectId }: { projectId: string }) {
                   <BlurFade key={clip.id} delay={Math.min(i, 8) * 0.05}>
                     <ClipCard
                       clip={clip}
+                      streamAt={
+                        stream && onStream.has(clip.id)
+                          ? {
+                              index: onStream.get(clip.id)!.index,
+                              time: formatStreamTime(onStream.get(clip.id)!.vodStart),
+                              href: streamLinkAt(stream.platform, stream.url, onStream.get(clip.id)!.vodStart),
+                            }
+                          : undefined
+                      }
                       onChanged={() => void load()}
                       onDeleted={(id) =>
                         setData((prev) =>

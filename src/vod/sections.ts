@@ -17,6 +17,7 @@ import path from 'node:path';
 import { probeMedia, runFfmpeg } from '@/video/ffmpeg';
 import { runYtDlp } from '@/video/ytdlp';
 import type { VodMoment, VodSection } from './types';
+import { round } from './clock';
 
 export interface PlannedSection {
   /** VOD seconds. */
@@ -194,34 +195,4 @@ export async function stitchSections(
   return sections;
 }
 
-// ---------------------------------------------------------------------------
-// Two clocks
-// ---------------------------------------------------------------------------
-
-export function sectionAt(sections: VodSection[], t: number): VodSection | null {
-  return sections.find((s) => t >= s.start - 0.001 && t <= s.end + 0.001) ?? null;
-}
-
-/** Stitched-file seconds → broadcast seconds. */
-export function toVodTime(sections: VodSection[], t: number): number | null {
-  const s = sectionAt(sections, t);
-  return s ? round(s.vodStart + (t - s.start)) : null;
-}
-
-/** Broadcast seconds → stitched-file seconds, when that moment was downloaded. */
-export function fromVodTime(sections: VodSection[], vodT: number): number | null {
-  for (const s of sections) {
-    const local = vodT - s.vodStart;
-    if (local >= 0 && local <= s.end - s.start) return round(s.start + local);
-  }
-  return null;
-}
-
-/** Clamp a clip to the section it starts in, so it never spans a seam. */
-export function clampToSection(sections: VodSection[], start: number, end: number): { start: number; end: number } {
-  const s = sectionAt(sections, start) ?? sectionAt(sections, end);
-  if (!s) return { start, end };
-  return { start: Math.max(s.start, start), end: Math.min(s.end, end) };
-}
-
-const round = (v: number) => Math.round(v * 1000) / 1000;
+export { sectionAt, toVodTime, fromVodTime, clampToSection } from './clock';

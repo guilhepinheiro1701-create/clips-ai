@@ -200,6 +200,29 @@ import the one video, not the list, and the download is capped at 1080p —
 the output is a vertical short, so 4K costs bandwidth for detail no viewer
 sees. Import content you own or have the rights to use.
 
+### Live-stream VODs (Twitch, Kick)
+
+The **Live VOD** tab takes a past broadcast — `twitch.tv/videos/…` or
+`kick.com/<channel>/videos/…` — and cuts it into either:
+
+- **Shorts** (9:16, 15–90 s): the moments the audience reacted to. Chat surges,
+  what chat typed (laughter, hype, "CLIP IT", in English, Portuguese and Spanish
+  slang) and the streamer's loudness, each judged against the stream's own
+  rolling normal. Chat's delay behind the stream is measured per VOD and taken
+  out, so a clip opens on the setup, not on chat's reaction to it.
+- **Long videos** (16:9, 5–60 min): whole stretches — a match, a react, a story
+  — found from chapter changes, the picture changing and dead air, and kept only
+  if they held the audience. A stream usually gives just one to three.
+
+Only the chat and a low-quality scan cover the whole broadcast; the moments are
+then downloaded at full quality and joined, so an eight-hour VOD costs minutes
+of download. With an AI model configured, each moment is judged (keep or drop,
+where to cut, a title) with chat's own messages as evidence.
+
+Kick sits behind Cloudflare and needs yt-dlp's browser impersonation:
+`pip install -U "yt-dlp[default,curl-cffi]"`, or the standalone `yt-dlp.exe`,
+which includes it. Settings → Server capabilities shows whether you have it.
+
 ---
 
 ## Running the AI locally

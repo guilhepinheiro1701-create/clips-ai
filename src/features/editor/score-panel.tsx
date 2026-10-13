@@ -9,7 +9,7 @@
 import { ScoreRing } from '@/features/projects/score-ring';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/common/empty-state';
-import { SCORE_FACTORS, SCORE_FACTOR_LABELS, type ScoreBreakdown, type ScoreFactor } from '@/types';
+import { SCORE_FACTORS, SCORE_FACTOR_LABELS, STREAM_SCORE_FACTORS, factorLabel, type ScoreBreakdown, type ScoreFactor } from '@/types';
 import { cn } from '@/lib/utils';
 
 export function ScorePanel({ score, reason }: { score: ScoreBreakdown | null; reason: string }) {
@@ -23,12 +23,21 @@ export function ScorePanel({ score, reason }: { score: ScoreBreakdown | null; re
     );
   }
 
-  const factors = SCORE_FACTORS.map((factor) => ({
-    factor,
-    label: SCORE_FACTOR_LABELS[factor],
+  const streamFactors = STREAM_SCORE_FACTORS.filter((f) => typeof score.factors[f] === 'number').map((factor) => ({
+    factor: factor as string,
+    label: factorLabel(factor),
     value: score.factors[factor] ?? 0,
-    weight: score.weights[factor] ?? 1,
-  })).sort((a, b) => b.value * b.weight - a.value * a.weight);
+    weight: 1,
+  }));
+  const factors = [
+    ...streamFactors,
+    ...SCORE_FACTORS.map((factor) => ({
+      factor: factor as string,
+      label: SCORE_FACTOR_LABELS[factor],
+      value: score.factors[factor] ?? 0,
+      weight: score.weights[factor] ?? 1,
+    })),
+  ].sort((a, b) => b.value * b.weight - a.value * a.weight);
 
   return (
     <div className="space-y-5">

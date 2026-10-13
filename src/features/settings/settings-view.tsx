@@ -16,6 +16,7 @@ import {
   HardDrive,
   LogOut,
   Link2,
+  Radio,
   Mic,
   Monitor,
   Moon,
@@ -375,6 +376,25 @@ export function SettingsView() {
                   : `Looked in ${caps.capabilities.ytdlp.tried.join(', ')}. Installing it with pip or winget is picked up within seconds. If it lives somewhere else, set YTDLP_PATH in .env to its full path and restart ClipForge.`
               }
             />
+            {caps.capabilities.ytdlp.version && (
+              <CapabilityRow
+                icon={Radio}
+                label="Stream VODs"
+                status={caps.capabilities.ytdlp.impersonate === false ? 'demo' : 'ok'}
+                value={
+                  caps.capabilities.ytdlp.impersonate === false
+                    ? 'Twitch only'
+                    : caps.capabilities.ytdlp.impersonate
+                      ? 'Twitch and Kick'
+                      : 'Twitch'
+                }
+                detail={
+                  caps.capabilities.ytdlp.impersonate === false
+                    ? 'Kick turns away clients that do not look like a browser. Install yt-dlp with its curl-cffi extra — pip install -U "yt-dlp[default,curl-cffi]" — or use the standalone yt-dlp.exe, which includes it.'
+                    : 'Past broadcasts are read through yt-dlp: chat replay, a low-quality scan, then only the moments in full quality.'
+                }
+              />
+            )}
             <CapabilityRow
               icon={Mic}
               label="Transcription"
