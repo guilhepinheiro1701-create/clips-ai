@@ -847,7 +847,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 </TabsContent>
 
                 <TabsContent value="score">
-                  <ScorePanel score={clip.score} reason={clip.reason} />
+                  <ScorePanel score={clip.score} reason={clip.reason} kind={clip.momentKind} />
                 </TabsContent>
               </Tabs>
             </CardContent>

@@ -229,6 +229,8 @@ export interface ClipCandidate {
   thumbnailTime: number;
   /** What proposed it: the transcript heuristics, a loudness peak, the AI reading the transcript, or the stream algorithm. */
   origin?: 'speech' | 'action' | 'ai' | 'stream';
+  /** The kind of moment it is (ai/moment-kinds.ts), when one was recognised. */
+  kind?: string;
 }
 
 // ---------------------------------------------------------------------------

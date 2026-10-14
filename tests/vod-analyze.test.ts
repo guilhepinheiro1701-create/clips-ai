@@ -321,7 +321,7 @@ describe('stream analysis', () => {
       const result = await analyzeStream({ state, segments, options: opts, minSec: 20, maxSec: 60, target: 3, transcriptionConfidence: 0.9 });
       rankReply = '{"order":[]}';
       expect(rankPrompts).toHaveLength(1);
-      expect(rankPrompts[0]).toContain('evidence: chat reacted with laugh');
+      expect(rankPrompts[0]).toContain('evidence: a funny moment; chat reacted with laugh');
       const pick = result.selected.find((c) => c.start === weakest.start)!;
       expect(pick.score.highlights[0]).toBe('Top AI pick');
       expect(pick.score.total).toBeGreaterThan(weakest.score.total);

@@ -287,6 +287,8 @@ model Clip {
   description      String        @default("")
   hook             String        @default("")
   reason           String        @default("")
+  /// The kind of moment (ai/moment-kinds.ts): funny, fail, clutch, story…
+  momentKind       String?
   transcript       String        @default("")
   hashtags         String[]      @default([])
   keywords         String[]      @default([])

@@ -45,6 +45,7 @@ import { ClipCard } from './clip-card';
 import { TranscriptPanel } from './transcript-panel';
 import { VodTimeline, type ClipOnStream } from '@/features/vod/vod-timeline';
 import { BriefPanel } from './brief-panel';
+import { MomentGuideDialog } from './moment-guide';
 import type { ContentBrief } from '@/ai/brief';
 import { formatStreamTime, streamLinkAt, toVodTime } from '@/vod/clock';
 import type { StreamDto } from '@/vod/dto';
@@ -312,22 +313,25 @@ export function ProjectView({ projectId }: { projectId: string }) {
       {/* Clips + transcript */}
       {clips.length > 0 || transcript ? (
         <Tabs defaultValue="clips">
-          <TabsList>
-            <TabsTrigger value="clips">
-              <Clapperboard className="size-4" />
-              Clips ({clips.length})
-            </TabsTrigger>
-            <TabsTrigger value="transcript" disabled={!transcript}>
-              <FileText className="size-4" />
-              Transcript
-            </TabsTrigger>
-            {brief && (
-              <TabsTrigger value="brief">
-                <BookOpenText className="size-4" />
-                AI brief
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <TabsList>
+              <TabsTrigger value="clips">
+                <Clapperboard className="size-4" />
+                Clips ({clips.length})
               </TabsTrigger>
-            )}
-          </TabsList>
+              <TabsTrigger value="transcript" disabled={!transcript}>
+                <FileText className="size-4" />
+                Transcript
+              </TabsTrigger>
+              {brief && (
+                <TabsTrigger value="brief">
+                  <BookOpenText className="size-4" />
+                  AI brief
+                </TabsTrigger>
+              )}
+            </TabsList>
+            <MomentGuideDialog />
+          </div>
 
           {brief && (
             <TabsContent value="brief">

@@ -1,3 +1,4 @@
+import { MOMENT_KINDS } from '../moment-kinds';
 import { LLM_JUDGED_FACTORS } from './prompts';
 
 /**
@@ -48,6 +49,7 @@ export function ANALYZE_SCHEMA() {
           type: 'object',
           properties: {
             id: { type: 'string' },
+            kind: { type: 'string', enum: [...MOMENT_KINDS] },
             factors: { type: 'object', properties: factorProps },
             title: { type: 'string' },
             description: { type: 'string' },

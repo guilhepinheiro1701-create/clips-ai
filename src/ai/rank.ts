@@ -11,6 +11,7 @@
  */
 import type { AIProvider } from './providers/types';
 import { extractJson } from './providers/prompts';
+import { playbookPrompt } from './moment-kinds';
 import { clamp, round } from '@/lib/utils';
 import type { ClipCandidate } from '@/types';
 
@@ -47,7 +48,9 @@ export function rankSystemPrompt(mode: RankMode): string {
         : 'vertical short clips (TikTok, YouTube Shorts, Reels) cut from one video';
   return `You are the editor choosing which ${target} to publish first. You get the finalists side by side. Compare them against each other and order them from the one most likely to hold a stranger's attention and get shared, to the least.
 
-Judge the content, not the writing of the title: does it open strong, does it make sense without the rest of the video, is there a payoff (a punchline, a reveal, a play, a strong opinion)? Prefer variety over two clips of the same thing.
+Judge the content, not the writing of the title: does it open strong, does it make sense without the rest of the video, is there a payoff (a punchline, a reveal, a play, a strong opinion)? A clip that is clearly one of the ideal kinds below, framed the way that kind needs, beats one where "something happened". Prefer variety over two clips of the same thing.
+
+${playbookPrompt()}
 
 Reply with JSON only: {"order":["<id>", ...]} listing every id exactly once.`;
 }

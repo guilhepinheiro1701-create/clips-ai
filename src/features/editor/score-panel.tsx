@@ -11,8 +11,9 @@ import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/common/empty-state';
 import { SCORE_FACTORS, SCORE_FACTOR_LABELS, STREAM_SCORE_FACTORS, factorLabel, type ScoreBreakdown, type ScoreFactor } from '@/types';
 import { cn } from '@/lib/utils';
+import { MomentKindExplainer } from '@/features/projects/moment-guide';
 
-export function ScorePanel({ score, reason }: { score: ScoreBreakdown | null; reason: string }) {
+export function ScorePanel({ score, reason, kind }: { score: ScoreBreakdown | null; reason: string; kind?: string | null }) {
   if (!score) {
     return (
       <EmptyState
@@ -48,6 +49,8 @@ export function ScorePanel({ score, reason }: { score: ScoreBreakdown | null; re
           <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{reason}</p>
         </div>
       </div>
+
+      <MomentKindExplainer kind={kind} />
 
       {score.highlights.length > 0 && (
         <div className="flex flex-wrap gap-1.5">

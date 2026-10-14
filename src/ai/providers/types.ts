@@ -24,6 +24,8 @@ export interface AnalysisSegmentOutput {
   hashtags?: string[];
   keywords?: string[];
   reason?: string;
+  /** The kind of ideal moment (ai/moment-kinds.ts) the model named. */
+  kind?: string;
 }
 
 export interface AnalyzeRequest {

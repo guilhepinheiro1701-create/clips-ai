@@ -15,6 +15,7 @@
 import type { AIProvider, RequestImage } from './providers/types';
 import { ProviderError } from './providers/types';
 import { extractJson } from './providers/prompts';
+import { MOMENT_KINDS, isMomentKind, playbookPrompt, type MomentKind } from './moment-kinds';
 import type { TranscriptLine } from './discovery';
 
 export interface MomentBrief {
@@ -37,6 +38,8 @@ export interface MomentBrief {
    * what: a death screen, a victory banner, the streamer out of their chair.
    */
   frameTimes?: number[];
+  /** What the signals suggest this moment is — a hint, the model decides. */
+  kindHint?: string;
 }
 
 export interface MomentVerdict {
@@ -51,6 +54,8 @@ export interface MomentVerdict {
   reason: string;
   description: string;
   hashtags: string[];
+  /** Which ideal kind of moment it is, if the model named one. */
+  kind: MomentKind | null;
 }
 
 export function judgeSystemPrompt(opts: { minSec: number; maxSec: number; mode: 'shorts' | 'long' }): string {
@@ -58,26 +63,32 @@ export function judgeSystemPrompt(opts: { minSec: number; maxSec: number; mode: 
     return `You edit live-stream VODs into long-form YouTube videos. You are given the transcript of one stretch of a stream (a game match, a reaction to a video, a story, a "just chatting" segment) and what chat said during it.
 
 Decide whether this stretch works as a standalone video and give it a title. Reply with JSON only:
-{"keep":true,"score":0-100,"startLine":<id>,"endLine":<id>,"title":"...","hook":"...","reason":"...","description":"...","hashtags":["#..."]}
+{"keep":true,"score":0-100,"kind":"<one of: ${MOMENT_KINDS.join(', ')}>","startLine":<id>,"endLine":<id>,"title":"...","hook":"...","reason":"...","description":"...","hashtags":["#..."]}
 
 - startLine/endLine: trim dead air, "be right back", or unrelated chatter at the edges. Keep the whole thing otherwise; it should run ${Math.round(opts.minSec / 60)}–${Math.round(opts.maxSec / 60)} minutes.
 - title: what a viewer would click, in the stream's language, max 70 characters, no lies.
-- score: how well it would do as its own video. keep=false if nothing happens in it.`;
+- score: how well it would do as its own video. keep=false if nothing happens in it.
+- kind: the kind of moment that carries it (a long video is usually a story, a debate, a run of reactions or a match full of clutch plays).
+
+${playbookPrompt()}`;
   }
   return `You cut live-stream VODs into vertical short clips (TikTok, YouTube Shorts, Reels), like StreamLadder's clip finder. You get the transcript of a few minutes of a stream around a moment the audience reacted to, the line where chat's reaction peaked (marked ►), and what chat typed.
 
 Decide whether there is a clip here: something funny, an impressive play, a fail, a rage moment, a wholesome moment, a story with a punchline, a hot take. Chat spamming for a sub, raid, donation alert or giveaway with nothing happening on stream is NOT a clip (keep=false).
 
 Reply with JSON only:
-{"keep":true,"score":0-100,"startLine":<id>,"endLine":<id>,"title":"...","hook":"...","reason":"...","description":"...","hashtags":["#..."]}
+{"keep":true,"score":0-100,"kind":"<one of: ${MOMENT_KINDS.join(', ')}>","startLine":<id>,"endLine":<id>,"title":"...","hook":"...","reason":"...","description":"...","hashtags":["#..."]}
 
+- kind: which ideal moment this is, from the list below. Frame the clip the way that kind needs.
 - startLine: the first line a viewer needs — the setup, not dead air, never mid-sentence.
 - endLine: after the payoff and the streamer's reaction; stop before it drifts off.
 - The clip must include the ► line and run ${opts.minSec}–${opts.maxSec} seconds.
 - title: in the stream's language, max 60 characters, scroll-stopping but true.
 - hook: the opening line of text to show on screen.
-- reason: one sentence on why it works (or why not).
-- score: how well it would do as a short, 0-100.`;
+- reason: one sentence on why it works (or why not), naming what makes this kind of moment land here.
+- score: how well it would do as a short, 0-100. A moment that fits none of the kinds below scores low.
+
+${playbookPrompt()}`;
 }
 
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
@@ -87,6 +98,7 @@ export function judgeUserPrompt(brief: MomentBrief, context: { title: string; ch
   const header = [
     `Stream: "${context.title}"${context.channel ? ` by ${context.channel}` : ''}`,
     brief.category ? `Category: ${brief.category}` : null,
+    brief.kindHint ? `The signals suggest: ${brief.kindHint} — confirm or correct it` : null,
     brief.dominant ? `Chat's reaction: mostly ${brief.dominant}` : null,
     brief.clipRequests > 0 ? `Viewers asking to clip it: ${brief.clipRequests}` : null,
     brief.viewerClips
@@ -108,6 +120,7 @@ export const JUDGE_SCHEMA = {
   properties: {
     keep: { type: 'boolean' },
     score: { type: 'number' },
+    kind: { type: 'string', enum: [...MOMENT_KINDS] },
     startLine: { type: 'integer' },
     endLine: { type: 'integer' },
     title: { type: 'string' },
@@ -152,6 +165,7 @@ export function parseVerdict(raw: string, brief: MomentBrief): MomentVerdict | n
     hook: str(data.hook, 140),
     reason: str(data.reason, 300),
     description: str(data.description, 600),
+    kind: isMomentKind(data.kind) ? data.kind : null,
     hashtags: Array.isArray(data.hashtags)
       ? (data.hashtags as unknown[])
           .map((h) => str(h, 40).replace(/^#?/, '#').replace(/\s+/g, ''))

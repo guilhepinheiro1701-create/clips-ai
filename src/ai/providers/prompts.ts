@@ -9,6 +9,7 @@ import { SCORE_FACTORS } from '@/types';
 import { MEASURED_FACTORS } from '../scoring';
 import { clamp } from '@/lib/utils';
 import { generateMetadata } from '../metadata';
+import { MOMENT_KINDS, isMomentKind, playbookPrompt } from '../moment-kinds';
 import {
   ProviderError,
   type AnalysisSegmentOutput,
@@ -47,10 +48,12 @@ Guidance on the factors:
 - quotable: whether one line is memorable enough to repeat or put on screen
 - hotTake: whether it states a strong, contestable opinion
 
-Also write a short viral title (max 10 words), a one-line hook, a two-sentence description, up to 6 hashtags and up to 6 keywords.
+Also name the kind of ideal moment each excerpt is (see below), write a short viral title (max 10 words), a one-line hook, a two-sentence description, up to 6 hashtags, up to 6 keywords, and a one-sentence reason saying what makes it land (or not).
+
+${playbookPrompt()}
 
 Respond with JSON only, in this exact shape:
-{"segments":[{"id":"<id>","factors":{"hook":0.0,...},"title":"...","hook":"...","description":"...","hashtags":["#a"],"keywords":["a"],"reason":"..."}]}`;
+{"segments":[{"id":"<id>","kind":"<one of: ${MOMENT_KINDS.join(', ')}>","factors":{"hook":0.0,...},"title":"...","hook":"...","description":"...","hashtags":["#a"],"keywords":["a"],"reason":"..."}]}`;
 
 export const METADATA_SYSTEM_PROMPT = `You write metadata for short-form video clips. Given a transcript, produce a scroll-stopping title (max 10 words, no clickbait lies), a one-line hook, a two-sentence description, up to 6 hashtags and up to 6 keywords. Match the language of the transcript.
 
@@ -180,6 +183,7 @@ export function parseAnalyzeResponse(
       description: asString(row.description, 600),
       hook: asString(row.hook, 200),
       reason: asString(row.reason, 400),
+      kind: isMomentKind(row.kind) ? row.kind : undefined,
       hashtags: asStringArray(row.hashtags, 8, '#'),
       keywords: asStringArray(row.keywords, 10),
     });

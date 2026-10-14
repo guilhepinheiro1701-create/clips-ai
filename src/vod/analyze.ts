@@ -24,6 +24,7 @@ import { judgeMoments, type MomentBrief, type MomentVerdict } from '@/ai/stream-
 import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
 import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel } from '@/ai/taste';
 import { briefText, buildBrief, type ContentBrief } from '@/ai/brief';
+import { PLAYBOOK, explainKind, guessStreamKind, isMomentKind, type KindGuess } from '@/ai/moment-kinds';
 import { factorLabel } from '@/types';
 import { scoreCandidate } from '@/ai/scoring';
 import { buildDocumentFrequency, generateMetadata } from '@/ai/metadata';
@@ -190,7 +191,7 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
           title: r.c.title,
           text: mode === 'long' ? `${r.c.reason} ${r.c.description}` : r.c.transcript,
           durationSec: r.c.end - r.c.start,
-          context: rankEvidence(r.moment),
+          context: `${r.c.kind && isMomentKind(r.c.kind) ? `a ${PLAYBOOK[r.c.kind].label.toLowerCase()}; ` : ''}${rankEvidence(r.moment)}`,
         })),
         { mode, signal: input.signal, context },
       );
@@ -289,6 +290,8 @@ interface PlacedMoment {
   start: number;
   end: number;
   brief: MomentBrief;
+  /** What kind of ideal moment the signals say this is. */
+  guess: KindGuess;
 }
 
 function placeMoment(
@@ -305,7 +308,38 @@ function placeMoment(
   const end = Math.min(section.end, fromVodTime(sections, moment.end) ?? section.end);
 
   const inSection = lines.filter((l) => l.start >= section.start - 0.01 && l.end <= section.end + 0.01);
-  const snapped = snapToSpeech(start, end, peak, inSection, { ...opts, section });
+
+  // Name the moment from its signals and what was said around it, then give
+  // a Short the room that kind needs: a story its setup, a rage its aftermath.
+  const nearText = inSection
+    .filter((l) => l.end > peak - 25 && l.start < peak + 10)
+    .map((l) => l.text)
+    .join(' ');
+  const guess = guessStreamKind({
+    dominant: moment.signals.dominant,
+    reactionZ: moment.signals.reactionZ,
+    audioZ: Math.max(moment.signals.audioZ, moment.signals.onsetZ ?? 0),
+    motionZ: moment.signals.motionZ ?? 0,
+    clipRequests: moment.signals.clipRequests,
+    streamerCall: streamerCallStrength(nearText),
+    sustainSec: moment.signals.sustainSec ?? 0,
+    talkCategory: isTalkCategory(moment.chapter ?? moment.label ?? ''),
+    text: nearText,
+  });
+  let from = start;
+  let to = end;
+  if (opts.mode === 'shorts') {
+    const shape = PLAYBOOK[guess.kind].shape;
+    from = Math.max(section.start, Math.min(start, peak - shape.setup));
+    to = Math.min(section.end, Math.max(end, peak + shape.after));
+    if (to - from > opts.maxSec) {
+      // Too long for the limit: keep the kind's balance of setup and payoff.
+      const share = shape.setup / (shape.setup + shape.after);
+      from = Math.max(from, peak - opts.maxSec * share);
+      to = Math.min(to, from + opts.maxSec);
+    }
+  }
+  const snapped = snapToSpeech(from, to, peak, inSection, { ...opts, section });
 
   // What the AI reads: Shorts get the minutes around the peak; a long period
   // gets its edges in full and its middle sampled, so an hour of talk still
@@ -336,7 +370,9 @@ function placeMoment(
       viewerClips: moment.signals.viewerClips ?? 0,
       viewerClipTitle: moment.viewerClipTitle ?? null,
       frameTimes,
+      kindHint: `${PLAYBOOK[guess.kind].label}${guess.evidence.length ? ` (${guess.evidence.join(', ')})` : ''}`,
     },
+    guess,
   };
 }
 
@@ -538,7 +574,18 @@ function buildCandidate(
     .filter((s) => s.end > p.peak - 12 && s.start < p.peak + 8)
     .map((s) => s.text)
     .join(' ');
-  const score = streamScore(p.moment, transcriptScore, verdict, input.state.mode, streamerCallStrength(nearPeak));
+  const base = streamScore(p.moment, transcriptScore, verdict, input.state.mode, streamerCallStrength(nearPeak));
+  // The kind: the AI's when it named one, the signals' otherwise. A moment
+  // that clearly is one of the ideal kinds edges up; one that is none of
+  // them edges down — "something happened" is not yet a clip.
+  const kind = verdict?.kind ?? p.guess.kind;
+  const nudge = verdict?.kind ? 0 : p.guess.confidence >= 0.6 ? 2 : p.guess.confidence < 0.35 ? -2 : 0;
+  const label = PLAYBOOK[kind].label;
+  const score = {
+    ...base,
+    total: round(Math.max(0, Math.min(99, base.total + nudge)), 1),
+    highlights: [label, ...base.highlights.filter((h) => h !== label)].slice(0, 4),
+  };
   const meta = generateMetadata(text, input.options.focus, ctx.df, ctx.count);
   const title = verdict?.title || fallbackTitle(p.moment, meta.title, input.state.mode);
 
@@ -550,7 +597,9 @@ function buildCandidate(
       title,
       description: verdict?.description || meta.description,
       hook: verdict?.hook || meta.hook,
-      reason: verdict?.reason || streamReason(p.moment, input.state.mode),
+      reason: verdict?.reason
+        ? `${label}: ${verdict.reason}`
+        : `${explainKind(verdict?.kind ? { kind: verdict.kind, confidence: 1, evidence: [] } : p.guess)} ${streamReason(p.moment, input.state.mode)}`,
       transcript: text,
       hashtags: verdict?.hashtags.length ? verdict.hashtags : meta.hashtags,
       keywords: meta.keywords,
@@ -558,6 +607,7 @@ function buildCandidate(
       segmentIndices: windowSegments.map((s) => s.index),
       thumbnailTime: round(Math.min(window.end - 0.5, Math.max(window.start + 0.5, p.peak - 1))),
       origin: 'stream',
+      kind,
     },
   };
 }

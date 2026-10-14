@@ -421,6 +421,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           description: candidate.description,
           hook: candidate.hook,
           reason: candidate.reason,
+          momentKind: candidate.kind ?? null,
           transcript: candidate.transcript.slice(0, 20_000),
           hashtags: candidate.hashtags,
           keywords: candidate.keywords,

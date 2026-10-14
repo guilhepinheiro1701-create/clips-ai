@@ -22,6 +22,7 @@ import { SELECTION_PRESETS, autoClipCount, selectClips } from '@/ai/selection';
 import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
 import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel } from '@/ai/taste';
 import { briefText, buildBrief, type ContentBrief } from '@/ai/brief';
+import { PLAYBOOK, explainKind, guessVideoKind, isMomentKind, type MomentKind } from '@/ai/moment-kinds';
 import { buildLines } from '@/ai/discovery';
 import { factorLabel } from '@/types';
 import { buildDocumentFrequency, generateMetadata, generateReason } from '@/ai/metadata';
@@ -217,7 +218,7 @@ export class HighlightService {
     // since choosing them is exactly what it was asked to do.
     const { provider } = resolveAIProvider();
     const aiHints = new Map<string, Partial<Record<ScoreFactor, number>>>();
-    const aiMeta = new Map<string, { title: string; reason: string }>();
+    const aiMeta = new Map<string, { title: string; reason: string; kind: MomentKind | null }>();
     let discovery: AnalyzeResult['discovery'] = null;
 
     // The brief: one read of the whole transcript, carried by every later
@@ -263,7 +264,7 @@ export class HighlightService {
       for (const w of found.windows) {
         const key = `${w.start}:${w.end}`;
         aiHints.set(key, w.ai.hints);
-        aiMeta.set(key, { title: w.ai.title, reason: w.ai.reason });
+        aiMeta.set(key, { title: w.ai.title, reason: w.ai.reason, kind: w.ai.kind });
       }
       snapped = [
         ...snapped.filter((h) => !found.windows.some((a) => timeIoU(h.start, h.end, a.start, a.end) >= 0.6)),
@@ -328,7 +329,7 @@ export class HighlightService {
         title: meta.title,
         description: meta.description,
         hook: meta.hook,
-        reason: ai?.reason || generateReason({ score, start: w.start, end: w.end }),
+        ...withKind(ai?.kind ?? null, ai?.reason || generateReason({ score, start: w.start, end: w.end }), score.factors, w.text),
         transcript: w.text,
         hashtags: meta.hashtags,
         keywords: meta.keywords,
@@ -396,7 +397,13 @@ export class HighlightService {
       try {
         const standings = await rankWithAI(
           provider,
-          finalists.map((c, i) => ({ id: `c${i}`, title: c.title, text: c.transcript, durationSec: c.end - c.start })),
+          finalists.map((c, i) => ({
+            id: `c${i}`,
+            title: c.title,
+            text: c.transcript,
+            durationSec: c.end - c.start,
+            context: c.kind && isMomentKind(c.kind) ? `a ${PLAYBOOK[c.kind].label.toLowerCase()}` : null,
+          })),
           { mode: 'video', signal: input.signal, context: context || undefined },
         );
         if (standings) {
@@ -520,7 +527,12 @@ function applyLlmOutputs(
       hook: output.hook ?? candidate.hook,
       hashtags: output.hashtags ?? candidate.hashtags,
       keywords: output.keywords ?? candidate.keywords,
-      reason: output.reason ?? generateReason({ score, start: candidate.start, end: candidate.end }),
+      ...withKind(
+        isMomentKind(output.kind) ? output.kind : null,
+        output.reason ?? generateReason({ score, start: candidate.start, end: candidate.end }),
+        score.factors,
+        candidate.transcript,
+      ),
     });
   });
 
@@ -528,3 +540,22 @@ function applyLlmOutputs(
 }
 
 export const highlightService = new HighlightService();
+
+/**
+ * The kind of ideal moment a clip is — the AI's when it named one, the
+ * factors' otherwise — and a reason that says it. The AI's own reason is
+ * kept, prefixed with the kind; without one, the reason explains what makes
+ * that kind of moment work, then the strengths the scorer found.
+ */
+function withKind(
+  aiKind: MomentKind | null,
+  reason: string,
+  factors: Record<string, number | undefined>,
+  text: string,
+): { kind: MomentKind | undefined; reason: string } {
+  if (aiKind) return { kind: aiKind, reason: `${PLAYBOOK[aiKind].label}: ${reason}` };
+  const guess = guessVideoKind(factors, text);
+  // Nothing clear: no label is better than a wrong one.
+  if (guess.confidence < 0.4) return { kind: undefined, reason };
+  return { kind: guess.kind, reason: `${explainKind(guess)} ${reason}` };
+}

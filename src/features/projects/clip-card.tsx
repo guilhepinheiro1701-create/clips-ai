@@ -35,6 +35,8 @@ import { downloadUrl, localFileUrl } from '@/lib/client/media';
 import { useAsync } from '@/hooks/use-async';
 import { cn, formatDuration } from '@/lib/utils';
 import type { ClipDto } from '@/services/clips';
+import { MomentKindBadge } from './moment-guide';
+import { PLAYBOOK, isMomentKind } from '@/ai/moment-kinds';
 
 export function ClipCard({
   clip,
@@ -148,6 +150,7 @@ export function ClipCard({
         </Link>
 
         <div className="flex flex-1 flex-col gap-2 p-3">
+          <MomentKindBadge kind={clip.momentKind} />
           <h3 className="line-clamp-2 text-sm font-medium leading-snug" title={clip.title}>
             {clip.title}
           </h3>
@@ -168,7 +171,11 @@ export function ClipCard({
 
           {clip.score && clip.score.highlights.length > 0 && (
             <p className="line-clamp-1 text-[11px] text-muted-foreground">
-              {clip.score.highlights.slice(0, 2).join(' · ')}
+              {/* The kind is already on the badge above. */}
+              {clip.score.highlights
+                .filter((h) => !isMomentKind(clip.momentKind) || h !== PLAYBOOK[clip.momentKind].label)
+                .slice(0, 2)
+                .join(' · ')}
             </p>
           )}
 

@@ -456,6 +456,23 @@ Stream Shorts without the AI's boundaries end when the streamer's reaction
 does: while their voice stays well above its normal level after the moment,
 the end follows it (up to 25 s past the peak), then lands on a sentence end.
 
+### Ideal moments
+
+Every good clip is one of a handful of shapes: a funny moment, a fail, a
+clutch play, a rage, a shock, a wholesome beat, a hot take, a story with a
+punchline, an insight, a debate, a reaction, a celebration. `src/ai/moment-kinds.ts`
+writes each one down — what makes it work, how to spot it, how to frame it,
+and what only looks like it (chat hype for a raid is not a clip).
+
+- **The AI** gets that playbook in every prompt that finds, judges or ranks
+  clips, and answers with the kind it saw; a moment that fits none scores low.
+- **The stream algorithm** names each moment from its signals (what chat typed,
+  how the streamer's voice moved, what was said) and frames a Short the way
+  its kind needs — a story keeps its setup, a rage its aftermath — before the
+  AI sees it. A clear kind nudges the score up; none nudges it down.
+- **The editor** shows the kind on each clip, why it works and how it was
+  framed, and *Ideal moments* on the project page explains all of them.
+
 ### Clip selection
 
 Hundreds of high-scoring windows overlap each other. Selection uses maximal
