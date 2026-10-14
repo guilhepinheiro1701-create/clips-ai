@@ -172,6 +172,8 @@ export const STREAM_SCORE_FACTORS = [
   'streamerCall',
   'screenAction',
   'sustained',
+  'voiceTone',
+  'aiWatch',
   'aiVerdict',
 ] as const;
 export type StreamScoreFactor = (typeof STREAM_SCORE_FACTORS)[number];
@@ -186,6 +188,8 @@ export const STREAM_FACTOR_LABELS: Record<StreamScoreFactor, string> = {
   streamerCall: 'Streamer reaction',
   screenAction: 'Action on screen',
   sustained: 'Lasting reaction',
+  voiceTone: 'Screams & laughter',
+  aiWatch: 'AI watching',
   aiVerdict: 'AI verdict',
 };
 
@@ -362,6 +366,8 @@ export interface ProcessingOptions {
   speechActionBalance: number | null;
   /** Live-stream VODs in long mode: how long each video may run. */
   longDurationPreset?: LongDurationPreset;
+  /** Stream VODs: let a model that can see watch the whole stream, like a clipper. */
+  aiWatch?: boolean;
 }
 
 export const DEFAULT_PROCESSING_OPTIONS: ProcessingOptions = {

@@ -456,6 +456,35 @@ Stream Shorts without the AI's boundaries end when the streamer's reaction
 does: while their voice stays well above its normal level after the moment,
 the end follows it (up to 25 s past the peak), then lands on a sentence end.
 
+### Stream thermometers and the verdict line
+
+Chat is one thermometer. A stream moment is read from all of these, per second:
+
+- **Chat**: volume, distinct chatters, what they typed (laughter, hype, shock,
+  fails, rage, wholesome, "clip it"), typing in unison, shouting in capitals —
+  with alerts, raids and bot spam held apart.
+- **Voice** (from the same scan audio, one pass): loudness against the
+  streamer's own normal, sudden shouts, **brightness** (energy at 2–4 kHz: a
+  scream) and **bursts** (loudness pulsing 3–8 times a second: laughter,
+  cheering), plus how much is speech at all.
+- **Screen**: how much the picture changes, and when the layout changes for
+  good (a new game, a react).
+- **The AI watching** (option "Let the AI watch the stream", on by default
+  with a model that can see): it scrubs the whole VOD like a clipper, on
+  contact sheets of 12 frames, told for each frame what the voice and chat
+  were doing — and rates 0-10 how much it would stop there, with a tag ("death
+  screen", "triple kill in kill feed", "streamer laughing"). One frame every
+  15 s on a hosted model (≤1200 frames), every 30–45 s on a local one.
+- **Viewers**: clips viewers already made of the broadcast.
+
+They are fused into one **verdict line**: each feeds a channel (crowd, voice,
+screen, AI, viewers), a missing channel hands its weight to the others, and
+where several rise at once the line is boosted (a laugh chat also laughs at,
+that the AI also flags). Moments are the peaks of that line. Each moment keeps
+what carried it ("chat 45%, voice 30%, AI watch 25%"), and the AI judge gets
+every reading before its verdict. The project chart shows the verdict line,
+chat alone, or what the AI saw.
+
 ### Ideal moments
 
 Every good clip is one of a handful of shapes: a funny moment, a fail, a

@@ -29,7 +29,10 @@ import type { ProcessingOptions } from '@/types';
 import { fetchVodChat, loadChat, saveChat } from '@/vod/chat';
 import { isNoiseMessage, withoutBots } from '@/vod/reactions';
 import { fetchViewerClips } from '@/vod/clips';
-import { measureLoudness, measureVisual } from '@/vod/scan';
+import { measureAudio, measureVisual } from '@/vod/scan';
+import { watchSeries, watchStream } from '@/vod/watch';
+import { earsFor } from '@/vod/ears';
+import { resolveAIProvider } from '@/ai/registry';
 import { downloadVodScan, downloadVodSections, vodFormats } from '@/vod/source';
 import { buildTimeline, estimateChatLag, robustZ, smooth } from '@/vod/timeline';
 import { autoShortsCount, findShortsMoments, hypeCurve } from '@/vod/moments';
@@ -143,34 +146,88 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-vodscan-'));
     try {
       let loudness: number[] | null = null;
+      let voice: { bright: number[]; bursts: number[]; voiced: number[] } | null = null;
       let visual: Awaited<ReturnType<typeof measureVisual>> | null = null;
+      const messages: ChatMessage[] | null = state.chat?.available && state.chat.key ? await loadChat(state.chat.key) : null;
+      const timelineOf = (watch: number[] | null) =>
+        buildTimeline({
+          durationSec: state.info.durationSec,
+          messages,
+          loudness,
+          visual,
+          viewerClips: state.viewerClips ?? null,
+          audio: voice,
+          watch,
+        });
       try {
         const fetchedAt = Date.now();
         const scan = await downloadVodScan(state.info, state.mode, dir, {
           signal: ctx.signal,
-          onProgress: (f) => void report(f * 0.6),
+          onProgress: (f) => void report(f * 0.5),
         });
         await logJob(ctx.jobId, 'info', `Fetched the low-quality scan copy (${Math.round(scan.sizeBytes / 1024 / 1024)} MB) in ${Math.max(1, Math.round((Date.now() - fetchedAt) / 60000))} min.`, 'vod_scan');
         // Sound and picture are read at the same time: two ffmpeg passes over
         // the same file, each on its own core, instead of one after the other.
         const measuredAt = Date.now();
-        [loudness, visual] = await Promise.all([
-          measureLoudness(scan.path, {
+        const [audio, pictures] = await Promise.all([
+          measureAudio(scan.path, {
             signal: ctx.signal,
             durationSec: state.info.durationSec,
-            onProgress: (f) => void report(0.6 + f * 0.3),
+            onProgress: (f) => void report(0.5 + f * 0.15),
           }),
           // The picture is a supporting signal: a scan without a video track
           // (an audio-only rendition) still works.
           scan.hasVideo ? measureVisual(scan.path, { signal: ctx.signal }).catch(() => null) : Promise.resolve(null),
         ]);
-        await report(0.95);
+        loudness = audio.loudness;
+        voice = { bright: audio.bright, bursts: audio.bursts, voiced: audio.voiced };
+        visual = pictures;
+        await report(0.65);
         await logJob(
           ctx.jobId,
           'info',
-          `Read the sound${visual ? ' and the picture' : ''} of ${Math.round(state.info.durationSec / 60)} min of stream in ${Math.max(1, Math.round((Date.now() - measuredAt) / 1000))}s.`,
+          `Read the voice (loudness, screams, laughter-like bursts, speech)${visual ? ' and the picture' : ''} of ${Math.round(state.info.durationSec / 60)} min of stream in ${Math.max(1, Math.round((Date.now() - measuredAt) / 1000))}s.`,
           'vod_scan',
         );
+
+        // The AI watches the stream, like a clipper scrubbing the VOD — with
+        // the other thermometers as its ears.
+        if (scan.hasVideo && options.aiWatch !== false && !state.watch?.frames.length) {
+          const { provider } = resolveAIProvider();
+          const sees = provider.id !== 'heuristic' && (await provider.supportsVision().catch(() => false));
+          if (!sees) {
+            await logJob(
+              ctx.jobId,
+              'info',
+              provider.id === 'heuristic'
+                ? 'No AI model configured, so nobody watched the stream; moments come from chat, voice and picture.'
+                : `${provider.label} cannot see images, so it did not watch the stream; moments come from chat, voice and picture.`,
+              'vod_scan',
+            );
+          } else {
+            const prelim = timelineOf(null);
+            const ears = earsFor(prelim, measureLag(prelim).lagSec, state.info.chapters);
+            const watchedAt = Date.now();
+            const watched = await watchStream(provider, scan.path, state.info.durationSec, {
+              ears,
+              signal: ctx.signal,
+              onProgress: (f) => void report(0.65 + f * 0.3),
+            });
+            if (watched.frames.length) {
+              state.watch = { stepSec: watched.stepSec, frames: watched.frames };
+              const flagged = watched.frames.filter((f) => f.interest >= 0.7).length;
+              await logJob(
+                ctx.jobId,
+                'info',
+                `${provider.label} watched the stream (${watched.frames.length} frames, one every ${watched.stepSec}s, in ${Math.max(1, Math.round((Date.now() - watchedAt) / 60000))} min) and flagged ${flagged} spot${flagged === 1 ? '' : 's'} worth a look.`,
+                'vod_scan',
+              );
+            }
+            if (watched.failedSheets) {
+              await noteDegraded(`${provider.label} could not watch ${watched.failedSheets} of ${watched.sheets} parts of the stream (${watched.firstError}).`);
+            }
+          }
+        }
         await rm(scan.path, { force: true });
       } catch (err) {
         if (ctx.signal.aborted) throw err;
@@ -184,14 +241,7 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
         await noteDegraded(`The stream’s audio could not be scanned (${(err as Error).message.slice(0, 200)}); moments come from chat alone.`);
       }
 
-      const messages: ChatMessage[] | null = state.chat?.available && state.chat.key ? await loadChat(state.chat.key) : null;
-      const timeline = buildTimeline({
-        durationSec: state.info.durationSec,
-        messages,
-        loudness,
-        visual,
-        viewerClips: state.viewerClips ?? null,
-      });
+      const timeline = timelineOf(state.watch?.frames.length ? watchSeries(state.watch.frames, state.watch.stepSec, state.info.durationSec) : null);
 
       const lag = measureLag(timeline);
       state.lagSec = lag.lagSec;
@@ -224,9 +274,10 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
               chapters: state.info.chapters,
               messages,
               viewerClips: state.viewerClips ?? [],
+              watch: state.watch ?? null,
             });
       state.moments = found.moments;
-      state.chart = chartFrom(timeline, lag.lagSec, state.info.chapters);
+      state.chart = chartFrom(timeline, lag.lagSec, state.info.chapters, 600, state.watch ?? null);
       await saveState(videoId, state);
 
       if (!found.moments.length) {
@@ -351,7 +402,13 @@ function measureLag(timeline: VodTimeline) {
 }
 
 /** A few hundred points of the timeline, for the chart. */
-export function chartFrom(timeline: VodTimeline, lagSec: number, chapters: VodChapter[] = [], maxPoints = 600): VodChart {
+export function chartFrom(
+  timeline: VodTimeline,
+  lagSec: number,
+  chapters: VodChapter[] = [],
+  maxPoints = 600,
+  watch: VodState['watch'] = null,
+): VodChart {
   const n = Math.ceil(timeline.durationSec / timeline.binSec);
   const per = Math.max(1, Math.ceil(n / maxPoints));
   const binSec = per * timeline.binSec;
@@ -371,6 +428,13 @@ export function chartFrom(timeline: VodTimeline, lagSec: number, chapters: VodCh
     chat: reduce(timeline.chat?.map((c) => c / timeline.binSec) ?? null, 'mean'),
     hype: reduce(hype, 'max') ?? [],
     loudness: reduce(timeline.loudness, 'mean'),
+    watch: reduce(timeline.watch?.map((v) => v * 10) ?? null, 'max'),
+    tags: (watch?.frames ?? [])
+      .filter((f) => f.interest >= 0.6 && f.tag)
+      .sort((a, b) => b.interest - a.interest)
+      .slice(0, 300)
+      .map((f) => ({ t: Math.round(f.t), tag: f.tag }))
+      .sort((a, b) => a.t - b.t),
   };
 }
 

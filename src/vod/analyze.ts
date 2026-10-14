@@ -325,6 +325,9 @@ function placeMoment(
     sustainSec: moment.signals.sustainSec ?? 0,
     talkCategory: isTalkCategory(moment.chapter ?? moment.label ?? ''),
     text: nearText,
+    bursts: moment.signals.burstZ ?? 0,
+    bright: moment.signals.brightZ ?? 0,
+    seen: moment.signals.watchTag ? { tag: moment.signals.watchTag, interest: moment.signals.watchInterest ?? 0 } : null,
   });
   let from = start;
   let to = end;
@@ -371,6 +374,7 @@ function placeMoment(
       viewerClipTitle: moment.viewerClipTitle ?? null,
       frameTimes,
       kindHint: `${PLAYBOOK[guess.kind].label}${guess.evidence.length ? ` (${guess.evidence.join(', ')})` : ''}`,
+      thermometers: thermometerLine(moment),
     },
     guess,
   };
@@ -612,6 +616,30 @@ function buildCandidate(
   };
 }
 
+/**
+ * Every thermometer at the peak, in one line, for the judge's verdict: what
+ * share of the fused line each channel carried, what the voice did, what the
+ * AI saw when it watched.
+ */
+export function thermometerLine(m: VodMoment): string {
+  const s = m.signals;
+  const names: Record<string, string> = { crowd: 'chat', voice: 'voice', screen: 'screen', ai: 'AI watch', viewers: 'viewer clips' };
+  const shares = Object.entries(s.channels ?? {})
+    .filter(([, v]) => (v ?? 0) >= 0.05)
+    .sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0))
+    .map(([k, v]) => `${names[k] ?? k} ${Math.round((v ?? 0) * 100)}%`);
+  const parts = [
+    shares.length ? `what carried it: ${shares.join(', ')}` : null,
+    s.chatZ >= 2 ? `chat +${s.chatZ.toFixed(1)}σ` : null,
+    Math.max(s.audioZ, s.onsetZ ?? 0) >= 2 ? `voice +${Math.max(s.audioZ, s.onsetZ ?? 0).toFixed(1)}σ` : null,
+    (s.brightZ ?? 0) >= 2 ? 'screaming' : null,
+    (s.burstZ ?? 0) >= 2 ? 'laughing/cheering bursts' : null,
+    (s.motionZ ?? 0) >= 2.5 ? 'busy screen' : null,
+    s.watchTag ? `AI watching saw "${s.watchTag}" (${Math.round((s.watchInterest ?? 0) * 10)}/10)` : null,
+  ].filter(Boolean);
+  return parts.join('; ');
+}
+
 /** What the audience did, in one line, for the side-by-side comparison. */
 function rankEvidence(m: VodMoment): string {
   const parts = [
@@ -668,6 +696,8 @@ export function streamScore(
     streamerCall: round(streamerCall, 4),
     screenAction: round(sat(sig.motionZ ?? 0, 3), 4),
     sustained: round(sat(sig.sustainSec ?? 0, 15), 4),
+    voiceTone: round(sat(Math.max(sig.brightZ ?? 0, sig.burstZ ?? 0), 2.5), 4),
+    ...(typeof sig.watchInterest === 'number' ? { aiWatch: round(sig.watchInterest, 4) } : {}),
     ...(verdict ? { aiVerdict: round(verdict.score, 4) } : {}),
   };
   const transcriptNorm = Math.max(0, (transcript.total - 20) / 79);
@@ -680,7 +710,10 @@ export function streamScore(
     0.1 * stream.viewerClips +
     0.05 * stream.streamerCall +
     0.03 * stream.screenAction +
-    0.05 * stream.sustained;
+    0.05 * stream.sustained +
+    0.05 * stream.voiceTone +
+    // The AI's eye counts like a second pair of viewers: strong when sure.
+    0.12 * Math.max(0, ((stream as { aiWatch?: number }).aiWatch ?? 0) - 0.4) / 0.6;
   // Mostly alerts and raid spam: the crowd was cheering the channel, not this.
   crowd *= 1 - 0.6 * Math.min(1, Math.max(0, ((sig.noiseShare ?? 0) - 0.2) / 0.5));
   // Viewers clipping it, or the streamer calling it, is worth something even
@@ -702,6 +735,8 @@ export function streamScore(
   if (stream.voiceEnergy >= 0.6) highlights.push('Streamer at full volume');
   if (stream.screenAction >= 0.6) highlights.push('Big action on screen');
   if (stream.sustained >= 0.75) highlights.push('Chat kept going');
+  if ((sig.watchInterest ?? 0) >= 0.7) highlights.push(sig.watchTag ? `AI saw: ${sig.watchTag}` : 'AI flagged it watching');
+  if (stream.voiceTone >= 0.6) highlights.push('Screaming or laughing');
   if (stream.crowdConsensus >= 0.5) highlights.push('Chat typing in unison');
   for (const h of transcript.highlights) if (highlights.length < 4 && !highlights.includes(h)) highlights.push(h);
 

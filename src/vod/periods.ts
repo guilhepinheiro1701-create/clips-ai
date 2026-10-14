@@ -150,7 +150,7 @@ export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { 
   // --- Score -----------------------------------------------------------------
   const chatMedian = chat ? Math.max(0.05, quantile(chat, 0.5)) : 1;
   const reactMedian = reactions ? Math.max(0.02, quantile(reactions, 0.5)) : 1;
-  const hypeThreshold = curve.sources.chat ? 1.4 : 2.2;
+  const hypeThreshold = curve.sources.chat ? 1.4 : curve.sources.ai ? 1.8 : 2.2;
 
   const periods: Period[] = sized
     .filter((p) => p.b - p.a >= minSteps * 0.8)

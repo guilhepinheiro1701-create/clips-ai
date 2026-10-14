@@ -106,6 +106,14 @@ export interface VodTimeline {
   motion: number[] | null;
   /** A tiny greyscale signature per bin, for telling layouts apart. */
   signature: number[][] | null;
+  /** How bright the voice is (dB of 2–4 kHz against the whole): shouts, screams. */
+  bright?: number[] | null;
+  /** How hard the loudness pulses 3–8×/s against its level: laughter, cheering. */
+  bursts?: number[] | null;
+  /** Share of energy in the speech band (0-1): is someone talking. */
+  voiced?: number[] | null;
+  /** The AI watching: how much a clipper would stop here (0-1), held between frames. */
+  watch?: number[] | null;
 }
 
 export interface VodMoment {
@@ -128,6 +136,14 @@ export interface VodMoment {
     /** Viewer-made clips overlapping the moment, and their total views. */
     viewerClips?: number;
     viewerClipViews?: number;
+    /** z of the voice's brightness (screams) and of its pulsing (laughter, cheering). */
+    brightZ?: number;
+    burstZ?: number;
+    /** What the AI saw when it watched the stream there: 0-1, and in words. */
+    watchInterest?: number;
+    watchTag?: string | null;
+    /** How much each thermometer contributed to the verdict at the peak (shares, 0-1). */
+    channels?: Partial<Record<'crowd' | 'voice' | 'screen' | 'ai' | 'viewers', number>>;
     /** z of picture change and of sudden loudness (a shout out of quiet). */
     motionZ?: number;
     onsetZ?: number;
@@ -172,6 +188,10 @@ export interface VodChart {
   hype: number[];
   /** dBFS, averaged over the bin. */
   loudness: number[] | null;
+  /** The AI watching the stream: 0-10 per bin (max), when it watched. */
+  watch?: number[] | null;
+  /** What it flagged on screen, for the tooltip. */
+  tags?: Array<{ t: number; tag: string }>;
 }
 
 /** What is stored on the Video row for a VOD project. */
@@ -189,4 +209,6 @@ export interface VodState {
   viewerClips?: ViewerClip[];
   /** The quality the moments were downloaded at, so added pieces match. */
   quality?: { selector: string; height: number | null } | null;
+  /** What the AI saw when it watched the stream (vod/watch.ts). */
+  watch?: { stepSec: number; frames: Array<{ t: number; interest: number; tag: string; kind: string | null }> } | null;
 }

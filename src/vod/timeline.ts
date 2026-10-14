@@ -23,6 +23,10 @@ export interface TimelineInput {
   visual: { stepSec: number; frames: Uint8Array[] } | null;
   /** Clips viewers made, on the VOD clock. */
   viewerClips?: ViewerClip[] | null;
+  /** The voice thermometers from `measureAudio`, per bin. */
+  audio?: { bright: number[]; bursts: number[]; voiced: number[] } | null;
+  /** The AI watch, per bin (0-1), from `watchSeries`. */
+  watch?: number[] | null;
 }
 
 export function buildTimeline(input: TimelineInput): VodTimeline {
@@ -101,9 +105,20 @@ export function buildTimeline(input: TimelineInput): VodTimeline {
     }
   }
 
+  const fit = (series: number[] | null | undefined, empty: number): number[] | null => {
+    if (!series?.length) return null;
+    const out = new Array<number>(n).fill(empty);
+    for (let i = 0; i < n && i < series.length; i++) out[i] = series[i];
+    return out;
+  };
+
   return {
     binSec, durationSec: input.durationSec, chat, chatters, reactions, consensus, noise, excited, viewerClips,
     loudness, motion, signature,
+    bright: fit(input.audio?.bright, -40),
+    bursts: fit(input.audio?.bursts, 0),
+    voiced: fit(input.audio?.voiced, 0),
+    watch: fit(input.watch, 0),
   };
 }
 

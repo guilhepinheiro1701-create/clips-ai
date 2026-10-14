@@ -12,7 +12,7 @@
  */
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { env } from '@/lib/env';
+import { env as env_ } from '@/lib/env';
 import { runCommandBinary } from '@/video/process';
 import { runYtDlp } from '@/video/ytdlp';
 import type { VodMode } from './types';
@@ -56,22 +56,97 @@ export async function downloadScanMedia(
 }
 
 /**
- * Loudness per bin, in dBFS of the RMS.
+ * What the streamer's audio sounds like, per bin — the voice thermometers.
  *
- * dB rather than a 0-1 fraction of the peak: over hours a single scream sets
- * the peak and squashes everything else towards zero, while dB keeps "louder
- * than usual" comparable from the first hour to the last.
+ * - loudness: dBFS of the RMS. dB rather than a 0-1 fraction of the peak:
+ *   over hours a single scream sets the peak and squashes everything else,
+ *   while dB keeps "louder than usual" comparable from first hour to last.
+ * - bright: how much of the energy sits high (2–4 kHz), in dB against the
+ *   whole. A shout, a scream, a shriek of laughter is bright; talking at a
+ *   normal pitch, or game music, is not.
+ * - voiced: share of the energy in the speech band (300–3000 Hz) — is
+ *   someone talking, or is it game audio and silence?
+ * - bursts: how hard the loudness pulses at three to eight times a second,
+ *   against its own level. Laughter ("ha-ha-ha"), cheering and rapid
+ *   shouting pulse like that; a steady voice or music much less.
+ *
+ * All of it from one pass over the same PCM the loudness always read, so
+ * the extra thermometers cost a few filters per sample, not another decode.
  */
-export async function measureLoudness(
+export interface AudioFeatures {
+  loudness: number[];
+  bright: number[];
+  voiced: number[];
+  bursts: number[];
+}
+
+/** A biquad band-pass (RBJ cookbook, constant peak gain), as a per-sample step. */
+function bandPass(rate: number, center: number, q: number) {
+  const w = (2 * Math.PI * center) / rate;
+  const alpha = Math.sin(w) / (2 * q);
+  const a0 = 1 + alpha;
+  const b0 = alpha / a0;
+  const b2 = -alpha / a0;
+  const a1 = (-2 * Math.cos(w)) / a0;
+  const a2 = (1 - alpha) / a0;
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  return (x: number) => {
+    const y = b0 * x + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1;
+    x1 = x;
+    y2 = y1;
+    y1 = y;
+    return y;
+  };
+}
+
+export async function measureAudio(
   filePath: string,
   options: { binSec?: number; signal?: AbortSignal; durationSec?: number; onProgress?: (fraction: number) => void } = {},
-): Promise<number[]> {
+): Promise<AudioFeatures> {
   const binSec = options.binSec ?? 1;
   const perBin = Math.round(SAMPLE_RATE * binSec);
-  const bins: number[] = [];
+  // The loudness envelope, 50 times a second, is what the pulses are read from.
+  const perEnv = Math.round(SAMPLE_RATE / 50);
+  const out: AudioFeatures = { loudness: [], bright: [], voiced: [], bursts: [] };
+  const high = bandPass(SAMPLE_RATE, 2800, 0.9);
+  const speech = bandPass(SAMPLE_RATE, 950, 0.45);
   let sum = 0;
+  let sumHigh = 0;
+  let sumSpeech = 0;
   let count = 0;
+  let envSum = 0;
+  let envCount = 0;
+  let env: number[] = [];
   let carry: Buffer | null = null;
+
+  const closeBin = () => {
+    out.loudness.push(toDb(sum / count));
+    out.bright.push(sum > 1e-9 ? Math.round(10 * Math.log10(Math.max(1e-12, sumHigh) / sum) * 10) / 10 : -40);
+    out.voiced.push(sum > 1e-9 ? Math.round(Math.min(1, sumSpeech / sum) * 1000) / 1000 : 0);
+    // Pulses: the envelope minus its own 0.3 s moving average, against its mean.
+    let pulse = 0;
+    let mean = 0;
+    for (const e of env) mean += e;
+    mean /= Math.max(1, env.length);
+    for (let k = 0; k < env.length; k++) {
+      let local = 0;
+      let n = 0;
+      for (let j = Math.max(0, k - 7); j <= Math.min(env.length - 1, k + 7); j++) {
+        local += env[j];
+        n++;
+      }
+      const d = env[k] - local / n;
+      pulse += d * d;
+    }
+    out.bursts.push(mean > 1e-4 ? Math.round((Math.sqrt(pulse / Math.max(1, env.length)) / mean) * 1000) / 1000 : 0);
+    sum = sumHigh = sumSpeech = 0;
+    count = 0;
+    env = [];
+  };
 
   const fold = (chunk: Buffer) => {
     let data = chunk;
@@ -82,24 +157,39 @@ export async function measureLoudness(
     const usable = data.length - (data.length % 2);
     for (let i = 0; i < usable; i += 2) {
       const s = data.readInt16LE(i) / 32768;
-      sum += s * s;
-      if (++count === perBin) {
-        bins.push(toDb(sum / count));
-        sum = 0;
-        count = 0;
+      const sq = s * s;
+      sum += sq;
+      const h = high(s);
+      sumHigh += h * h;
+      const v = speech(s);
+      sumSpeech += v * v;
+      envSum += sq;
+      if (++envCount === perEnv) {
+        env.push(Math.sqrt(envSum / envCount));
+        envSum = 0;
+        envCount = 0;
       }
+      if (++count === perBin) closeBin();
     }
     if (usable < data.length) carry = data.subarray(usable);
-    if (options.durationSec) options.onProgress?.(Math.min(1, (bins.length * binSec) / options.durationSec));
+    if (options.durationSec) options.onProgress?.(Math.min(1, (out.loudness.length * binSec) / options.durationSec));
   };
 
   await runCommandBinary(
-    env.FFMPEG_PATH,
+    env_.FFMPEG_PATH,
     ['-hide_banner', '-nostdin', '-loglevel', 'error', '-i', filePath, '-vn', '-ac', '1', '-ar', String(SAMPLE_RATE), '-f', 's16le', '-'],
     { signal: options.signal, timeoutMs: 2 * 60 * 60 * 1000, onStdoutData: fold },
   );
-  if (count > perBin / 4) bins.push(toDb(sum / count));
-  return bins;
+  if (count > perBin / 4) closeBin();
+  return out;
+}
+
+/** Loudness alone, in dBFS per bin (see measureAudio). */
+export async function measureLoudness(
+  filePath: string,
+  options: { binSec?: number; signal?: AbortSignal; durationSec?: number; onProgress?: (fraction: number) => void } = {},
+): Promise<number[]> {
+  return (await measureAudio(filePath, options)).loudness;
 }
 
 function toDb(meanSquare: number): number {
@@ -123,7 +213,7 @@ export async function measureVisual(
   let pending: Buffer = Buffer.alloc(0);
 
   await runCommandBinary(
-    env.FFMPEG_PATH,
+    env_.FFMPEG_PATH,
     [
       '-hide_banner', '-nostdin', '-loglevel', 'error',
       '-skip_frame', 'nokey',

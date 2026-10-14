@@ -87,6 +87,7 @@ export const processingOptionsSchema = z.object({
   // the same as 0 ("never cut on action").
   speechActionBalance: z.number().min(0).max(1).nullable().default(null),
   longDurationPreset: z.enum(['5-15', '10-30', '20-60']).optional(),
+  aiWatch: z.boolean().optional(),
 });
 
 export const createProjectSchema = z.object({

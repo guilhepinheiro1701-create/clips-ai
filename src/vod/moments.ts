@@ -24,6 +24,7 @@
  */
 import { REACTION_KINDS, type ChatMessage, type ReactionKind, type ViewerClip, type VodChapter, type VodMoment, type VodTimeline } from './types';
 import { CHAT_BOTS, REACTION_WEIGHTS, messageGist } from './reactions';
+import { watchAt, type WatchFrame } from './watch';
 import { robustZ, smooth } from './timeline';
 import { chapterAt, isTalkCategory } from './probe';
 
@@ -38,6 +39,8 @@ export interface ShortsOptions {
   chapters: VodChapter[];
   messages: ChatMessage[] | null;
   viewerClips?: ViewerClip[];
+  /** What the AI saw when it watched the stream (vod/watch.ts). */
+  watch?: { frames: WatchFrame[]; stepSec: number } | null;
 }
 
 /** The baseline window: five minutes either side. */
@@ -62,9 +65,22 @@ export interface HypeCurve {
   /** "CLIP IT" messages in the following ten seconds, per bin (event time). */
   clipRequests: number[] | null;
   consensus: number[] | null;
+  /** The voice: how bright (screams) and how pulsing (laughter, cheering) against its normal. */
+  brightZ: number[] | null;
+  burstZ: number[] | null;
+  /** The AI watching the stream: how much a clipper would stop here, 0-1. */
+  watch: number[] | null;
+  /**
+   * What each thermometer contributed to the verdict per bin, before the
+   * agreement bonus — the "why" behind every point of the line.
+   */
+  channels: Record<Channel, number[]>;
   /** Which signals there were. */
-  sources: { chat: boolean; audio: boolean; motion: boolean; viewerClips: boolean };
+  sources: { chat: boolean; audio: boolean; motion: boolean; viewerClips: boolean; voice: boolean; ai: boolean };
 }
+
+export const CHANNELS = ['crowd', 'voice', 'screen', 'ai', 'viewers'] as const;
+export type Channel = (typeof CHANNELS)[number];
 
 /**
  * How much each signal counts, by what is on stream. In a game the
@@ -158,10 +174,33 @@ export function hypeCurve(timeline: VodTimeline, lagSec: number, chapters: VodCh
     motionZ = robustZ(smooth(timeline.motion, 1), radius, 0.01);
   }
 
+  // The voice, beyond loudness: brighter than usual (a scream) and pulsing
+  // like laughter or cheering. Only counted while the streamer is actually
+  // louder than usual, so a bright game soundtrack does not read as a shout.
+  let brightZ: number[] | null = null;
+  let burstZ: number[] | null = null;
+  if (timeline.bright?.length && timeline.loudness) brightZ = robustZ(smooth(timeline.bright, 1), radius, 1.5);
+  if (timeline.bursts?.length && timeline.loudness) burstZ = robustZ(smooth(timeline.bursts, 1), radius, 0.05);
+  const watch = timeline.watch?.some((v) => v > 0) ? timeline.watch : null;
+
   const viewerClips = timeline.viewerClips;
   const talkAt = chapterKinds(chapters, n, bin);
 
+  // --- The fusion ("the verdict line") -----------------------------------
+  // Each thermometer feeds one channel: the crowd (chat), the voice, the
+  // screen, the AI watching, the viewers who clipped it. A channel that is
+  // missing hands its weight to the ones that are there. Where several
+  // channels rise at once the line is boosted — a laugh that chat also
+  // laughs at, and the AI also flags, is more certainly a moment than any
+  // one of them alone.
   const hype = new Array<number>(n).fill(0);
+  const channels: Record<Channel, number[]> = {
+    crowd: new Array<number>(n).fill(0),
+    voice: new Array<number>(n).fill(0),
+    screen: new Array<number>(n).fill(0),
+    ai: new Array<number>(n).fill(0),
+    viewers: new Array<number>(n).fill(0),
+  };
   for (let i = 0; i < n; i++) {
     const c = chatZ ? clamp(chatZ[i], 0, 8) : 0;
     const r = reactZ ? clamp(reactZ[i], 0, 8) : 0;
@@ -170,23 +209,49 @@ export function hypeCurve(timeline: VodTimeline, lagSec: number, chapters: VodCh
     const o = onsetZ ? clamp(onsetZ[i], 0, 6) : 0;
     const m = motionZ ? clamp(motionZ[i], 0, 6) : 0;
     const talk = talkAt[i];
-    let v: number;
+    let crowd = 0;
+    let voice = 0;
+    let screen = 0;
     if (chatZ) {
       const w = talk ? WEIGHTS.talk : WEIGHTS.game;
       // Without a signal its weight goes to the chat, not to nothing.
       const missing = (audioZ ? 0 : w.audio + w.onset) + (motionZ ? 0 : w.motion);
-      v = (w.chat + missing * 0.6) * c + (w.react + missing * 0.4) * r + w.excited * x + w.audio * a + w.onset * o + w.motion * m;
-      v += Math.min(3, clipRequests![i]) * 0.6 + clamp((consensus![i] - 0.2) * 2.5, 0, 1) * 0.6;
+      crowd = (w.chat + missing * 0.6) * c + (w.react + missing * 0.4) * r + w.excited * x;
+      crowd += Math.min(3, clipRequests![i]) * 0.6 + clamp((consensus![i] - 0.2) * 2.5, 0, 1) * 0.6;
+      voice = w.audio * a + w.onset * o;
+      screen = w.motion * m;
     } else {
       const w = talk ? WEIGHTS.talkNoChat : WEIGHTS.gameNoChat;
       const missing = motionZ ? 0 : w.motion;
-      v = (w.audio + missing * 0.6) * a + (w.onset + missing * 0.4) * o + w.motion * m;
+      voice = (w.audio + missing * 0.6) * a + (w.onset + missing * 0.4) * o;
+      screen = w.motion * m;
     }
+    // Screams and laughter, while the streamer is louder than usual.
+    const raised = Math.max(a, o) >= 0.5 ? 1 : 0;
+    const extra = chatZ ? 1 : 1.6;
+    if (brightZ) voice += raised * extra * 0.12 * clamp(brightZ[i], 0, 6);
+    if (burstZ) voice += raised * extra * 0.16 * clamp(burstZ[i], 0, 6);
+    // The AI's eye: its 0-10 rating is calibrated by its instructions, so it
+    // is read absolutely — 5 is "maybe", 8 is "stop here".
+    const ai = watch ? (chatZ ? 0.45 : 0.8) * clamp((watch[i] - 0.45) / 0.12, 0, 4.5) : 0;
     // Viewers clipping it is the plainest evidence there is.
-    if (viewerClips) v += Math.min(2.5, viewerClips[i] * 0.5);
+    const viewers = viewerClips ? Math.min(2.5, viewerClips[i] * 0.5) : 0;
+
+    const agreeing =
+      (Math.max(c, r) >= 2 ? 1 : 0) +
+      (Math.max(a, o, brightZ ? brightZ[i] : 0, burstZ ? burstZ[i] : 0) >= 2 ? 1 : 0) +
+      (m >= 2.5 ? 1 : 0) +
+      (watch && watch[i] >= 0.7 ? 1 : 0) +
+      (viewers > 0 ? 1 : 0);
+    let v = (crowd + voice + screen + ai + viewers) * (1 + 0.15 * Math.max(0, agreeing - 1));
     // A wall of sub thank-yous or raid emotes is not a reaction to content.
     if (noiseShare) v *= 1 - 0.75 * clamp((noiseShare[i] - 0.15) / 0.5, 0, 1);
     hype[i] = v;
+    channels.crowd[i] = crowd;
+    channels.voice[i] = voice;
+    channels.screen[i] = screen;
+    channels.ai[i] = ai;
+    channels.viewers[i] = viewers;
   }
 
   return {
@@ -201,7 +266,18 @@ export function hypeCurve(timeline: VodTimeline, lagSec: number, chapters: VodCh
     viewerClips,
     clipRequests,
     consensus,
-    sources: { chat: Boolean(chatZ), audio: Boolean(audioZ), motion: Boolean(motionZ), viewerClips: Boolean(viewerClips) },
+    brightZ,
+    burstZ,
+    watch,
+    channels,
+    sources: {
+      chat: Boolean(chatZ),
+      audio: Boolean(audioZ),
+      motion: Boolean(motionZ),
+      viewerClips: Boolean(viewerClips),
+      voice: Boolean(brightZ || burstZ),
+      ai: Boolean(watch),
+    },
   };
 }
 
@@ -233,7 +309,9 @@ export function findShortsMoments(timeline: VodTimeline, options: ShortsOptions)
   const want = Math.ceil(options.target * 1.6) + 1;
 
   // Without chat the only signal is loudness, whose z is on a different scale.
-  const threshold = curve.sources.chat ? 1.4 : 2.2;
+  // With chat (or the AI watching) the line is steadier than the voice alone,
+  // so a lower bar still means "unusual".
+  const threshold = curve.sources.chat ? 1.4 : curve.sources.ai ? 1.8 : 2.2;
   const minGap = Math.round((options.maxSec + 15) / bin);
   // The first and last minutes are "starting soon" and "raid out": chat goes
   // wild for reasons that have nothing to do with content.
@@ -281,6 +359,10 @@ export function findShortsMoments(timeline: VodTimeline, options: ShortsOptions)
         noiseShare: round(curve.noiseShare?.[p] ?? 0, 2),
         excitedShare: round(shareAround(timeline.excited, timeline.chat, p + Math.round(options.lagSec / bin), bin), 2),
         sustainSec: round(sustainAfter(hype, top, threshold * 0.6, bin), 1),
+        brightZ: round(peakAround(curve.brightZ, p, Math.round(4 / bin)), 2),
+        burstZ: round(peakAround(curve.burstZ, p, Math.round(4 / bin)), 2),
+        ...watchSignals(options.watch ?? null, peakSec, curve, p, bin),
+        channels: channelShares(curve, p, Math.round(4 / bin)),
       },
       viewerClipTitle: topClip(options.viewerClips ?? [], start, end)?.title ?? null,
       chapter: chapter?.title ?? null,
@@ -454,6 +536,38 @@ export function clipStats(clips: ViewerClip[], start: number, end: number): { vi
 
 function topClip(clips: ViewerClip[], start: number, end: number): ViewerClip | null {
   return clips.filter((c) => c.end > start && c.start < end).sort((a, b) => b.views - a.views)[0] ?? null;
+}
+
+/** What the AI saw around a moment, when it watched the stream. */
+function watchSignals(
+  watch: { frames: WatchFrame[]; stepSec: number } | null,
+  t: number,
+  curve: HypeCurve,
+  p: number,
+  bin: number,
+): { watchInterest?: number; watchTag?: string | null } {
+  if (!watch?.frames.length) return {};
+  const seen = watchAt(watch.frames, t, watch.stepSec);
+  return {
+    watchInterest: round(Math.max(seen?.interest ?? 0, peakAround(curve.watch, p, Math.round(watch.stepSec / bin))), 2),
+    watchTag: seen?.tag || null,
+  };
+}
+
+/** Each channel's share of the verdict around a bin: what carried this moment. */
+export function channelShares(curve: HypeCurve, p: number, radius: number): Partial<Record<Channel, number>> {
+  const peak: Partial<Record<Channel, number>> = {};
+  let total = 0;
+  for (const ch of CHANNELS) {
+    const v = peakAround(curve.channels[ch], p, radius);
+    if (v > 0) {
+      peak[ch] = v;
+      total += v;
+    }
+  }
+  if (total <= 0) return {};
+  for (const ch of Object.keys(peak) as Channel[]) peak[ch] = round((peak[ch] ?? 0) / total, 2);
+  return peak;
 }
 
 /**

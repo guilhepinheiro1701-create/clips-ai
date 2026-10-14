@@ -180,6 +180,18 @@ const TEXT_CUES: Array<[MomentKind, RegExp]> = [
   ['funny', /\b(hahaha+|kkkk+|jajaja+|i can'?t breathe|n[aã]o consigo parar de rir)\b/i],
 ];
 
+/** What the AI watching named on screen, mapped to a kind. */
+const SCREEN_CUES: Array<[MomentKind, RegExp]> = [
+  ['fail', /\b(death|died|dead|defeat|lost|game over|wasted|eliminated|fail|fell)\b/i],
+  ['clutch', /\b(kill|ace|clutch|headshot|multi|triple|quadra|penta|win the round|1v\d)\b/i],
+  ['hype', /\b(victory|win|won|winner|champion|goal|trophy|level up|record|achievement)\b/i],
+  ['shock', /\b(jump ?scare|scare|explosion|surprise|reveal|twist)\b/i],
+  ['funny', /\b(laugh|laughing|funny|silly|bug|glitch)\b/i],
+  ['rage', /\b(rage|angry|yelling|slams?|smash)\b/i],
+  ['wholesome', /\b(pet|cat|dog|hug|gift|cake|crying happy)\b/i],
+  ['reaction', /\b(reacting|reaction|shocked face|out of (his|her|their) (chair|seat)|stands? up)\b/i],
+];
+
 /** A stream moment, named from what chat did and what was said around it. */
 export function guessStreamKind(input: {
   dominant: ReactionKind | null;
@@ -191,6 +203,11 @@ export function guessStreamKind(input: {
   sustainSec: number;
   talkCategory: boolean;
   text: string;
+  /** Voice pulsing (laughter, cheering) and brightness (screams), as z. */
+  bursts?: number;
+  bright?: number;
+  /** What the AI saw when it watched the stream there. */
+  seen?: { tag: string; interest: number } | null;
 }): KindGuess {
   const evidence: string[] = [];
   const fromText = TEXT_CUES.find(([, re]) => re.test(input.text))?.[0] ?? null;
@@ -235,6 +252,22 @@ export function guessStreamKind(input: {
     else evidence.push(`what was said reads as a ${PLAYBOOK[fromText].label.toLowerCase()}`);
     kind = fromText;
   }
+  // What the AI saw on screen, when chat did not say.
+  if (!kind && input.seen && input.seen.interest >= 0.6) {
+    const fromScreen = SCREEN_CUES.find(([, re]) => re.test(input.seen!.tag))?.[0] ?? null;
+    if (fromScreen) {
+      kind = fromScreen;
+      evidence.push(`AI saw "${input.seen.tag}"`);
+    }
+  }
+  // The voice alone: pulsing bursts are laughter or cheering, a bright shout a shock.
+  if (!kind && (input.bursts ?? 0) >= 2.5) {
+    kind = 'funny';
+    evidence.push('laughing-like bursts in the voice');
+  } else if (!kind && (input.bright ?? 0) >= 2.5 && input.audioZ >= 2) {
+    kind = 'shock';
+    evidence.push('a scream');
+  }
   if (!kind) {
     if (input.streamerCall >= 0.5 || input.clipRequests >= 2) {
       kind = 'reaction';
@@ -251,7 +284,14 @@ export function guessStreamKind(input: {
   }
   const confidence = Math.max(
     0.25,
-    Math.min(1, (input.dominant ? 0.45 : 0.2) + strong * 0.3 + (fromText ? 0.2 : 0) + (input.sustainSec >= 20 ? 0.1 : 0)),
+    Math.min(
+      1,
+      (input.dominant ? 0.45 : 0.2) +
+        strong * 0.3 +
+        (fromText ? 0.2 : 0) +
+        (input.sustainSec >= 20 ? 0.1 : 0) +
+        (input.seen && input.seen.interest >= 0.7 ? 0.2 : 0),
+    ),
   );
   return { kind, confidence: Math.round(confidence * 100) / 100, evidence };
 }

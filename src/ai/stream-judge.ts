@@ -40,6 +40,8 @@ export interface MomentBrief {
   frameTimes?: number[];
   /** What the signals suggest this moment is — a hint, the model decides. */
   kindHint?: string;
+  /** Every thermometer at the peak, in words (chat, voice, screen, AI watch). */
+  thermometers?: string;
 }
 
 export interface MomentVerdict {
@@ -98,6 +100,7 @@ export function judgeUserPrompt(brief: MomentBrief, context: { title: string; ch
   const header = [
     `Stream: "${context.title}"${context.channel ? ` by ${context.channel}` : ''}`,
     brief.category ? `Category: ${brief.category}` : null,
+    brief.thermometers ? `Thermometers at the ► line: ${brief.thermometers}` : null,
     brief.kindHint ? `The signals suggest: ${brief.kindHint} — confirm or correct it` : null,
     brief.dominant ? `Chat's reaction: mostly ${brief.dominant}` : null,
     brief.clipRequests > 0 ? `Viewers asking to clip it: ${brief.clipRequests}` : null,

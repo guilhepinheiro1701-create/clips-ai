@@ -1,12 +1,14 @@
 'use client';
 
 /**
- * The stream at a glance: how busy chat was across the whole broadcast, with
- * the stretches that became clips marked on it.
+ * The stream at a glance: how clip-worthy each part of the broadcast was,
+ * with the stretches that became clips marked on it.
  *
- * One series on one axis — chat messages per second (or, without chat, the
- * activity score the algorithm ran on) — so the title names it and no legend
- * is needed. Clips are numbered bands in the same order as the clip grid.
+ * One series on one axis at a time, picked above the chart: the verdict line
+ * (every thermometer fused — chat, voice, screen, the AI watching, viewer
+ * clips), chat alone, or what the AI rated while it watched. The title names
+ * the series, so no legend is needed. Clips are numbered bands in the same
+ * order as the clip grid.
  * Twitch chapters run underneath as a strip, so "the spike was in the
  * VALORANT part" reads off the page.
  */
@@ -15,6 +17,7 @@ import Link from 'next/link';
 import { Area, AreaChart, CartesianGrid, ReferenceArea, ReferenceLine, XAxis, YAxis } from 'recharts';
 import { Clock, ExternalLink, MessagesSquare, MousePointerClick, Plus, Sparkles, Timer, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -58,11 +61,21 @@ export function VodTimeline({
   });
   const ready = stream.sections.length > 0;
   const hasChat = Boolean(chart?.chat);
-  const series = chart ? (chart.chat ?? chart.hype) : [];
+  const hasWatch = Boolean(chart?.watch?.some((v) => v > 0));
+  const [line, setLine] = useState<'verdict' | 'chat' | 'ai'>('verdict');
+  const shown = line === 'chat' && hasChat ? 'chat' : line === 'ai' && hasWatch ? 'ai' : 'verdict';
+  const series = chart ? (shown === 'chat' ? chart.chat! : shown === 'ai' ? chart.watch! : chart.hype) : [];
   const data = series.map((v, i) => ({ t: i * (chart?.binSec ?? 1), v }));
   const config = {
-    v: { label: hasChat ? 'Messages / s' : 'Activity', color: 'hsl(var(--primary))' },
+    v: {
+      label: shown === 'chat' ? 'Messages / s' : shown === 'ai' ? 'AI interest (0-10)' : 'Clip-worthiness',
+      color: 'hsl(var(--primary))',
+    },
   } satisfies ChartConfig;
+  const tagNear = (t: number) => {
+    const span = Math.max(20, (chart?.binSec ?? 1) * 1.5);
+    return chart?.tags?.find((x) => Math.abs(x.t - t) <= span)?.tag ?? null;
+  };
   const found = stream.moments.length;
 
   return (
@@ -71,7 +84,7 @@ export function VodTimeline({
         <div className="space-y-1">
           <CardTitle className="flex items-center gap-2 text-base">
             <PlatformMark platform={stream.platform} />
-            {hasChat ? 'Chat activity across the stream' : 'Activity across the stream'}
+            {shown === 'chat' ? 'Chat across the stream' : shown === 'ai' ? 'What the AI saw watching' : 'Clip-worthiness across the stream'}
           </CardTitle>
           <CardDescription>
             {stream.channel ? `${stream.channel} · ` : ''}
@@ -118,6 +131,31 @@ export function VodTimeline({
 
         {chart && data.length > 1 ? (
           <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                {shown === 'verdict'
+                  ? 'Every thermometer fused into one line: chat, the voice (loudness, screams, laughter), the picture, the AI watching and viewer clips. Where several rise together the line jumps.'
+                  : shown === 'ai'
+                    ? 'How much a clipper would stop at each point, as the AI rated it while watching the stream.'
+                    : 'Chat messages per second, on the stream’s clock.'}
+              </p>
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                size="sm"
+                value={shown}
+                onValueChange={(v) => v && setLine(v as typeof line)}
+                aria-label="Line shown"
+              >
+                <ToggleGroupItem value="verdict">Verdict</ToggleGroupItem>
+                <ToggleGroupItem value="chat" disabled={!hasChat}>
+                  Chat
+                </ToggleGroupItem>
+                <ToggleGroupItem value="ai" disabled={!hasWatch}>
+                  AI watch
+                </ToggleGroupItem>
+              </ToggleGroup>
+            </div>
             <ChartContainer config={config} className={cn('aspect-auto h-44 w-full', ready && 'cursor-crosshair')}>
               <AreaChart
                 data={data}
@@ -170,7 +208,10 @@ export function VodTimeline({
                       labelFormatter={(_, payload) => {
                         const t = Number(payload?.[0]?.payload?.t ?? 0);
                         const clip = clips.find((c) => t >= c.vodStart - 1 && t <= c.vodEnd + 1);
-                        return clip ? `${formatStreamTime(t)} · clip ${clip.index}` : formatStreamTime(t);
+                        const seen = tagNear(t);
+                        return [formatStreamTime(t), clip ? `clip ${clip.index}` : null, seen ? `AI saw: ${seen}` : null]
+                          .filter(Boolean)
+                          .join(' · ');
                       }}
                     />
                   }

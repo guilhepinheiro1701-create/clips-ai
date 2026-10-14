@@ -300,6 +300,27 @@ export function ProcessingOptionsForm({
           />
         </div>
 
+        {vodMode && (
+          <div className="flex items-center justify-between rounded-lg border border-border p-3">
+            <div className="pr-4">
+              <Label htmlFor="ai-watch" className="cursor-pointer">
+                Let the AI watch the stream
+              </Label>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                A model that can see scrubs the whole VOD like a clipper and flags what is on screen — kills,
+                deaths, victory screens, the streamer losing it. One more thermometer beside chat and voice. Needs a
+                vision model; costs one AI call per few minutes of stream.
+              </p>
+            </div>
+            <Switch
+              id="ai-watch"
+              checked={value.aiWatch ?? true}
+              onCheckedChange={(v) => set('aiWatch', v)}
+              disabled={disabled}
+            />
+          </div>
+        )}
+
         {/* Advanced: scoring weights */}
         <Collapsible open={showAdvanced} onOpenChange={setShowAdvanced} className="rounded-lg border border-border">
           <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 rounded-lg p-3 text-left transition-colors hover:bg-accent/40">
