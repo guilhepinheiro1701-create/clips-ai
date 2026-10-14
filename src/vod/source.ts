@@ -164,15 +164,22 @@ export async function downloadVodSections(
     return { files: await downloadSections(info.url, sections, dir, options), planned: sections };
   }
   const media = await kickMedia(refOf(info), { maxHeight: options.height ?? 1080 }, options.signal);
-  const files: string[] = [];
-  const planned: PlannedSection[] = [];
-  for (let i = 0; i < sections.length; i++) {
-    const s = sections[i];
-    const out = path.join(dir, `section-${String(i).padStart(3, '0')}.mp4`);
-    const real = await downloadRange(media, s.vodStart, s.vodEnd, out, { signal: options.signal });
-    files.push(out);
-    planned.push({ ...s, vodStart: real.start, vodEnd: real.end });
-    options.onProgress?.((i + 1) / sections.length);
-  }
+  const files: string[] = new Array(sections.length);
+  const planned: PlannedSection[] = new Array(sections.length);
+  const queue = sections.map((_, i) => i);
+  let done = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(3, sections.length) }, async () => {
+      while (queue.length) {
+        const i = queue.shift()!;
+        const s = sections[i];
+        const out = path.join(dir, `section-${String(i).padStart(3, '0')}.mp4`);
+        const real = await downloadRange(media, s.vodStart, s.vodEnd, out, { signal: options.signal });
+        files[i] = out;
+        planned[i] = { ...s, vodStart: real.start, vodEnd: real.end };
+        options.onProgress?.(++done / sections.length);
+      }
+    }),
+  );
   return { files, planned };
 }

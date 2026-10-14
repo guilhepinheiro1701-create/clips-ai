@@ -145,22 +145,32 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
       let loudness: number[] | null = null;
       let visual: Awaited<ReturnType<typeof measureVisual>> | null = null;
       try {
+        const fetchedAt = Date.now();
         const scan = await downloadVodScan(state.info, state.mode, dir, {
           signal: ctx.signal,
           onProgress: (f) => void report(f * 0.6),
         });
-        await logJob(ctx.jobId, 'info', `Fetched the low-quality scan copy (${Math.round(scan.sizeBytes / 1024 / 1024)} MB).`, 'vod_scan');
-        loudness = await measureLoudness(scan.path, {
-          signal: ctx.signal,
-          durationSec: state.info.durationSec,
-          onProgress: (f) => void report(0.6 + f * 0.2),
-        });
-        if (scan.hasVideo) {
+        await logJob(ctx.jobId, 'info', `Fetched the low-quality scan copy (${Math.round(scan.sizeBytes / 1024 / 1024)} MB) in ${Math.max(1, Math.round((Date.now() - fetchedAt) / 60000))} min.`, 'vod_scan');
+        // Sound and picture are read at the same time: two ffmpeg passes over
+        // the same file, each on its own core, instead of one after the other.
+        const measuredAt = Date.now();
+        [loudness, visual] = await Promise.all([
+          measureLoudness(scan.path, {
+            signal: ctx.signal,
+            durationSec: state.info.durationSec,
+            onProgress: (f) => void report(0.6 + f * 0.3),
+          }),
           // The picture is a supporting signal: a scan without a video track
           // (an audio-only rendition) still works.
-          visual = await measureVisual(scan.path, { signal: ctx.signal }).catch(() => null);
-          await report(0.95);
-        }
+          scan.hasVideo ? measureVisual(scan.path, { signal: ctx.signal }).catch(() => null) : Promise.resolve(null),
+        ]);
+        await report(0.95);
+        await logJob(
+          ctx.jobId,
+          'info',
+          `Read the sound${visual ? ' and the picture' : ''} of ${Math.round(state.info.durationSec / 60)} min of stream in ${Math.max(1, Math.round((Date.now() - measuredAt) / 1000))}s.`,
+          'vod_scan',
+        );
         await rm(scan.path, { force: true });
       } catch (err) {
         if (ctx.signal.aborted) throw err;

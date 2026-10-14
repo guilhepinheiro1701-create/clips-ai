@@ -210,9 +210,16 @@ The **Live VOD** tab takes a past broadcast — `twitch.tv/videos/…` or
   slang) and the streamer's loudness, each judged against the stream's own
   rolling normal. Chat's delay behind the stream is measured per VOD and taken
   out, so a clip opens on the setup, not on chat's reaction to it.
-- **Long videos** (16:9, 5–60 min): whole stretches — a match, a react, a story
-  — found from chapter changes, the picture changing and dead air, and kept only
-  if they held the audience. A stream usually gives just one to three.
+- **Long videos** (16:9, 5–60 min): whole stretches — a match, a react, a story.
+  The stream is first cut into its *activities* (a react, a Minecraft session,
+  a CS2 block, chatting): Twitch's chapters when there are any, and otherwise
+  where the picture's look or the loudness changes for good over several
+  minutes — which is how a Kick VOD, which has no chapters, gets them. Every
+  activity gets its best stretch first, then the rest fill by score; "starting
+  soon" and "ending" screens (a still picture, even with music) are never a
+  video. "Auto" asks for about one per hour of stream. Without chat, stretches
+  are ranked against each other by how often the streamer gets loud, rather
+  than against a bar calibrated for chat.
 
 Only the chat and a low-quality scan cover the whole broadcast; the moments are
 then downloaded at full quality and joined, so an eight-hour VOD costs minutes

@@ -43,11 +43,17 @@ export interface Period {
   score: number;
   label: string | null;
   reasons: string[];
+  /** The step where the activity this period belongs to began. */
+  activity: number;
 }
 
-/** "auto" for long mode: about one per three hours, at least one. */
+/**
+ * "auto" for long mode: about one an hour, two to eight. A six-hour stream
+ * that moved through a react, two games and a chat holds more than the
+ * three this used to ask for.
+ */
 export function autoLongCount(durationSec: number): number {
-  return Math.max(1, Math.min(6, Math.round(durationSec / 3600 / 2.5) + 1));
+  return Math.max(2, Math.min(8, Math.round(durationSec / 3600)));
 }
 
 export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { moments: VodMoment[]; periods: Period[]; boundaries: number[] } {
@@ -70,10 +76,14 @@ export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { 
   // --- Dead air: a still picture and a silent streamer -----------------------
   const loudMedian = loud ? quantile(loud, 0.5) : 0;
   const dead = new Array<boolean>(steps).fill(false);
+  // "Starting soon" and "ending" screens play music over a still picture, so
+  // near the edges of the broadcast a still picture alone is enough.
+  const edge = Math.round(20 * 60 / STEP);
   for (let i = 0; i < steps; i++) {
     const still = motion ? motion[i] < 0.004 : false;
     const silent = loud ? loud[i] < loudMedian - 12 : false;
-    dead[i] = (still && silent) || (silent && !motion && (chat ? chat[i] < quantile(chat, 0.1) : false));
+    const atEdge = i < edge || i >= steps - edge;
+    dead[i] = (still && (silent || atEdge)) || (silent && !motion && (chat ? chat[i] < quantile(chat, 0.1) : false));
   }
   // Only stretches of a minute or more count; a breath is not a break.
   smoothRuns(dead, 6);
@@ -96,6 +106,19 @@ export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { 
       }
     }
   }
+
+  // Activity changes: where the stream's long-run look (or loudness) changes
+  // for good — react → game → another game → chatting. Chapters say this on
+  // Twitch; Kick sends none, and a game switch is not a one-minute flash, so
+  // it is found on windows of several minutes. These are hard edges: no
+  // period spans two activities.
+  const activityEdges = signature || loud ? activityCuts(signature, loud, Math.round(options.minSec / STEP)) : [];
+  for (const at of activityEdges) cuts.set(at, 1);
+  const activityOf = (step: number) => {
+    let k = 0;
+    for (const e of [...options.chapters.map((c) => Math.round(c.start / STEP)), ...activityEdges].sort((x, y) => x - y)) if (step >= e) k = e;
+    return k;
+  };
 
   // --- Periods: between boundaries, without the dead air ---------------------
   const raw: Array<{ a: number; b: number }> = [];
@@ -145,28 +168,57 @@ export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { 
       const talking = loud ? fraction(loud, p.a, p.b, (v) => v > loudMedian - 6) : 0.7;
       const deadShare = fraction(dead.map(Number), p.a, p.b, (v) => v > 0);
       const lengthFit = bell(len * STEP, (options.minSec + options.maxSec) / 2, (options.maxSec - options.minSec) / 1.5);
+      // Without chat, the voice carries the engagement: how often the
+      // streamer gets loud against their own level in this stretch.
+      const lively = loud ? fraction(loud, p.a, p.b, (v) => v > loudMedian + 4) : 0;
 
       if (engagement >= 1.3) reasons.push(`chat ${engagement.toFixed(1)}× its usual pace`);
       if (density >= 1.5) reasons.push(`${peaks} reaction peaks`);
       if (talking >= 0.75) reasons.push('streamer talking throughout');
 
-      const score =
-        0.32 * sat(engagement - 0.8, 0.8) +
-        0.2 * sat(reacting - 0.8, 0.8) +
-        0.22 * sat(density, 1.5) +
-        0.12 * talking +
-        0.14 * lengthFit -
-        0.4 * deadShare;
+      const score = chat
+        ? 0.32 * sat(engagement - 0.8, 0.8) +
+          0.2 * sat(reacting - 0.8, 0.8) +
+          0.22 * sat(density, 1.5) +
+          0.12 * talking +
+          0.14 * lengthFit -
+          0.4 * deadShare
+        : 0.4 * sat(density, 1.2) + 0.2 * sat(lively, 0.15) + 0.2 * talking + 0.2 * lengthFit - 0.4 * deadShare;
       const mid = ((p.a + p.b) / 2) * STEP;
       const chapter = options.chapters.find((c) => mid >= c.start && mid < c.end);
-      return { start: p.a * STEP, end: Math.min(timeline.durationSec, p.b * STEP), score: round(score, 3), label: chapter?.title ?? null, reasons };
+      return {
+        start: p.a * STEP,
+        end: Math.min(timeline.durationSec, p.b * STEP),
+        score: round(score, 3),
+        label: chapter?.title ?? null,
+        reasons,
+        activity: activityOf(p.a),
+      };
     })
     .sort((x, y) => y.score - x.score);
 
-  // A stretch has to beat a fixed bar, not just its neighbours: on a flat
-  // stream that leaves one or two, which is the honest answer.
+  // With chat, a stretch has to beat a fixed bar, not just its neighbours:
+  // on a flat stream that leaves one or two, which is the honest answer.
+  // Without chat the scores are only comparable to each other, so the bar
+  // is relative. Either way, every activity gets its best stretch first —
+  // a react, a Minecraft session and a CS2 match are three videos, not three
+  // pieces of whichever one scored highest — then the rest fill by score.
   const best = periods[0]?.score ?? 0;
-  const chosen = periods.filter((p, i) => i === 0 || (p.score >= 0.45 && p.score >= best * 0.6)).slice(0, options.target);
+  const eligible = periods.filter((p, i) => i === 0 || (p.score >= (chat ? 0.45 : 0) && p.score >= best * (chat ? 0.6 : 0.45)));
+  const chosen: typeof eligible = [];
+  const seen = new Set<number>();
+  for (const p of eligible) {
+    if (chosen.length >= options.target) break;
+    if (!seen.has(p.activity)) {
+      seen.add(p.activity);
+      chosen.push(p);
+    }
+  }
+  for (const p of eligible) {
+    if (chosen.length >= options.target) break;
+    if (!chosen.includes(p)) chosen.push(p);
+  }
+  chosen.sort((x, y) => y.score - x.score);
 
   const moments: VodMoment[] = chosen.map((p, rank) => {
     const a = Math.floor(p.start / timeline.binSec);
@@ -228,6 +280,60 @@ function coarseSignature(sig: number[][], binSec: number, steps: number): number
     out.push(acc.map((v) => v / rows.length));
   }
   return out;
+}
+
+/**
+ * Where the stream changes activity, as step indices.
+ *
+ * Compares the mean look (and median loudness) of the several minutes
+ * before each point with the several minutes after; a lasting change scores
+ * high, a flash (a cutscene, a menu) does not, because it barely moves a
+ * five-minute mean. Peaks well above the stream's usual level of change,
+ * at least half a minimum period apart, are the edges.
+ */
+export function activityCuts(sig: number[][] | null, loud: number[] | null, minSteps: number): number[] {
+  const n = sig?.length ?? loud?.length ?? 0;
+  const w = Math.max(12, Math.min(30, Math.floor(minSteps / 2)));
+  if (n < 4 * w) return [];
+  const score = new Array<number>(n).fill(0);
+  const dims = sig?.[0]?.length ?? 0;
+  for (let i = w; i < n - w; i++) {
+    let v = 0;
+    if (sig && dims) {
+      const before = new Array<number>(dims).fill(0);
+      const after = new Array<number>(dims).fill(0);
+      for (let j = i - w; j < i; j++) for (let k = 0; k < dims; k++) before[k] += sig[j][k] / w;
+      for (let j = i; j < i + w; j++) for (let k = 0; k < dims; k++) after[k] += sig[j][k] / w;
+      v += signatureDistance(before, after);
+    }
+    if (loud) {
+      const shift = Math.abs(quantile(loud.slice(i - w, i), 0.5) - quantile(loud.slice(i, i + w), 0.5));
+      // 6 dB of lasting change counts like a clearly different picture.
+      v += Math.max(0, shift - 2) / 6 * 0.04;
+    }
+    score[i] = v;
+  }
+  const inner = score.slice(w, n - w);
+  const median = quantile(inner, 0.5);
+  const mad = quantile(inner.map((x) => Math.abs(x - median)), 0.5);
+  const threshold = Math.max(0.025, median + 4 * 1.4826 * mad);
+  const gap = Math.max(w, Math.floor(minSteps / 2));
+  const candidates: number[] = [];
+  for (let i = w; i < n - w; i++) {
+    if (score[i] < threshold) continue;
+    let top = true;
+    for (let j = Math.max(w, i - Math.floor(w / 2)); j <= Math.min(n - w - 1, i + Math.floor(w / 2)); j++) {
+      if (score[j] > score[i] || (score[j] === score[i] && j < i)) {
+        top = false;
+        break;
+      }
+    }
+    if (top) candidates.push(i);
+  }
+  candidates.sort((a, b) => score[b] - score[a]);
+  const chosen: number[] = [];
+  for (const c of candidates) if (chosen.every((x) => Math.abs(x - c) >= gap)) chosen.push(c);
+  return chosen.sort((a, b) => a - b);
 }
 
 /** Distance between the mean look of the last `w` steps and the next `w`. */

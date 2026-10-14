@@ -108,38 +108,53 @@ export async function downloadSections(
   url: string,
   sections: PlannedSection[],
   dir: string,
-  options: { selector: string; signal?: AbortSignal; onProgress?: (fraction: number) => void },
+  options: { selector: string; signal?: AbortSignal; onProgress?: (fraction: number) => void; concurrency?: number },
 ): Promise<string[]> {
-  const files: string[] = [];
-  for (let i = 0; i < sections.length; i++) {
-    const s = sections[i];
-    const out = path.join(dir, `section-${String(i).padStart(3, '0')}.%(ext)s`);
-    await runYtDlp(
-      url,
-      [
-        '-f', options.selector,
-        '--download-sections', `*${s.vodStart}-${s.vodEnd}`,
-        '--merge-output-format', 'mp4',
-        '--remux-video', 'mp4',
-        '-o', out,
-      ],
-      {
-        signal: options.signal,
-        timeoutMs: 60 * 60 * 1000,
-        onStdout: (chunk) => {
-          for (const match of chunk.matchAll(/\[download\]\s+([\d.]+)%/g)) {
-            const pct = Number(match[1]);
-            if (Number.isFinite(pct)) options.onProgress?.((i + Math.min(1, pct / 100)) / sections.length);
-          }
-        },
-      },
-    );
-    const prefix = `section-${String(i).padStart(3, '0')}.`;
-    const produced = (await readdir(dir)).filter((f) => f.startsWith(prefix) && f.endsWith('.mp4'));
-    if (!produced.length) throw new Error(`Section ${i + 1} (${s.vodStart}s–${s.vodEnd}s) did not download.`);
-    files.push(path.join(dir, produced[0]));
-    options.onProgress?.((i + 1) / sections.length);
-  }
+  const files: string[] = new Array(sections.length);
+  const progress = new Array<number>(sections.length).fill(0);
+  const report = () => options.onProgress?.(progress.reduce((a, b) => a + b, 0) / Math.max(1, sections.length));
+  const queue = sections.map((_, i) => i);
+  // A few at once: each is one HLS connection, and a long-mode plan can be
+  // several half-hour pieces — one after another, the network sits idle.
+  const workers = Math.max(1, Math.min(options.concurrency ?? 3, sections.length));
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      while (queue.length) {
+        const i = queue.shift()!;
+        const s = sections[i];
+        const out = path.join(dir, `section-${String(i).padStart(3, '0')}.%(ext)s`);
+        await runYtDlp(
+          url,
+          [
+            '-f', options.selector,
+            '--download-sections', `*${s.vodStart}-${s.vodEnd}`,
+            '--merge-output-format', 'mp4',
+            '--remux-video', 'mp4',
+            '-o', out,
+          ],
+          {
+            signal: options.signal,
+            timeoutMs: 60 * 60 * 1000,
+            onStdout: (chunk) => {
+              for (const match of chunk.matchAll(/\[download\]\s+([\d.]+)%/g)) {
+                const pct = Number(match[1]);
+                if (Number.isFinite(pct)) {
+                  progress[i] = Math.min(1, pct / 100);
+                  report();
+                }
+              }
+            },
+          },
+        );
+        const prefix = `section-${String(i).padStart(3, '0')}.`;
+        const produced = (await readdir(dir)).filter((f) => f.startsWith(prefix) && f.endsWith('.mp4'));
+        if (!produced.length) throw new Error(`Section ${i + 1} (${s.vodStart}s–${s.vodEnd}s) did not download.`);
+        files[i] = path.join(dir, produced[0]);
+        progress[i] = 1;
+        report();
+      }
+    }),
+  );
   return files;
 }
 
