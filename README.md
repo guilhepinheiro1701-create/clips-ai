@@ -274,6 +274,16 @@ which includes it. Settings → Server capabilities shows whether you have it.
 npm run setup:ai
 ```
 
+On Windows, double-click **`setup-ai.bat`** instead: it does everything with
+no questions (`--auto`). It reads the graphics card with `nvidia-smi`, and for
+an NVIDIA card it fetches the CUDA build of whisper.cpp (falling back to the
+CPU build if the driver is too old), picks the vision model and context
+window that fit the card's memory whole — `qwen2.5vl:3b` with a 16k window on
+an 8 GB card, `qwen2.5vl:7b` from 10 GB up — turns on Ollama's flash attention
+and 8-bit context cache and restarts it, pulls the model, loads it and checks
+that it sits 100% on the GPU (dropping to the smaller model if not), confirms
+ffmpeg can encode with NVENC, and writes it all into `.env`. Safe to re-run.
+
 Nothing leaves the machine, there are no API keys, and there is no per-clip
 cost. Two independent halves — set up either, or both:
 
