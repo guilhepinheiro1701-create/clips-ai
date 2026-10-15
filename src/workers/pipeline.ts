@@ -28,8 +28,8 @@ import { detectScenes, hasFfmpeg } from '@/video/ffmpeg';
 import { getSubjectDetector } from '@/video/subject';
 import { nicheProfile } from '@/ai/niche';
 import { settleEdges, wordsBetween } from '@/ai/edges';
-import { resolveAIProvider } from '@/ai/registry';
-import { ollamaHealth } from '@/ai/providers/ollama';
+import { resolveAIProvider, resolveTranscriptionProvider } from '@/ai/registry';
+import { ollamaHealth, unloadOllamaModel } from '@/ai/providers/ollama';
 import { sampleAudioEnergy, type EnergyEnvelope } from '@/video/audio-energy';
 import { detectFacecam, type FacecamRegion } from '@/video/facecam';
 import { CommandCancelledError } from '@/video/process';
@@ -186,6 +186,12 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
         await report(1);
         await logJob(ctx.jobId, 'info', 'Reusing the existing transcript.', 'transcribe');
         return;
+      }
+
+      // whisper.cpp on the GPU needs the video memory a warm local model is
+      // holding (keep_alive): hand it back first. It reloads in seconds.
+      if (resolveAIProvider().provider.id === 'ollama' && resolveTranscriptionProvider().provider.id === 'local') {
+        await unloadOllamaModel();
       }
 
       const result = await transcriptionService.transcribeVideo(video.id, {

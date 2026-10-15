@@ -165,3 +165,35 @@ describe('Ollama on a slow machine', () => {
     }
   });
 });
+
+describe('freeing the GPU for whisper', () => {
+  it('asks Ollama to unload the model, and shrugs when Ollama is not there', async () => {
+    const { createServer } = await import('node:http');
+    const { resetEnvCache } = await import('@/lib/env');
+    const { unloadOllamaModel } = await import('@/ai/providers/ollama');
+    const seen: Array<{ url?: string; body: string }> = [];
+    const server = createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => (body += c));
+      req.on('end', () => {
+        seen.push({ url: req.url, body });
+        res.end('{"done":true,"done_reason":"unload"}');
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const saved = { ...process.env };
+    try {
+      process.env.OLLAMA_MODEL = 'qwen2.5vl:7b';
+      resetEnvCache();
+      expect(await unloadOllamaModel(base)).toBe(true);
+      expect(seen[0].url).toBe('/api/generate');
+      expect(JSON.parse(seen[0].body)).toEqual({ model: 'qwen2.5vl:7b', keep_alive: 0 });
+      expect(await unloadOllamaModel('http://127.0.0.1:1')).toBe(false);
+    } finally {
+      process.env = saved;
+      resetEnvCache();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+});

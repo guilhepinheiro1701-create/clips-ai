@@ -403,6 +403,9 @@ Where the waiting goes, and what keeps it short:
   model runs ("all on the GPU", "50% on the GPU") and how fast it writes —
   a model that does not fit in video memory is the usual cause of a slow run.
   `OLLAMA_MAX_CTX` (16384) caps the window so a 7B model stays on an 8 GB card.
+- **The model steps aside for whisper.** Before a local whisper.cpp run the
+  Ollama model is unloaded (`keep_alive: 0`), so a GPU build of whisper.cpp
+  has the video memory; the model reloads in seconds afterwards.
 - **Ollama keeps one context window and keeps the model loaded.** A change of
   `num_ctx` makes Ollama reload the model, so the window only grows
   (`OLLAMA_NUM_CTX` is the floor), and `OLLAMA_KEEP_ALIVE=30m` stops it

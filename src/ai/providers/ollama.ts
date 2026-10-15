@@ -359,6 +359,28 @@ export async function ollamaHealth(baseUrl = env.OLLAMA_BASE_URL): Promise<{ tex
   return { text, slow, advice };
 }
 
+/**
+ * Ask Ollama to let go of the model now (keep_alive 0), freeing its video
+ * memory. Used before a local whisper.cpp run: on an 8 GB card a 7B model
+ * kept warm leaves a CUDA/Vulkan whisper no room. Reloading afterwards costs
+ * seconds. Best-effort; never throws.
+ */
+export async function unloadOllamaModel(baseUrl = env.OLLAMA_BASE_URL): Promise<boolean> {
+  if (!env.OLLAMA_MODEL) return false;
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/api/generate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: env.OLLAMA_MODEL, keep_alive: 0 }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    await res.text().catch(() => '');
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** Models Ollama reports as installed. Used by setup and doctor, not the pipeline. */
 export async function listOllamaModels(baseUrl = env.OLLAMA_BASE_URL, timeoutMs = 3000): Promise<string[] | null> {
   try {
