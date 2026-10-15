@@ -33,6 +33,8 @@ import { buildAssSubtitles } from '@/lib/captions/ass';
 import { clamp, round } from '@/lib/utils';
 import { windowAt } from './reframe';
 import { runFfmpeg, type FfmpegProgress } from './ffmpeg';
+import { encoderArgs, markHardwareFailed, pickEncoder, type VideoEncoder } from './encoder';
+import { CommandCancelledError } from './process';
 
 /** ffmpeg expression characters that would break out of the filter string. */
 function escapeFilterPath(p: string): string {
@@ -170,7 +172,9 @@ function joinDuckExpression(joins: number[]): string {
 }
 
 export async function renderClip(options: RenderOptions): Promise<RenderResult> {
-  const { inputPath, outputPath, spec, watermarkPath, onProgress, signal, preset = 'veryfast', crf = 21 } = options;
+  const { inputPath, outputPath, spec, watermarkPath, onProgress, signal, preset = 'veryfast', crf = 20 } = options;
+  // 60 fps only for a 60 fps source (see rendering.ts); everything below runs at this rate.
+  const fps = spec.fps === 60 ? 60 : 30;
 
   const duration = Math.max(0.2, spec.end - spec.start);
   // Pauses cut out of the clip, in clip seconds. Everything placed on the
@@ -205,7 +209,7 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     // before `select` for the same reason as around zoompan: timestamps are
     // regenerated from the frame count, which only works at a known rate.
     if (removed.length) {
-      filters.push(`[${label}]fps=30,select='${keepExpression(duration, removed)}',setpts=N/30/TB[trimmed]`);
+      filters.push(`[${label}]fps=${fps},select='${keepExpression(duration, removed)}',setpts=N/${fps}/TB[trimmed]`);
       label = 'trimmed';
     }
 
@@ -292,8 +296,8 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
       // match, and regenerating timestamps on the way out gives the rest of
       // the chain something sane to read.
       filters.push(
-        `[${label}]fps=30,zoompan=z='${zExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':` +
-          `d=1:s=${frameWidth}x${frameHeight}:fps=30,setpts=N/FRAME_RATE/TB[zoomed]`,
+        `[${label}]fps=${fps},zoompan=z='${zExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':` +
+          `d=1:s=${frameWidth}x${frameHeight}:fps=${fps},setpts=N/FRAME_RATE/TB[zoomed]`,
       );
       label = 'zoomed';
     } else {
@@ -314,15 +318,15 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     if (layout.kind === 'split' && panels) {
       const { cam } = layout;
       filters.push(
-        `[${label}]scale=${panels.width}:${panels.gameHeight}:force_original_aspect_ratio=increase:flags=bicubic,` +
-          `crop=${panels.width}:${panels.gameHeight},setsar=1,fps=30[gamepanel]`,
+        `[${label}]scale=${panels.width}:${panels.gameHeight}:force_original_aspect_ratio=increase:flags=lanczos,` +
+          `crop=${panels.width}:${panels.gameHeight},setsar=1,fps=${fps}[gamepanel]`,
       );
       // The cam is cropped exactly and scaled to *cover* its panel: a webcam
       // is rarely the panel's shape, and bars around a face look unfinished.
       filters.push(
         `[camsrc]crop=${cam.w}:${cam.h}:${cam.x}:${cam.y},` +
-          `scale=${panels.width}:${panels.camHeight}:force_original_aspect_ratio=increase:flags=bicubic,` +
-          `crop=${panels.width}:${panels.camHeight},setsar=1,fps=30[campanel]`,
+          `scale=${panels.width}:${panels.camHeight}:force_original_aspect_ratio=increase:flags=lanczos,` +
+          `crop=${panels.width}:${panels.camHeight},setsar=1,fps=${fps}[campanel]`,
       );
       filters.push(
         layout.camPosition === 'top'
@@ -331,8 +335,8 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
       );
     } else {
       filters.push(
-        `[${label}]scale=${target.width}:${target.height}:force_original_aspect_ratio=increase:flags=bicubic,` +
-          `crop=${target.width}:${target.height},setsar=1,fps=30[canvas]`,
+        `[${label}]scale=${target.width}:${target.height}:force_original_aspect_ratio=increase:flags=lanczos,` +
+          `crop=${target.width}:${target.height},setsar=1,fps=${fps}[canvas]`,
       );
     }
     label = 'canvas';
@@ -424,34 +428,36 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
         ].join(',')
       : chain;
 
-    const args = [
+    const argsFor = (encoder: VideoEncoder) => [
       ...inputs,
       '-filter_complex', filters.join(';'),
       '-map', '[vout]',
       // The source may have no audio track; `?` makes the mapping optional.
       '-map', '0:a?',
       ...(audioFilter ? ['-af', audioFilter] : []),
-      '-c:v', 'libx264',
-      '-preset', preset,
-      '-crf', String(crf),
-      '-profile:v', 'high',
-      '-level', '4.1',
-      '-pix_fmt', 'yuv420p',
+      ...encoderArgs(encoder, { quality: 'final', crf, preset }),
       '-movflags', '+faststart',
       '-c:a', 'aac',
-      '-b:a', '128k',
+      // Platforms re-encode what they are given; a richer source survives it.
+      '-b:a', '192k',
       '-ar', '48000',
       '-ac', '2',
       '-shortest',
       outputPath,
     ];
 
-    await runFfmpeg(args, {
-      signal,
-      totalDurationSec: outDuration,
-      onProgress,
-      timeoutMs: 2 * 60 * 60 * 1000,
-    });
+    const encoder = await pickEncoder();
+    const run = (enc: VideoEncoder) =>
+      runFfmpeg(argsFor(enc), { signal, totalDurationSec: outDuration, onProgress, timeoutMs: 2 * 60 * 60 * 1000 });
+    try {
+      await run(encoder);
+    } catch (err) {
+      // A GPU that passed the probe can still fail on a real clip (driver,
+      // memory, a busy card). The CPU always works: render again there.
+      if (encoder === 'libx264' || err instanceof CommandCancelledError || signal?.aborted) throw err;
+      markHardwareFailed();
+      await run('libx264');
+    }
 
     return { outputPath, durationSec: outDuration, width: target.width, height: target.height };
   } finally {

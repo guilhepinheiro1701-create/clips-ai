@@ -23,7 +23,8 @@ export function Dropzone({
   className,
 }: {
   onFile: (file: File) => void;
-  maxBytes: number;
+  /** null = no limit. */
+  maxBytes: number | null;
   disabled?: boolean;
   className?: string;
 }) {
@@ -39,8 +40,8 @@ export function Dropzone({
         return `"${ext}" is not supported. Use ${ACCEPTED_EXTENSIONS.join(', ')}.`;
       }
       if (file.size === 0) return 'That file is empty.';
-      if (file.size > maxBytes) {
-        return `That file is ${formatBytes(file.size)} — above your ${formatBytes(maxBytes)} limit.`;
+      if (maxBytes !== null && file.size > maxBytes) {
+        return `That file is ${formatBytes(file.size)} — above the ${formatBytes(maxBytes)} limit set in .env (UPLOAD_LIMIT_BYTES).`;
       }
       return null;
     },
@@ -135,7 +136,7 @@ export function Dropzone({
           or <span className="font-medium text-primary">browse your files</span>
         </p>
         <p className="relative mt-4 text-xs text-muted-foreground">
-          MP4, MOV, MKV, WebM, AVI · up to {formatBytes(maxBytes)}
+          MP4, MOV, MKV, WebM, AVI{maxBytes !== null ? ` · up to ${formatBytes(maxBytes)}` : ''}
         </p>
 
         <input

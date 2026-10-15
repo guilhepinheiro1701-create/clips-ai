@@ -25,7 +25,6 @@ export type ErrorCode =
   | 'render_failed'
   | 'storage_unavailable'
   | 'job_cancelled'
-  | 'quota_exceeded'
   | 'internal_error';
 
 const STATUS: Record<ErrorCode, number> = {
@@ -48,7 +47,6 @@ const STATUS: Record<ErrorCode, number> = {
   render_failed: 500,
   storage_unavailable: 503,
   job_cancelled: 409,
-  quota_exceeded: 402,
   internal_error: 500,
 };
 
@@ -135,8 +133,8 @@ export const ERROR_COPY: Record<ErrorCode, { title: string; hint: string }> = {
   rate_limited: { title: 'Slow down', hint: 'You have made too many requests in a short window.' },
   upload_failed: { title: 'Upload failed', hint: 'The transfer was interrupted. Try uploading again.' },
   invalid_format: { title: 'Unsupported file', hint: 'Upload an MP4, MOV, WebM, MKV or AVI file.' },
-  file_too_large: { title: 'File too large', hint: 'Compress the video or raise MAX_UPLOAD_BYTES.' },
-  video_too_long: { title: 'Video too long', hint: 'Trim the source or raise MAX_VIDEO_DURATION_SEC.' },
+  file_too_large: { title: 'File too large', hint: 'Compress the video or raise UPLOAD_LIMIT_BYTES.' },
+  video_too_long: { title: 'Video too long', hint: 'Trim the source or raise SOURCE_LIMIT_SEC.' },
   no_audio: { title: 'No audio track', hint: 'Clip detection needs speech. Upload a video with audio.' },
   ffmpeg_unavailable: { title: 'ffmpeg unavailable', hint: 'Install ffmpeg or set FFMPEG_PATH, then retry the job.' },
   importer_unavailable: { title: 'Importer unavailable', hint: 'Install yt-dlp to import from a video platform, or upload the file directly.' },
@@ -146,6 +144,5 @@ export const ERROR_COPY: Record<ErrorCode, { title: string; hint: string }> = {
   render_failed: { title: 'Render failed', hint: 'Check the job logs, then retry the render.' },
   storage_unavailable: { title: 'Storage unavailable', hint: 'The storage backend could not be reached.' },
   job_cancelled: { title: 'Cancelled', hint: 'This job was cancelled.' },
-  quota_exceeded: { title: 'Plan limit reached', hint: 'Upgrade your plan to process more videos this month.' },
   internal_error: { title: 'Unexpected error', hint: 'Something failed on our side. The details are in the job logs.' },
 };

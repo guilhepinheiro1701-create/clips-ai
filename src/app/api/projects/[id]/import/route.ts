@@ -10,12 +10,11 @@
  */
 import { Readable } from 'node:stream';
 import { open } from 'node:fs/promises';
-import { Plan, VideoSource, VideoStatus } from '@prisma/client';
+import { VideoSource, VideoStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
-import { env } from '@/lib/env';
 import { json, parseBody, route } from '@/lib/api';
 import { AppError, errors } from '@/lib/errors';
-import { planLimits } from '@/lib/auth';
+import { hostLimits, type HostLimits } from '@/lib/limits';
 import { getStorage, storageKeys } from '@/storage';
 import { importUrlSchema } from '@/lib/validation';
 import { filenameFromUrl, safeFetch } from '@/lib/url';
@@ -44,7 +43,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
   const project = await requireOwnedProject(params.id, user.id);
   const { url, filename: requestedName, vodMode } = await parseBody(req, importUrlSchema);
 
-  const limits = planLimits(user.plan);
+  const limits = hostLimits();
 
   // A Twitch or Kick VOD is not downloaded here: it is hours long, and only
   // its best moments are ever needed. Its metadata is read and the worker
@@ -56,7 +55,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
     return importFromPlatform({ url, project, user, limits });
   }
 
-  const maxBytes = Math.min(limits.maxUploadBytes, env.MAX_UPLOAD_BYTES);
+  const maxBytes = limits.maxUploadBytes;
 
   const response = await safeFetch(url, {
     headers: { accept: 'video/*,application/octet-stream;q=0.9,*/*;q=0.5' },
@@ -128,7 +127,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
   source.on('data', (chunk: Buffer) => {
     received += chunk.length;
     if (received > maxBytes) {
-      guarded.destroy(new AppError('file_too_large', 'The remote file exceeded your plan’s size limit.'));
+      guarded.destroy(new AppError('file_too_large', 'The remote file exceeded UPLOAD_LIMIT_BYTES.'));
       source.destroy();
       return;
     }
@@ -192,7 +191,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
  * Bring in a video from YouTube and the other platforms yt-dlp handles.
  *
  * Metadata is read before anything is downloaded, so a video that is too long
- * for the plan costs a second rather than a gigabyte. The file lands in a temp
+ * costs a second rather than a gigabyte. The file lands in a temp
  * directory first: storage should only ever see a complete, sniffed file.
  */
 async function importFromPlatform({
@@ -203,8 +202,8 @@ async function importFromPlatform({
 }: {
   url: string;
   project: { id: string };
-  user: { id: string; plan: Plan };
-  limits: ReturnType<typeof planLimits>;
+  user: { id: string };
+  limits: HostLimits;
 }) {
   const platform = platformFor(url) ?? 'that site';
 
@@ -233,17 +232,17 @@ async function importFromPlatform({
   if (info.durationSec > limits.maxVideoDurationSec) {
     throw new AppError(
       'file_too_large',
-      `That video is ${Math.round(info.durationSec / 60)} minutes long; your plan allows up to ${Math.round(limits.maxVideoDurationSec / 60)}.`,
-      { action: 'Trim it before importing, or upgrade your plan.' },
+      `That video is ${Math.round(info.durationSec / 60)} minutes long; SOURCE_LIMIT_SEC in .env allows up to ${Math.round(limits.maxVideoDurationSec / 60)}.`,
+      { action: 'Trim it before importing, or raise SOURCE_LIMIT_SEC (0 = no limit).' },
     );
   }
 
-  const maxBytes = Math.min(limits.maxUploadBytes, env.MAX_UPLOAD_BYTES);
+  const maxBytes = limits.maxUploadBytes;
   if (info.filesizeBytes && info.filesizeBytes > maxBytes) {
     throw new AppError(
       'file_too_large',
-      'That video is larger than your plan allows.',
-      { action: 'Upgrade your plan, or download and trim it first.' },
+      'That video is larger than UPLOAD_LIMIT_BYTES in .env allows.',
+      { action: 'Raise UPLOAD_LIMIT_BYTES (0 = no limit), or download and trim it first.' },
     );
   }
 

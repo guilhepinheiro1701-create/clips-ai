@@ -17,8 +17,10 @@
  * before any moment is picked, and its tags go with each moment to the judge.
  *
  * Only keyframes are decoded, so even a long VOD is a few minutes of ffmpeg;
- * the cost is the model calls (one per sheet), which is why it is capped and
- * can be switched off.
+ * the cost is the model calls (one per sheet). So the sheets are watched the
+ * way a clipper with little time would — the stretches the other thermometers
+ * already find lively first — and the watch stops at a time budget
+ * (AI_WATCH_BUDGET_MIN). What was not watched reads as neutral, not boring.
  */
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
@@ -50,6 +52,8 @@ export interface WatchResult {
   frames: WatchFrame[];
   sheets: number;
   failedSheets: number;
+  /** Sheets left unwatched when the time budget ran out. */
+  skippedSheets: number;
   firstError: string | null;
 }
 
@@ -170,6 +174,10 @@ export async function watchStream(
     context?: string;
     signal?: AbortSignal;
     onProgress?: (fraction: number) => void;
+    /** How lively a stretch already looks (any scale); higher is watched first. */
+    priority?: (fromSec: number, toSec: number) => number;
+    /** Stop starting new sheets after this long. 0 or unset: no budget. */
+    budgetMs?: number;
   } = {},
 ): Promise<WatchResult> {
   const local = provider.id === 'ollama';
@@ -184,7 +192,13 @@ export async function watchStream(
     let firstError: string | null = null;
     let done = 0;
     let fatal = false;
-    const queue = sheets.map((file, k) => ({ file, k }));
+    let skipped = 0;
+    const startedAt = Date.now();
+    const overBudget = () => Boolean(options.budgetMs && options.budgetMs > 0 && Date.now() - startedAt > options.budgetMs);
+    const span = (k: number) => [timeOf(k * PER_SHEET), Math.min(durationSec, timeOf((k + 1) * PER_SHEET))] as const;
+    const queue = sheets.map((file, k) => ({ file, k, rank: options.priority ? options.priority(...span(k)) : 0 }));
+    // Liveliest first; ties (and no priority) keep the stream's order.
+    queue.sort((a, b) => b.rank - a.rank || a.k - b.k);
     const system = watchSystemPrompt();
 
     const run = async ({ file, k }: { file: string; k: number }) => {
@@ -218,27 +232,41 @@ export async function watchStream(
     };
     await Promise.all(
       Array.from({ length: Math.max(1, Math.min(local ? 1 : 4, queue.length)) }, async () => {
-        while (queue.length && !fatal) await run(queue.shift()!);
+        while (queue.length && !fatal) {
+          if (overBudget()) {
+            skipped += queue.length;
+            queue.length = 0;
+            options.onProgress?.(1);
+            break;
+          }
+          await run(queue.shift()!);
+        }
       }),
     );
-    if (fatal) failed = sheets.length - Math.ceil(frames.length / PER_SHEET);
+    if (fatal) failed = sheets.length - skipped - Math.ceil(frames.length / PER_SHEET);
     frames.sort((a, b) => a.t - b.t);
-    return { stepSec, frames, sheets: sheets.length, failedSheets: failed, firstError };
+    return { stepSec, frames, sheets: sheets.length, failedSheets: failed, skippedSheets: skipped, firstError };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
-/** The watch as a per-bin series (0-1), held between frames, for the timeline. */
+/**
+ * The watch as a per-bin series (0-1), held between frames, for the timeline.
+ * Stretches nobody watched (the budget ran out, or a sheet failed) get the
+ * median interest: unknown is not the same as dull.
+ */
 export function watchSeries(frames: WatchFrame[], stepSec: number, durationSec: number, binSec = 1): number[] | null {
   if (!frames.length) return null;
   const n = Math.max(1, Math.ceil(durationSec / binSec));
+  const sorted = frames.map((f) => f.interest).sort((a, b) => a - b);
+  const neutral = sorted[Math.floor((sorted.length - 1) / 2)];
   const out = new Array<number>(n).fill(0);
   let k = 0;
   for (let i = 0; i < n; i++) {
     const t = i * binSec;
     while (k + 1 < frames.length && Math.abs(frames[k + 1].t - t) <= Math.abs(frames[k].t - t)) k++;
-    out[i] = Math.abs(frames[k].t - t) <= stepSec ? frames[k].interest : 0;
+    out[i] = Math.abs(frames[k].t - t) <= stepSec ? frames[k].interest : neutral;
   }
   return out;
 }

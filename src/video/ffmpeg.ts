@@ -12,7 +12,8 @@ import os from 'node:os';
 import { env } from '@/lib/env';
 import type { MediaProbe, Scene } from '@/types';
 import { round } from '@/lib/utils';
-import { CommandError, commandExists, runCommand, type RunOptions } from './process';
+import { CommandCancelledError, CommandError, commandExists, runCommand, type RunOptions } from './process';
+import { encoderArgs, markHardwareFailed, pickEncoder, type VideoEncoder } from './encoder';
 
 export interface FfmpegProgress {
   /** Seconds of output produced so far. */
@@ -452,7 +453,8 @@ export async function createPreviewProxy(
   // clicked instead of on the previous keyframe seconds earlier.
   const keyframes = ['-g', '30', '-force_key_frames', 'expr:gte(t,n_forced*1)'];
 
-  const codecArgs =
+  const encoder = env.PREVIEW_CODEC === 'vp9' ? 'libx264' : await pickEncoder();
+  const codecArgs = (encoder: VideoEncoder) =>
     env.PREVIEW_CODEC === 'vp9'
       ? [
           '-c:v', 'libvpx-vp9',
@@ -467,12 +469,9 @@ export async function createPreviewProxy(
           '-b:a', '96k',
         ]
       : [
-          '-c:v', 'libx264',
-          '-preset', 'veryfast',
-          '-crf', '30',
-          '-profile:v', 'baseline',
-          '-level', '3.1',
-          '-pix_fmt', 'yuv420p',
+          // The graphics card when there is one (encoder.ts): the proxy is
+          // built while whisper has the CPU, so this is where it pays most.
+          ...encoderArgs(encoder, { quality: 'proxy' }),
           ...keyframes,
           // Moves the header to the front so the browser can start playing
           // before the whole file has arrived.
@@ -482,19 +481,27 @@ export async function createPreviewProxy(
           '-ar', '44100',
         ];
 
-  await runFfmpeg(
-    [
-      '-i', inputPath,
-      '-vf', scale,
-      ...codecArgs,
-      '-ac', '2',
-      outputPath,
-    ],
-    {
-      ...rest,
-      totalDurationSec: durationSec,
-      onProgress: onProgress ? (p) => onProgress(p.fraction) : undefined,
-      timeoutMs: 3 * 60 * 60 * 1000,
-    },
-  );
+  const run = (enc: VideoEncoder) =>
+    runFfmpeg(
+      [
+        '-i', inputPath,
+        '-vf', scale,
+        ...codecArgs(enc),
+        '-ac', '2',
+        outputPath,
+      ],
+      {
+        ...rest,
+        totalDurationSec: durationSec,
+        onProgress: onProgress ? (p) => onProgress(p.fraction) : undefined,
+        timeoutMs: 3 * 60 * 60 * 1000,
+      },
+    );
+  try {
+    await run(encoder);
+  } catch (err) {
+    if (encoder === 'libx264' || err instanceof CommandCancelledError || rest.signal?.aborted) throw err;
+    markHardwareFailed();
+    await run('libx264');
+  }
 }

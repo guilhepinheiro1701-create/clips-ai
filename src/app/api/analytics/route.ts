@@ -9,7 +9,6 @@ import { ClipStatus, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { json, route } from '@/lib/api';
 import { usageService, currentPeriod } from '@/services/usage';
-import { planLimits } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 
@@ -56,7 +55,6 @@ export const GET = route(async ({ user }) => {
     ]);
 
   const usage = await usageService.forPeriod(user.id);
-  const limits = planLimits(user.plan);
 
   const totalClips = clipAgg._count._all;
   const hasData = totalClips > 0 || projectCount > 0;
@@ -129,13 +127,11 @@ export const GET = route(async ({ user }) => {
     monthly: {
       period: currentPeriod(),
       videosProcessed: usage?.videosProcessed ?? 0,
-      videoLimit: limits.maxVideosPerMonth,
       clipsGenerated: usage?.clipsGenerated ?? 0,
       clipsExported: usage?.clipsExported ?? 0,
       minutesProcessed: usage?.minutesProcessed ?? 0,
       renderSeconds: usage?.renderSeconds ?? 0,
       storageBytes: Number(usage?.storageBytes ?? 0),
-      storageLimitBytes: limits.maxStorageBytes,
     },
     history: history
       .map((h) => ({

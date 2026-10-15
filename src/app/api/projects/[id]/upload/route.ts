@@ -13,10 +13,9 @@
 import { Readable } from 'node:stream';
 import { VideoSource, VideoStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
-import { env } from '@/lib/env';
 import { json, route } from '@/lib/api';
 import { AppError, errors } from '@/lib/errors';
-import { planLimits } from '@/lib/auth';
+import { hostLimits } from '@/lib/limits';
 import { getStorage, storageKeys } from '@/storage';
 import { requireOwnedProject } from '@/services/projects';
 import { sniffVideoMagic, validateUploadMetadata } from '@/services/video';
@@ -34,8 +33,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
     throw errors.conflict('An upload for this project is already in progress.');
   }
 
-  const limits = planLimits(user.plan);
-  const maxBytes = Math.min(limits.maxUploadBytes, env.MAX_UPLOAD_BYTES);
+  const maxBytes = hostLimits().maxUploadBytes;
 
   const filename = decodeURIComponent(req.headers.get('x-file-name') ?? '').trim();
   const contentType = req.headers.get('x-file-type') ?? req.headers.get('content-type') ?? '';

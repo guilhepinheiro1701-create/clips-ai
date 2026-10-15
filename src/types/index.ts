@@ -534,6 +534,8 @@ export interface RenderSpec {
    */
   sourceWidth?: number;
   sourceHeight?: number;
+  /** Output frame rate: 60 for a 60 fps source (RENDER_FPS=auto), else 30. */
+  fps?: number;
   /** Pauses cut out of the clip. Ranges are in source seconds. */
   pauses?: import('@/lib/pauses').PauseSettings | null;
 }
@@ -545,6 +547,8 @@ export interface RenderSpec {
 export interface Capabilities {
   ffmpeg: boolean;
   ffmpegVersion: string | null;
+  /** The H.264 encoder renders use: a GPU's (h264_nvenc, …) or libx264. */
+  videoEncoder: string | null;
   /** yt-dlp, for importing from YouTube and similar: where it was found, or what was tried. */
   ytdlp: {
     version: string | null;

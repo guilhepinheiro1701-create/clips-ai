@@ -194,8 +194,8 @@ winget install yt-dlp.yt-dlp   # Windows
 Without it those links are refused with an explanation, and uploading a file
 still works. `npm run doctor` says which you have.
 
-The metadata is read before anything downloads, so a video longer than your
-plan allows is refused in a second rather than after a gigabyte. Playlist links
+The metadata is read before anything downloads, so a video longer than
+`SOURCE_LIMIT_SEC` (when you set one) is refused in a second rather than after a gigabyte. Playlist links
 import the one video, not the list, and the download is capped at 1080p —
 the output is a vertical short, so 4K costs bandwidth for detail no viewer
 sees. Import content you own or have the rights to use.
@@ -385,6 +385,34 @@ detection model.
 
 ---
 
+## Speed
+
+Where the waiting goes, and what keeps it short:
+
+- **A stream VOD's chat and scan copy download at the same time**, and the
+  scan's sound and picture are read while the chat is still arriving.
+- **The browser preview and the scene/loudness pass run alongside
+  transcription** instead of before and after it.
+- **The graphics card encodes** clips and the preview when it can
+  (`RENDER_ENCODER=auto`: NVENC, AMF, Quick Sync or VideoToolbox, each tested
+  on a few frames first; libx264 otherwise, and after any GPU failure).
+  Settings → Media processing says which one is in use.
+- **Ollama keeps one context window and keeps the model loaded.** A change of
+  `num_ctx` makes Ollama reload the model, so the window only grows
+  (`OLLAMA_NUM_CTX` is the floor), and `OLLAMA_KEEP_ALIVE=30m` stops it
+  unloading while a run transcribes.
+- **whisper.cpp gets flash attention** (`-fa`) when its build has the flag and
+  does not already default to it. `LOCAL_WHISPER_BEAM_SIZE=1` roughly halves
+  CPU transcription time for a small accuracy cost; a `large-v3-turbo` model
+  is several times faster than `large-v3` at nearly the same accuracy.
+- **The AI watch has a time budget** (above).
+
+And on quality: VOD moments are fetched at the best rendition up to 1080p
+(no size budget); clips are encoded at CRF 20 (or the GPU's equivalent) with
+Lanczos scaling, 192 kb/s audio, and at 60 fps when the source is 60 fps
+(`RENDER_FPS`); each clip's edges are set on the breath before its first word
+and after its last (`src/ai/edges.ts`).
+
 ## How the interesting parts work
 
 ### Look
@@ -474,7 +502,10 @@ Chat is one thermometer. A stream moment is read from all of these, per second:
   contact sheets of 12 frames, told for each frame what the voice and chat
   were doing — and rates 0-10 how much it would stop there, with a tag ("death
   screen", "triple kill in kill feed", "streamer laughing"). One frame every
-  15 s on a hosted model (≤1200 frames), every 30–45 s on a local one.
+  15 s on a hosted model (≤1200 frames), every 30–45 s on a local one. It
+  watches the stretches the other thermometers find lively first and stops
+  at `AI_WATCH_BUDGET_MIN` (10 by default); what it did not watch counts as
+  neutral, not dull.
 - **Viewers**: clips viewers already made of the broadcast.
 
 They are fused into one **verdict line**: each feeds a channel (crowd, voice,
@@ -619,9 +650,11 @@ failing, so a busy hour does not drop a run to the built-in engine.
 FFMPEG_PATH="ffmpeg"
 FFPROBE_PATH="ffprobe"
 RENDER_CONCURRENCY="2"        # keep <= CPU cores
+RENDER_ENCODER="auto"         # GPU H.264 (nvenc / amf / qsv / videotoolbox) when it works, else libx264
+RENDER_FPS="auto"             # 60 fps out for a 60 fps source, else 30
 PREVIEW_CODEC="h264"          # or "vp9" for royalty-free WebM
-MAX_UPLOAD_BYTES="2147483648"
-MAX_VIDEO_DURATION_SEC="14400"
+UPLOAD_LIMIT_BYTES="0"        # optional guards; 0 = no limit (there are no plans)
+SOURCE_LIMIT_SEC="0"
 ```
 
 ### Workers
@@ -715,12 +748,12 @@ npm test
 - **Back up Postgres.** It holds transcripts, scores and every edit — the
   expensive parts to recompute.
 
-### Plans
+### Limits
 
-`FREE`, `PRO` and `BUSINESS` are defined in `src/lib/auth.ts` with per-plan
-limits enforced on upload size, monthly videos, storage and concurrency. No
-billing is wired up; adding it means setting `user.plan` from your provider's
-webhook.
+ClipForge is a personal tool: there are no plans, monthly quotas or storage
+caps. `UPLOAD_LIMIT_BYTES` and `SOURCE_LIMIT_SEC` are optional guards for a
+small disk (0 = no limit, the default; `src/lib/limits.ts`). The
+`MAX_UPLOAD_BYTES` / `MAX_VIDEO_DURATION_SEC` of older versions are ignored.
 
 ---
 
@@ -757,7 +790,5 @@ Stated plainly, because a README that oversells is worse than no README:
 - **Platform URLs** (YouTube, TikTok, Instagram) are rejected by design. They
   do not serve direct files, and downloading from them would require breaching
   their terms.
-- **Billing** is not implemented. The plan structure is there; the payment
-  provider is not.
 - **Email notifications** have a setting but no transport wired up; in-app
   notifications are fully functional.

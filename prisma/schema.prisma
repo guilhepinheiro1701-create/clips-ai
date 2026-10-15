@@ -106,6 +106,7 @@ model User {
   name         String
   passwordHash String
   role         UserRole @default(USER)
+  /// Unused: ClipForge has no plans. Kept so `prisma db push` needs no data loss.
   plan         Plan     @default(FREE)
   avatarColor  String   @default("#7c5cff")
   createdAt    DateTime @default(now())

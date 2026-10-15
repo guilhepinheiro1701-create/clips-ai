@@ -37,8 +37,7 @@ import { ErrorState } from '@/components/common/error-state';
 import { useTheme, type Theme } from '@/components/theme-provider';
 import { api, describeError } from '@/lib/client/api';
 import { useAsync } from '@/hooks/use-async';
-import { cn, formatBytes } from '@/lib/utils';
-import { PLAN_LABELS } from './plan-labels';
+import { cn } from '@/lib/utils';
 import { LearningCard } from './learning-card';
 import type { Capabilities } from '@/types';
 
@@ -56,7 +55,6 @@ interface SettingsData {
     id: string;
     name: string;
     email: string;
-    plan: string;
     avatarColor: string;
     createdAt: string;
   };
@@ -64,15 +62,7 @@ interface SettingsData {
 
 interface CapabilitiesData {
   capabilities: Capabilities;
-  limits: {
-    maxVideosPerMonth: number;
-    maxVideoDurationSec: number;
-    maxUploadBytes: number;
-    maxStorageBytes: number;
-    watermarkFree: boolean;
-    concurrentJobs: number;
-  };
-  plan: string;
+  limits: { maxUploadBytes: number | null; maxVideoDurationSec: number | null };
 }
 
 export function SettingsView() {
@@ -169,7 +159,6 @@ export function SettingsView() {
   }
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(data);
-  const planInfo = PLAN_LABELS[draft.account.plan] ?? PLAN_LABELS.FREE;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -206,7 +195,6 @@ export function SettingsView() {
                 Member since {new Date(draft.account.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
               </p>
             </div>
-            <Badge variant={draft.account.plan === 'FREE' ? 'muted' : 'default'}>{draft.account.plan}</Badge>
           </div>
 
           <div className="space-y-1.5">
@@ -217,19 +205,6 @@ export function SettingsView() {
               onChange={(e) => setDraft({ ...draft, account: { ...draft.account, name: e.target.value } })}
               maxLength={80}
             />
-          </div>
-
-          <div className="rounded-lg border border-border p-3">
-            <p className="text-sm font-medium">{planInfo.label}</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{planInfo.description}</p>
-            {caps && (
-              <ul className="mt-2 grid gap-1 text-xs text-muted-foreground sm:grid-cols-2">
-                <li>{caps.limits.maxVideosPerMonth} videos per month</li>
-                <li>{formatBytes(caps.limits.maxUploadBytes)} per upload</li>
-                <li>{formatBytes(caps.limits.maxStorageBytes)} storage</li>
-                <li>{caps.limits.concurrentJobs} concurrent job{caps.limits.concurrentJobs === 1 ? '' : 's'}</li>
-              </ul>
-            )}
           </div>
         </CardContent>
       </Card>
@@ -363,7 +338,9 @@ export function SettingsView() {
               value={caps.capabilities.ffmpegVersion?.replace('ffmpeg version ', '').split(' ')[0] ?? 'Not installed'}
               detail={
                 caps.capabilities.ffmpeg
-                  ? 'ffmpeg is available — rendering and reframing work.'
+                  ? caps.capabilities.videoEncoder && caps.capabilities.videoEncoder !== 'libx264'
+                    ? `ffmpeg is available. Clips are encoded on the graphics card (${caps.capabilities.videoEncoder}).`
+                    : 'ffmpeg is available. Clips are encoded on the CPU (libx264) — no working GPU encoder was found.'
                   : 'Install ffmpeg or set FFMPEG_PATH. Without it, videos cannot be processed.'
               }
             />

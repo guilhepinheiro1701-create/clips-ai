@@ -50,9 +50,16 @@ const schema = z.object({
 
   FFMPEG_PATH: str('ffmpeg'),
   FFPROBE_PATH: str('ffprobe'),
-  MAX_UPLOAD_BYTES: num(2 * 1024 * 1024 * 1024),
-  MAX_VIDEO_DURATION_SEC: num(4 * 60 * 60),
+  // 0 = no limit (src/lib/limits.ts). These replace MAX_UPLOAD_BYTES and
+  // MAX_VIDEO_DURATION_SEC, which are ignored: old .env files carry the 2 GiB /
+  // 4 h values those had back when there were plans.
+  UPLOAD_LIMIT_BYTES: num(0),
+  SOURCE_LIMIT_SEC: num(0),
   RENDER_CONCURRENCY: num(2),
+  // auto | libx264 | nvenc | amf | qsv | videotoolbox (src/video/encoder.ts).
+  RENDER_ENCODER: str('auto'),
+  // Output frame rate: auto keeps 60 fps for a 60 fps source, else 30.
+  RENDER_FPS: z.enum(['auto', '30', '60']).default('auto'),
   PREVIEW_CODEC: z.enum(['h264', 'vp9']).default('h264'),
   PREVIEW_MAX_WIDTH: num(854),
 
@@ -74,6 +81,15 @@ const schema = z.object({
   OLLAMA_BASE_URL: str('http://127.0.0.1:11434'),
   OLLAMA_MODEL: str(),
   OLLAMA_TIMEOUT_MS: num(300_000),
+  // Smallest context window asked for; it only ever grows from here (see
+  // ollama.ts — a new size makes Ollama reload the model).
+  OLLAMA_NUM_CTX: num(8192),
+  // Minutes the AI may spend watching a stream (liveliest stretches first).
+  // 0 = watch all of it.
+  AI_WATCH_BUDGET_MIN: num(10),
+  // How long Ollama keeps the model loaded between calls. A run spends
+  // minutes transcribing between AI steps; the 5-minute default unloads it.
+  OLLAMA_KEEP_ALIVE: str('30m'),
 
   TRANSCRIPTION_PROVIDER: z.enum(['auto', 'openai', 'deepgram', 'local', 'demo']).default('auto'),
   OPENAI_TRANSCRIBE_MODEL: str('whisper-1'),

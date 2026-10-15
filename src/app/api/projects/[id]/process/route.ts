@@ -4,7 +4,6 @@ import { json, route } from '@/lib/api';
 import { AppError, errors } from '@/lib/errors';
 import { createProcessingJob } from '@/services/jobs';
 import { requireOwnedProject } from '@/services/projects';
-import { usageService } from '@/services/usage';
 import { getCapabilities } from '@/ai/registry';
 
 export const runtime = 'nodejs';
@@ -31,8 +30,6 @@ export const POST = route<{ id: string }>(async ({ user, params }) => {
       action: 'Install ffmpeg, or set FFMPEG_PATH to its location, then try again.',
     });
   }
-
-  await usageService.assertCanProcessVideo(user.id, user.plan);
 
   // Two clicks on "Start analysis" must not queue two pipelines. The unique
   // dedupe key makes the second call return the first job.

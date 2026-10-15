@@ -187,6 +187,8 @@ beforeAll(async () => {
   // A stand-in model: keeps every moment, opens two lines before the peak.
   ollama = createServer((req, res) => {
     if (req.url === '/api/tags') return void res.end(JSON.stringify({ models: [{ name: 'test' }] }));
+    // A text model: no "vision" capability, so nobody watches the stream.
+    if (req.url === '/api/show') return void res.end(JSON.stringify({ capabilities: ['completion'] }));
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {

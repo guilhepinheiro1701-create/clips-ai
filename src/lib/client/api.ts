@@ -197,7 +197,6 @@ function titleForCode(code: string): string {
     transcription_failed: 'Transcription failed',
     ai_unavailable: 'AI unavailable',
     render_failed: 'Render failed',
-    quota_exceeded: 'Plan limit reached',
     network_error: 'Connection problem',
     timeout: 'Request timed out',
   };

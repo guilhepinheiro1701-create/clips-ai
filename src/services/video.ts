@@ -9,6 +9,7 @@ import { VideoStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
+import { hostLimits } from '@/lib/limits';
 import { getStorage, storageKeys } from '@/storage';
 import { createPreviewProxy, extractAudio, extractFrame, hasFfmpeg, probeMedia } from '@/video/ffmpeg';
 import { CommandCancelledError } from '@/video/process';
@@ -96,7 +97,7 @@ export function validateUploadMetadata(
     return {
       ok: false,
       code: 'file_too_large',
-      message: `The file is larger than the ${gb} GB limit for your plan.`,
+      message: `The file is larger than the ${gb} GB limit set by UPLOAD_LIMIT_BYTES.`,
     };
   }
 
@@ -138,12 +139,12 @@ export class VideoService {
         });
       }
 
-      const maxDuration = options.maxDurationSec ?? env.MAX_VIDEO_DURATION_SEC;
+      const maxDuration = options.maxDurationSec ?? hostLimits().maxVideoDurationSec;
       if (probe.durationSec > maxDuration) {
         throw new AppError(
           'video_too_long',
           `The video is ${Math.round(probe.durationSec / 60)} minutes long, above the ${Math.round(maxDuration / 60)} minute limit.`,
-          { action: 'Trim the source video, or raise MAX_VIDEO_DURATION_SEC.' },
+          { action: 'Trim the source video, or raise SOURCE_LIMIT_SEC.' },
         );
       }
 

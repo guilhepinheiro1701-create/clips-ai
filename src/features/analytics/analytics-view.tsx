@@ -16,14 +16,12 @@ import {
   Clock,
   Download,
   FolderKanban,
-  HardDrive,
   Plus,
   Sparkles,
   Video,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Progress } from '@/components/ui/progress';
 import { StatCardSkeleton, Skeleton } from '@/components/ui/skeleton';
 import { PageHeader } from '@/components/common/page-header';
 import { EmptyState } from '@/components/common/empty-state';
@@ -42,7 +40,7 @@ const ClipLengthChart = dynamic(() => import('./charts').then((m) => m.ClipLengt
 const MonthlyCharts = dynamic(() => import('./charts').then((m) => m.MonthlyCharts), { ssr: false, loading: chartFallback });
 import { api, describeError } from '@/lib/client/api';
 import { localFileUrl } from '@/lib/client/media';
-import { cn, formatBytes, formatDuration, formatNumber, percent } from '@/lib/utils';
+import { formatBytes, formatDuration, formatNumber } from '@/lib/utils';
 
 interface AnalyticsData {
   hasData: boolean;
@@ -61,13 +59,11 @@ interface AnalyticsData {
   monthly: {
     period: string;
     videosProcessed: number;
-    videoLimit: number;
     clipsGenerated: number;
     clipsExported: number;
     minutesProcessed: number;
     renderSeconds: number;
     storageBytes: number;
-    storageLimitBytes: number;
   };
   history: Array<{
     period: string;
@@ -183,23 +179,13 @@ export function AnalyticsView() {
         <Card>
           <CardHeader className="pb-4">
             <CardTitle>This month</CardTitle>
-            <CardDescription>Billing period {monthly.period}</CardDescription>
+            <CardDescription>{monthly.period}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-5">
-            <UsageBar
-              icon={Video}
-              label="Videos processed"
-              value={monthly.videosProcessed}
-              max={monthly.videoLimit}
-              format={(v) => String(v)}
-            />
-            <UsageBar
-              icon={HardDrive}
-              label="Storage used"
-              value={monthly.storageBytes}
-              max={monthly.storageLimitBytes}
-              format={formatBytes}
-            />
+            <div className="grid grid-cols-2 gap-4">
+              <MiniStat label="Videos processed" value={formatNumber(monthly.videosProcessed)} />
+              <MiniStat label="Storage used" value={formatBytes(monthly.storageBytes)} />
+            </div>
 
             <div className="grid grid-cols-3 gap-4 border-t border-border pt-4">
               <MiniStat label="Clips made" value={formatNumber(monthly.clipsGenerated)} />
@@ -328,37 +314,6 @@ function Stat({
         </div>
       </MagicCard>
     </BlurFade>
-  );
-}
-
-function UsageBar({
-  icon: Icon,
-  label,
-  value,
-  max,
-  format,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  value: number;
-  max: number;
-  format: (value: number) => string;
-}) {
-  const pct = percent(value, max);
-  return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between text-sm">
-        <span className="inline-flex items-center gap-2 text-muted-foreground">
-          <Icon className="size-3.5" />
-          {label}
-        </span>
-        <span className="tabular">
-          <span className="font-medium">{format(value)}</span>
-          <span className="text-muted-foreground"> / {format(max)}</span>
-        </span>
-      </div>
-      <Progress value={pct} indicatorClassName={cn(pct >= 90 && 'bg-destructive bg-none')} />
-    </div>
   );
 }
 

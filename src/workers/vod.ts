@@ -15,14 +15,14 @@
  * Each step saves what it found on the Video row, so a retry resumes after
  * the last step that finished instead of reading eight hours of chat again.
  */
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { VideoStatus, type Plan } from '@prisma/client';
+import { VideoStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
-import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
-import { planLimits } from '@/lib/auth';
+import { env } from '@/lib/env';
+import { hostLimits, NO_LIMIT } from '@/lib/limits';
 import { logJob, skipStep } from '@/services/jobs';
 import { getStorage, storageKeys } from '@/storage';
 import type { ProcessingOptions } from '@/types';
@@ -44,7 +44,7 @@ import { step, type PipelineContext } from './steps';
 
 export interface VodStepsInput {
   ctx: PipelineContext;
-  project: { id: string; userId: string; name: string; user: { plan: Plan } };
+  project: { id: string; userId: string; name: string };
   videoId: string;
   options: ProcessingOptions;
   noteDegraded: (reason: string) => Promise<void>;
@@ -62,7 +62,7 @@ async function loadState(videoId: string): Promise<VodState> {
 }
 
 export async function runVodSteps(input: VodStepsInput): Promise<void> {
-  const { ctx, project, videoId, options, noteDegraded } = input;
+  const { ctx, videoId } = input;
 
   // A VOD whose moments are already downloaded is being re-analysed: the
   // stream is not read again. (Deleting the project and importing again is
@@ -78,6 +78,69 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
     }
     return;
   }
+
+  // The scan copy does not need the chat. It is fetched — and its sound and
+  // picture read — while the chat replay downloads, instead of after it:
+  // two network-bound jobs and a CPU-bound one overlap rather than queue.
+  const scanDone =
+    (await prisma.jobStep.findUnique({ where: { jobId_key: { jobId: ctx.jobId, key: 'vod_scan' } }, select: { status: true } }))
+      ?.status === 'COMPLETED';
+  const prefetch = scanDone ? null : prefetchScan(initial, ctx.signal);
+  try {
+    await runChatAndScan(input, prefetch);
+  } finally {
+    if (prefetch) {
+      await prefetch.result.catch(() => undefined);
+      await rm(prefetch.dir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+
+  await runDownload(input);
+}
+
+interface ScanRead {
+  scan: { path: string; sizeBytes: number; hasVideo: boolean };
+  audio: Awaited<ReturnType<typeof measureAudio>>;
+  pictures: Awaited<ReturnType<typeof measureVisual>> | null;
+  fetchMs: number;
+  measureMs: number;
+}
+
+interface ScanPrefetch {
+  dir: string;
+  /** Rejects with what went wrong; the scan step decides what that means. */
+  result: Promise<ScanRead>;
+  /** Where progress goes: nowhere until the scan step is running. */
+  sink: { report: (fraction: number) => void };
+}
+
+function prefetchScan(state: VodState, signal: AbortSignal): ScanPrefetch {
+  const dir = path.join(os.tmpdir(), `clipforge-vodscan-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  const sink = { report: (_fraction: number) => {} };
+  const result = (async (): Promise<ScanRead> => {
+    await mkdir(dir, { recursive: true });
+    const fetchedAt = Date.now();
+    const scan = await downloadVodScan(state.info, state.mode, dir, { signal, onProgress: (f) => sink.report(f * 0.5) });
+    const fetchMs = Date.now() - fetchedAt;
+    // Sound and picture are read at the same time: two ffmpeg passes over
+    // the same file, each on its own core, instead of one after the other.
+    const measuredAt = Date.now();
+    const [audio, pictures] = await Promise.all([
+      measureAudio(scan.path, { signal, durationSec: state.info.durationSec, onProgress: (f) => sink.report(0.5 + f * 0.15) }),
+      // The picture is a supporting signal: a scan without a video track
+      // (an audio-only rendition) still works.
+      scan.hasVideo ? measureVisual(scan.path, { signal }).catch(() => null) : Promise.resolve(null),
+    ]);
+    return { scan, audio, pictures, fetchMs, measureMs: Date.now() - measuredAt };
+  })();
+  // Handled by whoever awaits it; this only keeps an early failure from
+  // surfacing as an unhandled rejection while the chat is still being read.
+  result.catch(() => undefined);
+  return { dir, result, sink };
+}
+
+async function runChatAndScan(input: VodStepsInput, prefetch: ScanPrefetch | null): Promise<void> {
+  const { ctx, project, videoId, options, noteDegraded } = input;
 
   // --- Chat ------------------------------------------------------------------
   await step(ctx, 'vod_chat', async (report) => {
@@ -143,7 +206,8 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
   // --- Scan ------------------------------------------------------------------
   await step(ctx, 'vod_scan', async (report) => {
     const state = await loadState(videoId);
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-vodscan-'));
+    // Started before the chat step (see runVodSteps); usually done by now.
+    const pending = prefetch ?? prefetchScan(state, ctx.signal);
     try {
       let loudness: number[] | null = null;
       let voice: { bright: number[]; bursts: number[]; voiced: number[] } | null = null;
@@ -160,25 +224,9 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
           watch,
         });
       try {
-        const fetchedAt = Date.now();
-        const scan = await downloadVodScan(state.info, state.mode, dir, {
-          signal: ctx.signal,
-          onProgress: (f) => void report(f * 0.5),
-        });
-        await logJob(ctx.jobId, 'info', `Fetched the low-quality scan copy (${Math.round(scan.sizeBytes / 1024 / 1024)} MB) in ${Math.max(1, Math.round((Date.now() - fetchedAt) / 60000))} min.`, 'vod_scan');
-        // Sound and picture are read at the same time: two ffmpeg passes over
-        // the same file, each on its own core, instead of one after the other.
-        const measuredAt = Date.now();
-        const [audio, pictures] = await Promise.all([
-          measureAudio(scan.path, {
-            signal: ctx.signal,
-            durationSec: state.info.durationSec,
-            onProgress: (f) => void report(0.5 + f * 0.15),
-          }),
-          // The picture is a supporting signal: a scan without a video track
-          // (an audio-only rendition) still works.
-          scan.hasVideo ? measureVisual(scan.path, { signal: ctx.signal }).catch(() => null) : Promise.resolve(null),
-        ]);
+        pending.sink.report = (f) => void report(f);
+        const { scan, audio, pictures, fetchMs, measureMs } = await pending.result;
+        await logJob(ctx.jobId, 'info', `Fetched the low-quality scan copy (${Math.round(scan.sizeBytes / 1024 / 1024)} MB) in ${Math.max(1, Math.round(fetchMs / 60000))} min, alongside the chat.`, 'vod_scan');
         loudness = audio.loudness;
         voice = { bright: audio.bright, bursts: audio.bursts, voiced: audio.voiced };
         visual = pictures;
@@ -186,7 +234,7 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
         await logJob(
           ctx.jobId,
           'info',
-          `Read the voice (loudness, screams, laughter-like bursts, speech)${visual ? ' and the picture' : ''} of ${Math.round(state.info.durationSec / 60)} min of stream in ${Math.max(1, Math.round((Date.now() - measuredAt) / 1000))}s.`,
+          `Read the voice (loudness, screams, laughter-like bursts, speech)${visual ? ' and the picture' : ''} of ${Math.round(state.info.durationSec / 60)} min of stream in ${Math.max(1, Math.round(measureMs / 1000))}s.`,
           'vod_scan',
         );
 
@@ -206,10 +254,20 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
             );
           } else {
             const prelim = timelineOf(null);
-            const ears = earsFor(prelim, measureLag(prelim).lagSec, state.info.chapters);
+            const prelimLag = measureLag(prelim).lagSec;
+            const ears = earsFor(prelim, prelimLag, state.info.chapters);
+            // What chat, voice and picture already call lively is watched first.
+            const prelimHype = hypeCurve(prelim, prelimLag, state.info.chapters).hype;
+            const priority = (from: number, to: number) => {
+              let best = 0;
+              for (let i = Math.floor(from / prelim.binSec); i <= Math.min(prelimHype.length - 1, Math.ceil(to / prelim.binSec)); i++) best = Math.max(best, prelimHype[i]);
+              return best;
+            };
             const watchedAt = Date.now();
             const watched = await watchStream(provider, scan.path, state.info.durationSec, {
               ears,
+              priority,
+              budgetMs: env.AI_WATCH_BUDGET_MIN * 60_000,
               signal: ctx.signal,
               onProgress: (f) => void report(0.65 + f * 0.3),
             });
@@ -220,6 +278,14 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
                 ctx.jobId,
                 'info',
                 `${provider.label} watched the stream (${watched.frames.length} frames, one every ${watched.stepSec}s, in ${Math.max(1, Math.round((Date.now() - watchedAt) / 60000))} min) and flagged ${flagged} spot${flagged === 1 ? '' : 's'} worth a look.`,
+                'vod_scan',
+              );
+            }
+            if (watched.skippedSheets) {
+              await logJob(
+                ctx.jobId,
+                'info',
+                `Watched the liveliest ${watched.sheets - watched.skippedSheets} of ${watched.sheets} stretches within the ${env.AI_WATCH_BUDGET_MIN}-min budget (AI_WATCH_BUDGET_MIN); the rest count as neutral.`,
                 'vod_scan',
               );
             }
@@ -300,22 +366,33 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
       );
       await report(1);
     } finally {
-      await rm(dir, { recursive: true, force: true }).catch(() => {});
+      // The prefetch's folder is the caller's to remove; one made here is ours.
+      if (!prefetch) {
+        await pending.result.catch(() => undefined);
+        await rm(pending.dir, { recursive: true, force: true }).catch(() => {});
+      }
     }
   });
+}
+
+async function runDownload(input: VodStepsInput): Promise<void> {
+  const { ctx, project, videoId, noteDegraded } = input;
 
   // --- Download --------------------------------------------------------------
   await step(ctx, 'vod_download', async (report) => {
     const state = await loadState(videoId);
-    const limits = planLimits(project.user.plan);
-    const budgetBytes = Math.min(limits.maxUploadBytes, env.MAX_UPLOAD_BYTES);
+    const limits = hostLimits();
+    // The moments are fetched at the best rendition up to 1080p: the upload
+    // cap guards uploads, and a smaller rendition is a worse clip, not a
+    // smaller disk.
+    const budgetBytes = NO_LIMIT;
     // Room either side of each moment, so the transcript can find a clean
     // start and the editor can stretch a clip without fetching anything.
     // Past this, the editor fetches more of the stream on demand.
     const pad = state.mode === 'long' ? { before: 60, after: 60 } : { before: 90, after: 60 };
-    const maxSourceSec = Math.min(limits.maxVideoDurationSec, env.MAX_VIDEO_DURATION_SEC);
+    const maxSourceSec = limits.maxVideoDurationSec;
 
-    // Strongest first, until the plan's duration allowance is used up.
+    // Strongest first, until SOURCE_LIMIT_SEC (when set) is used up.
     const byStrength = [...state.moments].sort((a, b) => b.strength - a.strength);
     const kept: typeof state.moments = [];
     let total = 0;
@@ -332,7 +409,7 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
     }
     if (kept.length < state.moments.length) {
       await noteDegraded(
-        `Downloaded ${kept.length} of ${state.moments.length} moments: your plan allows ${Math.round(maxSourceSec / 60)} minutes of source video per project.`,
+        `Downloaded ${kept.length} of ${state.moments.length} moments: SOURCE_LIMIT_SEC allows ${Math.round(maxSourceSec / 60)} minutes of source video per project (0 = no limit).`,
       );
     }
     const planned = planSections(kept, state.info.durationSec, pad);
@@ -363,7 +440,7 @@ export async function runVodSteps(input: VodStepsInput): Promise<void> {
       const stored = await getStorage().putFile(key, joined, 'video/mp4');
       state.sections = sections;
       state.quality = { selector: quality.selector, height: quality.height };
-      // Moments that were not downloaded (plan limit) are not clips.
+      // Moments that were not downloaded (SOURCE_LIMIT_SEC) are not clips.
       state.moments = state.moments.filter((m) => sections.some((s) => s.momentIds.includes(m.id)));
       await prisma.video.update({
         where: { id: videoId },

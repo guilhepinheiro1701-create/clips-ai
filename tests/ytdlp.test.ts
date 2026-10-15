@@ -153,7 +153,7 @@ describe('downloading', () => {
     expect([...seen].sort((a, b) => a - b)).toEqual(seen);
   });
 
-  it('caps the download at the plan limit, in the downloader itself', async () => {
+  it('caps the download at UPLOAD_LIMIT_BYTES, in the downloader itself', async () => {
     const out = `/tmp/ytdlp-dl-args-${Date.now()}.json`;
     process.env.FAKE_YTDLP_ARGS_OUT = out;
     try {
@@ -176,7 +176,7 @@ describe('downloading', () => {
     process.env.FAKE_YTDLP_BYTES = '90000000';
     const err = await downloadRemoteVideo(YT, { maxBytes: 1_000_000 }).catch((e) => e);
     expect(err).toBeInstanceOf(YtDlpError);
-    expect(err.message).toMatch(/larger than your plan/i);
+    expect(err.message).toMatch(/larger than UPLOAD_LIMIT_BYTES/i);
   });
 
   it('ignores the leftover .part file when picking the result', async () => {

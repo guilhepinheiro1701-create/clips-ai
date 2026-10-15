@@ -1,0 +1,101 @@
+/**
+ * The last half-second at each end of a cut.
+ *
+ * Everything upstream places a clip on sentences: transcript lines, speech
+ * pauses, scene cuts. Those are accurate to a few hundred milliseconds — and a
+ * few hundred milliseconds is exactly the difference between a clip that
+ * opens on a clean breath and one that opens on "—ly the best", or ends with
+ * the next word's first syllable. An editor fixes this by eye on the
+ * waveform; this does the same with the word timings and the loudness
+ * envelope:
+ *
+ *   - the clip starts in the quietest moment of the short gap before its
+ *     first word (never earlier than the end of the word before it), and
+ *   - ends in the quietest moment of the gap after its last word (never later
+ *     than the start of the word after it).
+ *
+ * A clip that begins or ends mid-word takes in that word when it is nearly
+ * all inside, and leaves it out otherwise. Edges only move a little; a window
+ * with no words near an edge keeps that edge as it was.
+ */
+import type { EnergyEnvelope } from '@/video/audio-energy';
+import { energyAt } from '@/video/audio-energy';
+import { round } from '@/lib/utils';
+import type { TranscriptSegmentData, TranscriptWord } from '@/types';
+
+/** Longest silence kept in front of the first word / after the last. */
+const LEAD_IN = 0.35;
+const TAIL_OUT = 0.45;
+/** A word cut by the edge is taken in whole when at most this much of it is outside. */
+const TAKE_WORD = 0.6;
+
+/** Every word with a timing, in order, from the segments overlapping [from, to]. */
+export function wordsBetween(segments: TranscriptSegmentData[], from: number, to: number): TranscriptWord[] {
+  const out: TranscriptWord[] = [];
+  for (const seg of segments) {
+    if (seg.end < from || seg.start > to || !seg.words?.length) continue;
+    for (const w of seg.words) if (w.e > from && w.s < to && w.e > w.s) out.push(w);
+  }
+  return out.sort((a, b) => a.s - b.s);
+}
+
+/** The quietest instant in [lo, hi]; ties go to `prefer`'s side. */
+function valley(energy: EnergyEnvelope, lo: number, hi: number, prefer: 'early' | 'late'): number {
+  const step = 1 / energy.hz;
+  let best = prefer === 'late' ? hi : lo;
+  let bestV = Infinity;
+  for (let t = lo; t <= hi + 1e-9; t += step) {
+    const v = energyAt(energy, t);
+    if (v < bestV - 1e-6 || (prefer === 'late' && Math.abs(v - bestV) <= 1e-6)) {
+      bestV = v;
+      best = t;
+    }
+  }
+  return best;
+}
+
+export function settleEdges(
+  window: { start: number; end: number },
+  words: TranscriptWord[],
+  energy: EnergyEnvelope | undefined,
+  bounds: { start: number; end: number },
+): { start: number; end: number } {
+  if (!words.length) return window;
+  let { start, end } = window;
+
+  // --- Start: the first word heard, entered from the quiet before it.
+  let i = words.findIndex((w) => w.e > start + 0.05);
+  if (i >= 0 && words[i].s < start - 0.02 && start - words[i].s > TAKE_WORD) i++; // mostly cut off: skip it
+  const first = i >= 0 ? words[i] : undefined;
+  if (first && first.s < end - 1 && Math.abs(first.s - start) <= 1.5) {
+    const previousEnd = i > 0 ? words[i - 1].e : first.s - LEAD_IN;
+    const lo = Math.max(bounds.start, previousEnd, first.s - LEAD_IN);
+    const hi = Math.max(lo, first.s - 0.02);
+    start = energy ? valley(energy, lo, hi, 'late') : Math.max(lo, first.s - 0.15);
+  }
+
+  // --- End: the last word heard, left through the quiet after it.
+  let j = -1;
+  for (let k = words.length - 1; k >= 0; k--) {
+    if (words[k].s < end - 0.05) {
+      j = k;
+      break;
+    }
+  }
+  if (j >= 0 && words[j].e > end + 0.02 && words[j].e - end > TAKE_WORD) j--; // mostly outside: end before it
+  const last = j >= 0 ? words[j] : undefined;
+  if (last && last.e > start + 1 && Math.abs(last.e - end) <= 1.5) {
+    const nextStart = j + 1 < words.length ? words[j + 1].s : last.e + TAIL_OUT;
+    const lo = Math.min(bounds.end, last.e + 0.03);
+    const hi = Math.max(lo, Math.min(bounds.end, nextStart, last.e + TAIL_OUT));
+    end = energy ? valley(energy, lo, hi, 'early') : Math.min(hi, last.e + 0.2);
+  }
+
+  start = Math.max(bounds.start, start);
+  end = Math.min(bounds.end, end);
+  // Small moves only: anything that changed the clip's length a lot is a
+  // misread of the timings, not a better edge.
+  const before = window.end - window.start;
+  if (end - start < Math.max(1, before - 3) || end - start > before + 3) return window;
+  return { start: round(start, 3), end: round(end, 3) };
+}

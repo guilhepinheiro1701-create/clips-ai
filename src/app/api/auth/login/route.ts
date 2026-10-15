@@ -46,5 +46,5 @@ export const POST = publicRoute(async ({ req }) => {
 
   await createSession(user.id);
 
-  return json({ user: { id: user.id, name: user.name, email: user.email, plan: user.plan } });
+  return json({ user: { id: user.id, name: user.name, email: user.email } });
 }, { rateLimit: 'auth' });

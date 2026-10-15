@@ -10,6 +10,7 @@ import { ytDlpImpersonation, ytDlpStatus } from '@/video/ytdlp';
 import { env } from '@/lib/env';
 import type { Capabilities } from '@/types';
 import { getFfmpegVersion } from '@/video/ffmpeg';
+import { pickEncoder } from '@/video/encoder';
 import { HeuristicProvider } from './providers/heuristic';
 import { OpenAIProvider } from './providers/openai';
 import { AnthropicProvider } from './providers/anthropic';
@@ -90,6 +91,7 @@ export async function getCapabilities(force = false): Promise<Capabilities> {
   }
 
   const [ffmpegVersion, ytdlp, impersonate] = await Promise.all([getFfmpegVersion(), ytDlpStatus(), ytDlpImpersonation()]);
+  const videoEncoder = ffmpegVersion ? await pickEncoder() : null;
   const { provider: ai } = resolveAIProvider();
   const { provider: transcription } = resolveTranscriptionProvider();
 
@@ -133,6 +135,7 @@ export async function getCapabilities(force = false): Promise<Capabilities> {
     },
     ffmpeg: Boolean(ffmpegVersion),
     ffmpegVersion,
+    videoEncoder,
     storage: env.STORAGE_DRIVER,
     aiProvider: ai.id,
     aiConfigured,

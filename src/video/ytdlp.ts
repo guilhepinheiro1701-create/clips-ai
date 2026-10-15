@@ -381,7 +381,7 @@ export async function downloadRemoteVideo(
     '--progress',
     // Only a real path: see ffmpegLocationFor for what a bare name does.
     ...((loc) => (loc ? ['--ffmpeg-location', loc] : []))(ffmpegLocationFor(env.FFMPEG_PATH)),
-    '--max-filesize', String(options.maxBytes),
+    ...(options.maxBytes < Number.MAX_SAFE_INTEGER ? ['--max-filesize', String(options.maxBytes)] : []),
     '-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b',
     '--merge-output-format', 'mp4',
     '-o', path.join(dir, 'source.%(ext)s'),
@@ -410,7 +410,7 @@ export async function downloadRemoteVideo(
     await cleanup();
     // yt-dlp exits 0 when it skips a file for being over --max-filesize.
     throw new YtDlpError(
-      'The video is larger than your plan allows, so nothing was downloaded.',
+      'The video is larger than UPLOAD_LIMIT_BYTES allows, so nothing was downloaded.',
       'failed',
     );
   }
@@ -424,7 +424,7 @@ export async function downloadRemoteVideo(
 
   if (chosen.size > options.maxBytes) {
     await cleanup();
-    throw new YtDlpError('The downloaded video is larger than your plan allows.', 'failed');
+    throw new YtDlpError('The downloaded video is larger than UPLOAD_LIMIT_BYTES allows.', 'failed');
   }
 
   return {

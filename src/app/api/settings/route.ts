@@ -13,7 +13,7 @@ export const GET = route(async ({ user }) => {
     }),
     prisma.user.findUniqueOrThrow({
       where: { id: user.id },
-      select: { id: true, name: true, email: true, plan: true, avatarColor: true, createdAt: true },
+      select: { id: true, name: true, email: true, avatarColor: true, createdAt: true },
     }),
   ]);
   return json({ settings, account });
@@ -33,11 +33,11 @@ export const PATCH = route(async ({ req, user }) => {
       ? prisma.user.update({
           where: { id: user.id },
           data: { name },
-          select: { id: true, name: true, email: true, plan: true, avatarColor: true, createdAt: true },
+          select: { id: true, name: true, email: true, avatarColor: true, createdAt: true },
         })
       : prisma.user.findUniqueOrThrow({
           where: { id: user.id },
-          select: { id: true, name: true, email: true, plan: true, avatarColor: true, createdAt: true },
+          select: { id: true, name: true, email: true, avatarColor: true, createdAt: true },
         }),
   ]);
 

@@ -24,6 +24,34 @@ interface WhisperCppJson {
   }>;
 }
 
+/**
+ * Flash attention: a large speed-up on a GPU build of whisper.cpp and a
+ * smaller one on a CPU build, with the same output. Builds from 1.8 have it
+ * on already (and offer `--no-flash-attn`); 1.7.x builds have it off behind
+ * `-fa`; older ones do not know the flag at all and would refuse to run if
+ * given it. So the binary's own help decides, once per binary.
+ */
+const flashAttention = new Map<string, Promise<boolean>>();
+
+export function wantsFlashFlag(help: string): boolean {
+  return /--flash-attn\b/.test(help) && !/--no-flash-attn\b/.test(help);
+}
+
+function needsFlashFlag(binary: string): Promise<boolean> {
+  let known = flashAttention.get(binary);
+  if (!known) {
+    let help = '';
+    const collect = (chunk: string) => {
+      help += chunk;
+    };
+    known = runCommand(binary, ['-h'], { timeoutMs: 15_000, onStdout: collect, onStderr: collect })
+      .catch(() => undefined)
+      .then(() => wantsFlashFlag(help));
+    flashAttention.set(binary, known);
+  }
+  return known;
+}
+
 export class LocalWhisperProvider implements TranscriptionProvider {
   readonly id = 'local';
   readonly label = 'Local whisper.cpp';
@@ -70,6 +98,7 @@ export class LocalWhisperProvider implements TranscriptionProvider {
       args.push('-bs', String(env.LOCAL_WHISPER_BEAM_SIZE), '-bo', String(env.LOCAL_WHISPER_BEAM_SIZE));
     }
     if (req.language && req.language !== 'auto') args.push('-l', req.language);
+    if (await needsFlashFlag(env.LOCAL_WHISPER_PATH)) args.push('-fa');
 
     // A wall-clock limit either kills a healthy run on a slow machine or lets
     // a wedged one sit for an hour. Now that progress is reported, stall is

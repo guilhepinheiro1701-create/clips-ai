@@ -27,6 +27,7 @@ import { usageService } from '@/services/usage';
 import { detectScenes, hasFfmpeg } from '@/video/ffmpeg';
 import { getSubjectDetector } from '@/video/subject';
 import { nicheProfile } from '@/ai/niche';
+import { settleEdges, wordsBetween } from '@/ai/edges';
 import { sampleAudioEnergy, type EnergyEnvelope } from '@/video/audio-energy';
 import { detectFacecam, type FacecamRegion } from '@/video/facecam';
 import { CommandCancelledError } from '@/video/process';
@@ -117,7 +118,12 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
 
   // --- 2b. Preview proxy ---------------------------------------------------
   // Built before analysis so the editor is usable the moment clips appear.
-  await step(ctx, 'preview', async (report) => {
+  //
+  // The preview and the scene/loudness pass (5) need only the source file, not
+  // the transcript, so they run alongside transcription instead of queueing
+  // in front of and behind it. Transcription is the long pole; on most runs
+  // both finish inside it and cost no wall-clock time at all.
+  const previewRun = step(ctx, 'preview', async (report) => {
     const key = await videoService.generatePreview(video.id, {
       signal: ctx.signal,
       onProgress: report,
@@ -131,60 +137,12 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     }
   });
 
-  // --- 3. Transcribe -------------------------------------------------------
-  await step(ctx, 'transcribe', async (report) => {
-    const existing = await prisma.transcript.findUnique({ where: { videoId: video.id } });
-    if (existing) {
-      await report(1);
-      await logJob(ctx.jobId, 'info', 'Reusing the existing transcript.', 'transcribe');
-      return;
-    }
-
-    const result = await transcriptionService.transcribeVideo(video.id, {
-      language: options.language,
-      signal: ctx.signal,
-      onProgress: report,
-      onFallback: (reason) => void noteDegraded(reason),
-    });
-
-    await transcriptionService.save(video.id, {
-      ...result,
-      segments: inferSpeakerTurns(result.segments),
-    });
-
-    await logJob(
-      ctx.jobId,
-      'info',
-      `Transcribed ${result.segments.length} segments with ${result.provider} (${result.language}).`,
-      'transcribe',
-    );
-  });
-
-  const segments: TranscriptSegmentData[] = await transcriptionService.load(video.id);
-  // A stream's moments come from chat and audio, so a VOD with no speech in
-  // it (a silent gameplay stream) still has clips; a video does not.
-  if (!segments.length && !vodState) {
-    throw new AppError('transcription_failed', 'The transcript is empty — no speech was detected in this video.', {
-      action: 'Check that the video contains audible speech, then retry.',
-    });
-  }
-
-  // --- 4. Speakers ---------------------------------------------------------
-  await step(ctx, 'speakers', async (report) => {
-    await report(0.5);
-    const speakers = await prisma.speaker.count({
-      where: { transcript: { videoId: video.id } },
-    });
-    await report(1);
-    await logJob(ctx.jobId, 'info', `${speakers} speaker turn group(s) identified.`, 'speakers');
-  });
-
   // --- 5. Scenes and loudness ----------------------------------------------
   // Both read the same file, so they share one fetch out of storage. The
   // loudness envelope is what lets analysis find moments nobody narrated.
   let scenes: Scene[] = [];
   let energy: EnergyEnvelope | undefined;
-  const sceneResult = await step(ctx, 'scenes', async (report) => {
+  const scenesRun = step(ctx, 'scenes', async (report) => {
     const storage = getStorage();
     if (!probed.storageKey) return [] as Scene[];
     const { path: localPath, cleanup } = await storage.toLocalPath(probed.storageKey);
@@ -213,7 +171,67 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       await cleanup();
     }
   });
-  scenes = sceneResult ?? [];
+  const sidecars = [previewRun, scenesRun];
+  // Awaited below; this only keeps a failure from going unhandled meanwhile.
+  for (const p of sidecars) p.catch(() => undefined);
+
+  // --- 3. Transcribe -------------------------------------------------------
+  let segments: TranscriptSegmentData[] = [];
+  try {
+    await step(ctx, 'transcribe', async (report) => {
+      const existing = await prisma.transcript.findUnique({ where: { videoId: video.id } });
+      if (existing) {
+        await report(1);
+        await logJob(ctx.jobId, 'info', 'Reusing the existing transcript.', 'transcribe');
+        return;
+      }
+
+      const result = await transcriptionService.transcribeVideo(video.id, {
+        language: options.language,
+        signal: ctx.signal,
+        onProgress: report,
+        onFallback: (reason) => void noteDegraded(reason),
+      });
+
+      await transcriptionService.save(video.id, {
+        ...result,
+        segments: inferSpeakerTurns(result.segments),
+      });
+
+      await logJob(
+        ctx.jobId,
+        'info',
+        `Transcribed ${result.segments.length} segments with ${result.provider} (${result.language}).`,
+        'transcribe',
+      );
+    });
+
+    segments = await transcriptionService.load(video.id);
+    // A stream's moments come from chat and audio, so a VOD with no speech in
+    // it (a silent gameplay stream) still has clips; a video does not.
+    if (!segments.length && !vodState) {
+      throw new AppError('transcription_failed', 'The transcript is empty — no speech was detected in this video.', {
+        action: 'Check that the video contains audible speech, then retry.',
+      });
+    }
+
+    // --- 4. Speakers ---------------------------------------------------------
+    await step(ctx, 'speakers', async (report) => {
+      await report(0.5);
+      const speakers = await prisma.speaker.count({
+        where: { transcript: { videoId: video.id } },
+      });
+      await report(1);
+      await logJob(ctx.jobId, 'info', `${speakers} speaker turn group(s) identified.`, 'speakers');
+    });
+  } catch (err) {
+    // Let the side work settle first, so nothing writes to this job after it
+    // is marked failed (a cancel stops it at once: it watches the same signal).
+    await Promise.allSettled(sidecars);
+    throw err;
+  }
+  await previewRun;
+  scenes = (await scenesRun) ?? [];
 
   // --- 6+7+8. Analysis, scoring, highlights --------------------------------
   const transcript = await prisma.transcript.findUnique({ where: { videoId: video.id } });
@@ -406,17 +424,30 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       );
     }
 
+    let settled = 0;
     for (let i = 0; i < toCreate.length; i++) {
       await ctx.checkCancelled();
       const candidate = toCreate[i];
+      // The last half-second at each end: into the breath before the first
+      // word, out through the one after the last (src/ai/edges.ts). A VOD
+      // clip stays inside its section — past it is a different moment.
+      const mid = (candidate.start + candidate.end) / 2;
+      const section = vodState?.sections.find((sec) => sec.start <= mid && sec.end >= mid);
+      const edges = settleEdges(
+        candidate,
+        wordsBetween(segments, candidate.start - 2, candidate.end + 2),
+        energy,
+        section ? { start: section.start, end: section.end } : { start: 0, end: durationSec || candidate.end + 2 },
+      );
+      if (edges.start !== candidate.start || edges.end !== candidate.end) settled++;
 
       const clip = await prisma.clip.create({
         data: {
           projectId: project.id,
           index: baseIndex + i,
           untouched: true,
-          start: candidate.start,
-          end: candidate.end,
+          start: edges.start,
+          end: edges.end,
           title: candidate.title,
           description: candidate.description,
           hook: candidate.hook,
@@ -444,7 +475,12 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       await report((i + 1) / toCreate.length);
     }
 
-    await logJob(ctx.jobId, 'info', `Created ${clipIds.length} clips.`, 'clips');
+    await logJob(
+      ctx.jobId,
+      'info',
+      `Created ${clipIds.length} clips${settled ? `; ${settled} had their edges set on the breath before the first word and after the last` : ''}.`,
+      'clips',
+    );
   });
 
   // On a resumed run the clips already exist; pick them up. Only the

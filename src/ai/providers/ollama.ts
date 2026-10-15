@@ -48,12 +48,30 @@ interface OllamaChatResponse {
  * the instructions are. The clip-grading prompt was already past that; the
  * model was answering without having seen what it was asked to do. Size the
  * window to the prompt, with room for the reply, in steps Ollama can reuse.
+ *
+ * The window is sticky: it grows when a prompt needs more and never shrinks
+ * back. Ollama reloads the whole model whenever `num_ctx` changes, so a run
+ * that alternated between an 8k frame-watching call and a 16k judging call
+ * paid a model load — seconds to tens of seconds — on almost every request.
  */
-export function contextFor(system: string, user: string, maxTokens: number): number {
+const CONTEXT_STEPS = [4096, 8192, 12288, 16384, 24576, 32768];
+let stickyContext = 0;
+
+export function contextFor(system: string, user: string, maxTokens: number, floor = 0): number {
   // ~3 characters per token is conservative for mixed English/Portuguese text.
-  const needed = Math.ceil((system.length + user.length) / 3) + maxTokens + 256;
-  for (const size of [4096, 8192, 12288, 16384, 24576, 32768]) if (needed <= size) return size;
-  return 32768;
+  const needed = Math.max(floor, Math.ceil((system.length + user.length) / 3) + maxTokens + 256);
+  return CONTEXT_STEPS.find((size) => needed <= size) ?? 32768;
+}
+
+/** The window for the next call: what it needs, but never smaller than the last one. */
+export function stickyContextFor(system: string, user: string, maxTokens: number): number {
+  stickyContext = Math.max(stickyContext, contextFor(system, user, maxTokens, env.OLLAMA_NUM_CTX));
+  return stickyContext;
+}
+
+/** Tests only. */
+export function resetStickyContext() {
+  stickyContext = 0;
 }
 
 export class OllamaProvider implements AIProvider {
@@ -136,7 +154,8 @@ export class OllamaProvider implements AIProvider {
               ? { role: 'user', content: user, images: images.map((i) => i.data.toString('base64')) }
               : { role: 'user', content: user },
           ],
-          options: { temperature, num_ctx: contextFor(system, user, maxTokens), num_predict: maxTokens },
+          keep_alive: env.OLLAMA_KEEP_ALIVE || undefined,
+          options: { temperature, num_ctx: stickyContextFor(system, user, maxTokens), num_predict: maxTokens },
         }),
       });
     } catch (err) {

@@ -36,15 +36,16 @@ import { PlatformMark } from '@/features/vod/platform-mark';
 
 type Step = 'source' | 'configure';
 
+/** null = no limit (the default: ClipForge has no plans or quotas). */
 interface Limits {
-  maxUploadBytes: number;
-  maxVideoDurationSec: number;
+  maxUploadBytes: number | null;
+  maxVideoDurationSec: number | null;
 }
 
 export function CreateProjectView() {
   const router = useRouter();
   const [step, setStep] = useState<Step>('source');
-  const [limits, setLimits] = useState<Limits>({ maxUploadBytes: 2 * 1024 ** 3, maxVideoDurationSec: 14400 });
+  const [limits, setLimits] = useState<Limits>({ maxUploadBytes: null, maxVideoDurationSec: null });
 
   const [file, setFile] = useState<File | null>(null);
   const [importUrl, setImportUrl] = useState('');

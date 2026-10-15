@@ -23,9 +23,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { ClipStatus, Prisma, type Clip } from '@prisma/client';
 import { prisma } from '@/lib/db';
-import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
-import { planLimits } from '@/lib/auth';
+import { hostLimits, NO_LIMIT } from '@/lib/limits';
 import { fromJsonOr, toJson } from '@/lib/json';
 import { mergeEditorState, type EditorState } from '@/lib/editor-state';
 import { getStorage, storageKeys } from '@/storage';
@@ -63,7 +62,7 @@ const MARGIN_SEC = 30;
 async function loadProject(videoId: string) {
   const video = await prisma.video.findUniqueOrThrow({
     where: { id: videoId },
-    include: { project: { include: { user: true } } },
+    include: { project: true },
   });
   const state = readVodState(video.vod);
   if (!state) throw new AppError('validation_error', 'This project was not made from a stream VOD.');
@@ -99,20 +98,20 @@ export async function appendVodRange(
     return { section: existing, reused: true };
   }
 
-  const limits = planLimits(video.project.user.plan);
-  const maxSourceSec = Math.min(limits.maxVideoDurationSec, env.MAX_VIDEO_DURATION_SEC);
+  const limits = hostLimits();
+  const maxSourceSec = limits.maxVideoDurationSec;
   if (video.durationSec + (vodEnd - vodStart) > maxSourceSec) {
     throw new AppError(
       'file_too_large',
-      `Fetching ${Math.round((vodEnd - vodStart) / 60)} more minutes would take this project's source past the ${Math.round(maxSourceSec / 60)} minutes your plan allows.`,
-      { action: 'Delete clips you no longer need in a new project, or upgrade your plan.', retryable: false },
+      `Fetching ${Math.round((vodEnd - vodStart) / 60)} more minutes would take this project's source past the ${Math.round(maxSourceSec / 60)} minutes SOURCE_LIMIT_SEC allows.`,
+      { action: 'Raise SOURCE_LIMIT_SEC in .env (0 = no limit), or start a new project for that part of the stream.', retryable: false },
     );
   }
 
   let selector = state.quality?.selector ?? null;
   let height = state.quality?.height ?? null;
   if (!selector) {
-    const chosen = chooseQuality(await vodFormats(state.info, ctx.signal), vodEnd - vodStart, Math.min(limits.maxUploadBytes, env.MAX_UPLOAD_BYTES));
+    const chosen = chooseQuality(await vodFormats(state.info, ctx.signal), vodEnd - vodStart, NO_LIMIT);
     selector = chosen.selector;
     height = chosen.height;
   }

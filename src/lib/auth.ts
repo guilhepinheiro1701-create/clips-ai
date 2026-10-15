@@ -16,7 +16,7 @@ import { SignJWT, jwtVerify } from 'jose';
 import { prisma } from './db';
 import { env } from './env';
 import { errors } from './errors';
-import type { Plan, UserRole } from '@prisma/client';
+import type { UserRole } from '@prisma/client';
 
 export const SESSION_COOKIE = 'clipforge_session';
 const SESSION_TTL_DAYS = 30;
@@ -27,7 +27,6 @@ export interface SessionUser {
   email: string;
   name: string;
   role: UserRole;
-  plan: Plan;
   avatarColor: string;
 }
 
@@ -130,7 +129,6 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
     email: session.user.email,
     name: session.user.name,
     role: session.user.role,
-    plan: session.user.plan,
     avatarColor: session.user.avatarColor,
   };
 }
@@ -162,56 +160,4 @@ export async function pruneExpiredSessions(): Promise<number> {
     where: { OR: [{ expiresAt: { lt: new Date() } }, { revokedAt: { not: null } }] },
   });
   return result.count;
-}
-
-// ---------------------------------------------------------------------------
-// Plans
-// ---------------------------------------------------------------------------
-
-export interface PlanLimits {
-  maxVideosPerMonth: number;
-  maxVideoDurationSec: number;
-  maxUploadBytes: number;
-  maxClipsPerProject: number;
-  maxStorageBytes: number;
-  watermarkFree: boolean;
-  concurrentJobs: number;
-}
-
-/**
- * Plan definitions live here so billing can be bolted on later without
- * touching the enforcement points scattered through the API.
- */
-export const PLAN_LIMITS: Record<Plan, PlanLimits> = {
-  FREE: {
-    maxVideosPerMonth: 10,
-    maxVideoDurationSec: 60 * 60,
-    maxUploadBytes: 1024 * 1024 * 1024,
-    maxClipsPerProject: 10,
-    maxStorageBytes: 5 * 1024 * 1024 * 1024,
-    watermarkFree: false,
-    concurrentJobs: 1,
-  },
-  PRO: {
-    maxVideosPerMonth: 100,
-    maxVideoDurationSec: 3 * 60 * 60,
-    maxUploadBytes: 5 * 1024 * 1024 * 1024,
-    maxClipsPerProject: 30,
-    maxStorageBytes: 100 * 1024 * 1024 * 1024,
-    watermarkFree: true,
-    concurrentJobs: 3,
-  },
-  BUSINESS: {
-    maxVideosPerMonth: 1000,
-    maxVideoDurationSec: 6 * 60 * 60,
-    maxUploadBytes: 20 * 1024 * 1024 * 1024,
-    maxClipsPerProject: 60,
-    maxStorageBytes: 1024 * 1024 * 1024 * 1024,
-    watermarkFree: true,
-    concurrentJobs: 8,
-  },
-};
-
-export function planLimits(plan: Plan): PlanLimits {
-  return PLAN_LIMITS[plan] ?? PLAN_LIMITS.FREE;
 }

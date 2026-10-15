@@ -19,7 +19,6 @@ import { NumberTicker } from '@/components/magicui/number-ticker';
 import { BorderBeam } from '@/components/magicui/border-beam';
 import { DotPattern } from '@/components/magicui/dot-pattern';
 import { BlurFade } from '@/components/magicui/blur-fade';
-import { AnimatedCircularProgressBar } from '@/components/magicui/animated-circular-progress-bar';
 import SiriOrb from '@/components/smoothui/siri-orb';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -29,7 +28,7 @@ import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
 import { ProjectCard, formatStage, type ProjectCardData } from '@/features/projects/project-card';
 import { api, describeError } from '@/lib/client/api';
-import { cn, formatBytes, percent } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import type { Capabilities } from '@/types';
 
 interface DashboardData {
@@ -41,9 +40,7 @@ interface DashboardData {
     clips: number;
     rendered: number;
     storageBytes: number;
-    storageLimitBytes: number;
     videosThisMonth: number;
-    videoLimit: number;
     minutesProcessed: number;
     period: string;
   };
@@ -144,8 +141,7 @@ export function DashboardView({ firstName }: { firstName: string }) {
               value={Math.round((data.stats.storageBytes / 1024 / 1024) * 10) / 10}
               decimals={1}
               unit="MB"
-              hint={`of ${formatBytes(data.stats.storageLimitBytes)}`}
-              progress={percent(data.stats.storageBytes, data.stats.storageLimitBytes)}
+              hint="videos, clips and renders on disk"
             />
           </>
         )}
@@ -264,9 +260,6 @@ function greeting(): string {
 
 function WelcomeBanner({ firstName, stats }: { firstName: string; stats: DashboardData['stats'] | null }) {
   const router = useRouter();
-  const used = stats?.videosThisMonth ?? 0;
-  const limit = stats?.videoLimit ?? 0;
-  const share = limit ? percent(used, limit) : 0;
 
   return (
     <BlurFade>
@@ -287,20 +280,14 @@ function WelcomeBanner({ firstName, stats }: { firstName: string; stats: Dashboa
           </div>
 
           {stats && (
-            <div className="flex items-center gap-4 self-start rounded-xl border border-border bg-background/70 p-4 backdrop-blur sm:self-auto">
-              <AnimatedCircularProgressBar
-                value={share}
-                gaugePrimaryColor={share >= 90 ? 'hsl(var(--destructive))' : 'hsl(var(--primary))'}
-                gaugeSecondaryColor="hsl(var(--muted))"
-                className="size-20 text-lg [&_[data-current-value]]:after:text-xs [&_[data-current-value]]:after:content-['%']"
-              />
+            <div className="grid grid-cols-2 gap-6 self-start rounded-xl border border-border bg-background/70 p-4 backdrop-blur sm:self-auto">
               <div>
-                <p className="text-sm font-medium">Videos this month</p>
-                <p className="text-2xl font-semibold tabular-nums">
-                  {used}
-                  <span className="text-base font-normal text-muted-foreground"> / {limit}</span>
-                </p>
-                <p className="text-xs text-muted-foreground">Resets at the start of the month</p>
+                <p className="text-xs text-muted-foreground">Videos this month</p>
+                <p className="text-2xl font-semibold tabular-nums">{stats.videosThisMonth}</p>
+              </div>
+              <div>
+                <p className="text-xs text-muted-foreground">Clips</p>
+                <p className="text-2xl font-semibold tabular-nums">{stats.clips}</p>
               </div>
             </div>
           )}

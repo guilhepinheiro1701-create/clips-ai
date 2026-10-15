@@ -59,7 +59,8 @@ describe('the AI watching', () => {
     const series = watchSeries(frames, 20, 60)!;
     expect(series[5]).toBe(0.9);
     expect(series[18]).toBe(0.2);
-    expect(series[55]).toBe(0);
+    // Nobody watched 0:55: neutral (the median), not dull.
+    expect(series[55]).toBe(0.2);
     expect(watchAt(frames, 8, 20)?.tag).toBe('triple kill in kill feed');
     expect(watchStep(6 * 3600, false)).toBe(18);
     expect(watchStep(6 * 3600, true)).toBe(45);
@@ -95,6 +96,38 @@ describe('the AI watching', () => {
       expect(seen[0].user).toContain('chat busy (+4.0σ)');
       expect(result.frames.find((f) => f.interest === 0.9)).toMatchObject({ t: 45, tag: 'death screen' });
       expect(result.frames).toHaveLength(8);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it.skipIf(!hasFfmpeg)('watches the liveliest stretch first and stops at the time budget', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-watchbudget-'));
+    try {
+      const file = path.join(dir, 'scan.mp4');
+      ff(['-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=2:d=1200', '-c:v', 'libx264', '-g', '4', file]);
+      const seen: string[] = [];
+      const provider: AIProvider = {
+        // A local model: one sheet at a time, one frame every 30 s → 40 frames, 4 sheets.
+        id: 'ollama', label: 'Local', isConfigured: () => true, contextTokens: () => 32_768, supportsVision: async () => true,
+        analyzeSegments: async () => [], generateMetadata: async () => ({ title: '', description: '', hook: '', hashtags: [], keywords: [] }),
+        completeJson: async (req) => {
+          seen.push(req.user.split('\n')[0]);
+          await new Promise((r) => setTimeout(r, 80));
+          const first = Number(/Frames (\d+)/.exec(req.user)![1]);
+          return JSON.stringify({ frames: Array.from({ length: PER_SHEET }, (_, k) => ({ i: first + k, interest: 6, tag: 'x', kind: 'none' })) });
+        },
+      };
+      // Something already looks lively at 12:00–18:00 (the third sheet).
+      const result = await watchStream(provider, file, 1200, {
+        priority: (from, to) => (from < 1000 && to > 750 ? 5 : 0),
+        budgetMs: 40,
+      });
+      expect(result.sheets).toBe(4);
+      expect(seen[0]).toMatch(/^Frames 24–/);
+      expect(result.skippedSheets).toBe(3);
+      expect(result.failedSheets).toBe(0);
+      expect(result.frames).toHaveLength(12);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

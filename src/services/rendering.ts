@@ -11,6 +11,7 @@ import { AppError, errors } from '@/lib/errors';
 import { getStorage, storageKeys } from '@/storage';
 import { hasFfmpeg, probeMedia } from '@/video/ffmpeg';
 import { renderClip, renderPoster } from '@/video/render';
+import { outputFps } from '@/video/encoder';
 import { CommandCancelledError } from '@/video/process';
 import type { AspectRatio, RenderSpec, ReframePlan } from '@/types';
 import type { EditorState } from '@/lib/editor-state';
@@ -72,6 +73,7 @@ export class RenderingService {
       pauses: editorState.pauses ?? null,
       sourceWidth: video.width || undefined,
       sourceHeight: video.height || undefined,
+      fps: outputFps(video.fps),
     };
   }
 

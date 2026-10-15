@@ -6,7 +6,6 @@ import { prisma } from '@/lib/db';
 import { json, route } from '@/lib/api';
 import { projectCardSelect, toProjectCard } from '@/services/projects';
 import { usageService, currentPeriod } from '@/services/usage';
-import { planLimits } from '@/lib/auth';
 import { getCapabilities } from '@/ai/registry';
 
 export const runtime = 'nodejs';
@@ -49,7 +48,6 @@ export const GET = route(async ({ user }) => {
 
   const byStatus = Object.fromEntries(counts.map((c) => [c.status, c._count._all]));
   const storageBytes = Number(usage?.storageBytes ?? 0);
-  const limits = planLimits(user.plan);
 
   return json({
     stats: {
@@ -60,9 +58,7 @@ export const GET = route(async ({ user }) => {
       clips: clipCount,
       rendered: renderedCount,
       storageBytes,
-      storageLimitBytes: limits.maxStorageBytes,
       videosThisMonth: usage?.videosProcessed ?? 0,
-      videoLimit: limits.maxVideosPerMonth,
       minutesProcessed: usage?.minutesProcessed ?? 0,
       period: currentPeriod(),
     },

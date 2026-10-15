@@ -24,7 +24,6 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { AnimatedThemeToggler } from '@/components/magicui/animated-theme-toggler';
-import { BorderBeam } from '@/components/magicui/border-beam';
 import { Logo } from './logo';
 import { CommandPalette, CommandPaletteTrigger } from './command-palette';
 import { SidebarNav } from './sidebar-nav';
@@ -32,14 +31,12 @@ import { NotificationBell } from './notification-bell';
 import { DemoModeBanner } from './demo-mode-banner';
 import { useTheme } from '@/components/theme-provider';
 import { api } from '@/lib/client/api';
-import { cn } from '@/lib/utils';
 import type { Capabilities } from '@/types';
 
 export interface ShellUser {
   id: string;
   name: string;
   email: string;
-  plan: string;
   avatarColor: string;
 }
 
@@ -103,7 +100,6 @@ export function AppShell({
         <SidebarNav onNavigate={() => setDrawerOpen(false)} />
       </div>
 
-      <PlanCard plan={user.plan} />
     </div>
   );
 
@@ -208,30 +204,6 @@ export function AppShell({
           </div>
         </main>
       </div>
-    </div>
-  );
-}
-
-function PlanCard({ plan }: { plan: string }) {
-  return (
-    <div className="relative overflow-hidden rounded-xl border border-border bg-background/60 p-3">
-      <div className="flex items-center justify-between">
-        <span className="text-xs font-medium text-muted-foreground">Plan</span>
-        <span
-          className={cn(
-            'rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide',
-            plan === 'FREE' ? 'bg-muted text-muted-foreground' : 'bg-foreground text-background',
-          )}
-        >
-          {plan}
-        </span>
-      </div>
-      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-        {plan === 'FREE'
-          ? '10 videos per month, 5 GB of storage.'
-          : 'Higher limits and watermark-free exports.'}
-      </p>
-      <BorderBeam size={60} duration={9} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />
     </div>
   );
 }

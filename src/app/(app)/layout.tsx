@@ -16,7 +16,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         id: user.id,
         name: user.name,
         email: user.email,
-        plan: user.plan,
         avatarColor: user.avatarColor,
       }}
       capabilities={capabilities}
