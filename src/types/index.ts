@@ -561,6 +561,8 @@ export interface Capabilities {
   storage: 'local' | 's3';
   aiProvider: string;
   aiConfigured: boolean;
+  /** A local model's placement and speed, when it is loaded ("all on the GPU; writes 40 tokens/s"). */
+  aiHealth?: string | null;
   transcriptionProvider: string;
   transcriptionConfigured: boolean;
   demoMode: boolean;

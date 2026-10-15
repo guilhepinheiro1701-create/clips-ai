@@ -105,7 +105,7 @@ describe('Ollama provider', () => {
       expect(url).toBe('/api/chat');
       expect(body.model).toBe('test-model');
       // Streaming would leave the response unparseable as a single JSON body.
-      expect(body.stream).toBe(false);
+      expect(body.stream).toBe(true);
 
       // The schema is the whole reason a small model is usable here: it must
       // require the `segments` array the parser looks for.

@@ -113,3 +113,55 @@ describe('whisper.cpp flash attention', () => {
     expect(wantsFlashFlag('  -ml N,     --max-len N         [0      ] maximum segment length')).toBe(false);
   });
 });
+
+describe('Ollama on a slow machine', () => {
+  it('waits as long as the reply keeps coming, fails only on silence, and says where the model runs', async () => {
+    const { createServer } = await import('node:http');
+    const { resetEnvCache } = await import('@/lib/env');
+    const { OllamaProvider, ollamaHealth, lastOllamaSpeed } = await import('@/ai/providers/ollama');
+    let mode: 'slow' | 'stall' = 'slow';
+    const server = createServer((req, res) => {
+      if (req.url === '/api/ps') {
+        return void res.end(JSON.stringify({ models: [{ name: 'slow-model:latest', model: 'slow-model:latest', size: 8e9, size_vram: 4e9 }] }));
+      }
+      req.resume();
+      req.on('end', async () => {
+        res.writeHead(200, { 'content-type': 'application/x-ndjson' });
+        const parts = ['{"title":', '"a slow', ' but whole', ' answer"}'];
+        for (const [k, p] of parts.entries()) {
+          res.write(JSON.stringify({ message: { content: p }, done: false }) + '\n');
+          await new Promise((r) => setTimeout(r, mode === 'stall' && k === 0 ? 1500 : 120));
+          if (res.destroyed) return;
+        }
+        res.end(JSON.stringify({ message: { content: '' }, done: true, eval_count: 100, eval_duration: 20e9, prompt_eval_count: 1000, prompt_eval_duration: 2e9 }) + '\n');
+      });
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    const saved = { ...process.env };
+    try {
+      Object.assign(process.env, { OLLAMA_BASE_URL: base, OLLAMA_MODEL: 'slow-model', OLLAMA_TIMEOUT_MS: '400', AI_PROVIDER: 'ollama' });
+      resetEnvCache();
+      const provider = new OllamaProvider();
+      // ~500 ms in all, longer than the 400 ms limit, but never silent for long.
+      expect(await provider.completeJson({ system: 's', user: 'u', maxTokens: 100 })).toBe('{"title":"a slow but whole answer"}');
+      expect(lastOllamaSpeed()).toEqual({ readPerSec: 500, writePerSec: 5 });
+
+      mode = 'stall';
+      const err = await provider.completeJson({ system: 's', user: 'u', maxTokens: 100 }).catch((e) => e);
+      expect(err.code).toBe('timeout');
+      expect(err.message).toMatch(/stopped answering/);
+
+      const health = (await ollamaHealth(base))!;
+      expect(health.text).toContain('50% on the GPU');
+      expect(health.text).toContain('writes 5 tokens/s');
+      expect(health.slow).toBe(true);
+      expect(health.advice).toMatch(/smaller model/);
+    } finally {
+      process.env = saved;
+      resetEnvCache();
+      server.closeAllConnections();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+});

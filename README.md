@@ -397,6 +397,12 @@ Where the waiting goes, and what keeps it short:
   (`RENDER_ENCODER=auto`: NVENC, AMF, Quick Sync or VideoToolbox, each tested
   on a few frames first; libx264 otherwise, and after any GPU failure).
   Settings → Media processing says which one is in use.
+- **Ollama replies are streamed and only silence times out.** A slow machine
+  used to lose every answer that took past `OLLAMA_TIMEOUT_MS`; now a call
+  runs as long as words keep coming. The job log and Settings say where the
+  model runs ("all on the GPU", "50% on the GPU") and how fast it writes —
+  a model that does not fit in video memory is the usual cause of a slow run.
+  `OLLAMA_MAX_CTX` (16384) caps the window so a 7B model stays on an 8 GB card.
 - **Ollama keeps one context window and keeps the model loaded.** A change of
   `num_ctx` makes Ollama reload the model, so the window only grows
   (`OLLAMA_NUM_CTX` is the floor), and `OLLAMA_KEEP_ALIVE=30m` stops it

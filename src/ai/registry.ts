@@ -14,7 +14,7 @@ import { pickEncoder } from '@/video/encoder';
 import { HeuristicProvider } from './providers/heuristic';
 import { OpenAIProvider } from './providers/openai';
 import { AnthropicProvider } from './providers/anthropic';
-import { OllamaProvider, listOllamaModels } from './providers/ollama';
+import { OllamaProvider, listOllamaModels, ollamaHealth } from './providers/ollama';
 import { DemoTranscriptionProvider } from './providers/transcription-demo';
 import { OpenAITranscriptionProvider } from './providers/transcription-openai';
 import { DeepgramTranscriptionProvider } from './providers/transcription-deepgram';
@@ -114,6 +114,8 @@ export async function getCapabilities(force = false): Promise<Capabilities> {
   }
 
   const aiConfigured = ai.id !== 'heuristic' && localModelReady;
+  // Where a loaded local model runs (GPU or CPU) and how fast it last went.
+  const aiHealth = ai.id === 'ollama' && aiConfigured ? await ollamaHealth().catch(() => null) : null;
   const transcriptionConfigured = transcription.id !== 'demo';
 
   if (env.FORCE_DEMO_MODE) reasons.push('FORCE_DEMO_MODE is enabled.');
@@ -139,6 +141,7 @@ export async function getCapabilities(force = false): Promise<Capabilities> {
     storage: env.STORAGE_DRIVER,
     aiProvider: ai.id,
     aiConfigured,
+    aiHealth: aiHealth ? [aiHealth.text, aiHealth.advice].filter(Boolean).join(' ') : null,
     transcriptionProvider: transcription.id,
     transcriptionConfigured,
     demoMode: !aiConfigured || !transcriptionConfigured || env.FORCE_DEMO_MODE,

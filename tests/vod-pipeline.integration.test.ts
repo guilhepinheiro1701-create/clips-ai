@@ -189,6 +189,8 @@ beforeAll(async () => {
     if (req.url === '/api/tags') return void res.end(JSON.stringify({ models: [{ name: 'test' }] }));
     // A text model: no "vision" capability, so nobody watches the stream.
     if (req.url === '/api/show') return void res.end(JSON.stringify({ capabilities: ['completion'] }));
+    // Where the model runs: nothing loaded in this stand-in.
+    if (req.url === '/api/ps') return void res.end(JSON.stringify({ models: [] }));
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {

@@ -392,7 +392,7 @@ export function SettingsView() {
               value={caps.capabilities.aiProvider}
               detail={
                 caps.capabilities.aiConfigured
-                  ? 'An LLM refines scoring and writes titles.'
+                  ? (caps.capabilities.aiHealth ?? 'An LLM refines scoring and writes titles.')
                   : // Say why: "no key" is wrong when Ollama is named but not running or not pulled.
                     (caps.capabilities.reasons.find((r) => r.startsWith('Ollama')) ??
                       'No LLM key set — the built-in deterministic scorer is used. Clips are still real and content-specific.')

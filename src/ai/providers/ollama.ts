@@ -38,6 +38,32 @@ import { ANALYZE_SCHEMA, METADATA_SCHEMA } from './schema';
 interface OllamaChatResponse {
   message?: { content?: string };
   error?: string;
+  done?: boolean;
+  prompt_eval_count?: number;
+  prompt_eval_duration?: number;
+  eval_count?: number;
+  eval_duration?: number;
+}
+
+/** No new word for this long, once a reply has started, means Ollama is stuck. */
+const STALL_MS = 120_000;
+
+/** How fast the last finished call went: tokens read and written per second. */
+export interface OllamaSpeed {
+  readPerSec: number | null;
+  writePerSec: number | null;
+}
+let lastSpeed: OllamaSpeed | null = null;
+
+function recordStats(chunk: OllamaChatResponse) {
+  const rate = (n?: number, ns?: number) => (n && ns && ns > 0 ? Math.round((n / ns) * 1e9 * 10) / 10 : null);
+  const speed = { readPerSec: rate(chunk.prompt_eval_count, chunk.prompt_eval_duration), writePerSec: rate(chunk.eval_count, chunk.eval_duration) };
+  if (speed.readPerSec !== null || speed.writePerSec !== null) lastSpeed = speed;
+}
+
+/** Tests only. */
+export function lastOllamaSpeed(): OllamaSpeed | null {
+  return lastSpeed;
 }
 
 /**
@@ -65,7 +91,8 @@ export function contextFor(system: string, user: string, maxTokens: number, floo
 
 /** The window for the next call: what it needs, but never smaller than the last one. */
 export function stickyContextFor(system: string, user: string, maxTokens: number): number {
-  stickyContext = Math.max(stickyContext, contextFor(system, user, maxTokens, env.OLLAMA_NUM_CTX));
+  const max = Math.max(4096, Math.min(32_768, env.OLLAMA_MAX_CTX || 16_384));
+  stickyContext = Math.min(max, Math.max(stickyContext, contextFor(system, user, maxTokens, env.OLLAMA_NUM_CTX)));
   return stickyContext;
 }
 
@@ -91,9 +118,9 @@ export class OllamaProvider implements AIProvider {
 
   private vision: { model: string; can: Promise<boolean> } | null = null;
 
-  /** What `contextFor` will ask Ollama for at most. */
+  /** What `contextFor` will ask Ollama for at most (OLLAMA_MAX_CTX). */
   contextTokens(): number {
-    return 32_768;
+    return Math.max(4096, Math.min(32_768, env.OLLAMA_MAX_CTX || 16_384));
   }
 
   /**
@@ -135,65 +162,129 @@ export class OllamaProvider implements AIProvider {
     // No shared retry helper here: a local generation can run for minutes, and
     // retrying it three times on a slow machine wastes far more time than it
     // ever recovers. One attempt, one clear error.
+    //
+    // The reply is streamed, and what is timed is *silence*, not the whole
+    // call. A fixed limit on the whole call threw away every answer a slow
+    // machine was still writing — minutes of work, every time, after which
+    // the pipeline fell back to its heuristics anyway. Now a call may take as
+    // long as it keeps producing; it fails only when Ollama goes quiet: no
+    // first word within OLLAMA_TIMEOUT_MS (loading the model and reading the
+    // prompt), or no new word for STALL_MS after that.
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), env.OLLAMA_TIMEOUT_MS);
+    let phase: 'start' | 'stall' = 'start';
+    let timer: NodeJS.Timeout | null = null;
+    const arm = (ms: number) => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(), ms);
+    };
+    const stallMs = Math.min(env.OLLAMA_TIMEOUT_MS, STALL_MS);
+    const timeoutError = () =>
+      new ProviderError(
+        phase === 'start'
+          ? `Ollama did not start answering within ${Math.round(env.OLLAMA_TIMEOUT_MS / 1000)}s`
+          : `Ollama stopped answering for ${Math.round(stallMs / 1000)}s in the middle of a reply`,
+        this.id,
+        'timeout',
+      );
+    arm(env.OLLAMA_TIMEOUT_MS);
 
-    let res: Response;
     try {
-      res = await fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: env.OLLAMA_MODEL,
-          stream: false,
-          format: schema,
-          messages: [
-            { role: 'system', content: system },
-            images.length > 0
-              ? { role: 'user', content: user, images: images.map((i) => i.data.toString('base64')) }
-              : { role: 'user', content: user },
-          ],
-          keep_alive: env.OLLAMA_KEEP_ALIVE || undefined,
-          options: { temperature, num_ctx: stickyContextFor(system, user, maxTokens), num_predict: maxTokens },
-        }),
-      });
-    } catch (err) {
-      const aborted = (err as Error).name === 'AbortError';
-      throw new ProviderError(
-        aborted
-          ? `Ollama did not answer within ${Math.round(env.OLLAMA_TIMEOUT_MS / 1000)}s`
-          : `Could not reach Ollama at ${env.OLLAMA_BASE_URL} — is it running?`,
-        this.id,
-        aborted ? 'timeout' : 'unreachable',
-      );
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            model: env.OLLAMA_MODEL,
+            stream: true,
+            format: schema,
+            messages: [
+              { role: 'system', content: system },
+              images.length > 0
+                ? { role: 'user', content: user, images: images.map((i) => i.data.toString('base64')) }
+                : { role: 'user', content: user },
+            ],
+            keep_alive: env.OLLAMA_KEEP_ALIVE || undefined,
+            options: { temperature, num_ctx: stickyContextFor(system, user, maxTokens), num_predict: maxTokens },
+          }),
+        });
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') throw timeoutError();
+        throw new ProviderError(`Could not reach Ollama at ${env.OLLAMA_BASE_URL} — is it running?`, this.id, 'unreachable');
+      }
+
+      if (!res.ok) {
+        const body = await res.text().catch(() => '');
+        // A missing model is the single most common failure and is not worth
+        // retrying, so it gets its own message and is marked terminal.
+        const missingModel = res.status === 404 || /not found|no such model/i.test(body);
+        throw new ProviderError(
+          missingModel
+            ? `Ollama has no model named "${env.OLLAMA_MODEL}" — pull it with: ollama pull ${env.OLLAMA_MODEL}`
+            : `Ollama returned ${res.status}: ${body.slice(0, 200)}`,
+          this.id,
+          missingModel ? 'model_missing' : 'http_error',
+          !missingModel,
+        );
+      }
+
+      let text = '';
+      let raw = '';
+      let pending = '';
+      let parsedAny = false;
+      const take = (line: string) => {
+        if (!line.trim()) return;
+        let chunk: OllamaChatResponse;
+        try {
+          chunk = JSON.parse(line) as OllamaChatResponse;
+        } catch {
+          return;
+        }
+        parsedAny = true;
+        if (chunk.error) throw new ProviderError(`Ollama error: ${chunk.error}`, this.id, 'provider_error');
+        text += chunk.message?.content ?? '';
+        if (chunk.done) recordStats(chunk);
+      };
+      try {
+        const decoder = new TextDecoder();
+        const reader = res.body?.getReader();
+        while (reader) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          const piece = decoder.decode(value, { stream: true });
+          raw += piece;
+          pending += piece;
+          const lines = pending.split('\n');
+          pending = lines.pop() ?? '';
+          for (const line of lines) take(line);
+          if (text) phase = 'stall';
+          arm(phase === 'start' ? env.OLLAMA_TIMEOUT_MS : stallMs);
+        }
+        take(pending);
+      } catch (err) {
+        if (err instanceof ProviderError) throw err;
+        if ((err as Error).name === 'AbortError' || controller.signal.aborted) throw timeoutError();
+        throw new ProviderError(`The connection to Ollama broke mid-reply: ${(err as Error).message}`, this.id, 'unreachable');
+      }
+      // A server that ignored `stream` and sent one pretty-printed object.
+      if (!parsedAny && raw.trim()) {
+        try {
+          const json = JSON.parse(raw) as OllamaChatResponse;
+          if (json.error) throw new ProviderError(`Ollama error: ${json.error}`, this.id, 'provider_error');
+          text = json.message?.content ?? '';
+        } catch (err) {
+          if (err instanceof ProviderError) throw err;
+        }
+      }
+
+      if (!text.trim()) {
+        throw new ProviderError('Empty completion from Ollama', this.id, 'empty_response');
+      }
+      return text;
     } finally {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
     }
-
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      // A missing model is the single most common failure and is not worth
-      // retrying, so it gets its own message and is marked terminal.
-      const missingModel = res.status === 404 || /not found|no such model/i.test(body);
-      throw new ProviderError(
-        missingModel
-          ? `Ollama has no model named "${env.OLLAMA_MODEL}" — pull it with: ollama pull ${env.OLLAMA_MODEL}`
-          : `Ollama returned ${res.status}: ${body.slice(0, 200)}`,
-        this.id,
-        missingModel ? 'model_missing' : 'http_error',
-        !missingModel,
-      );
-    }
-
-    const json = (await res.json()) as OllamaChatResponse;
-    if (json.error) throw new ProviderError(`Ollama error: ${json.error}`, this.id, 'provider_error');
-
-    const text = json.message?.content;
-    if (!text?.trim()) {
-      throw new ProviderError('Empty completion from Ollama', this.id, 'empty_response');
-    }
-    return text;
   }
 
   async completeJson(req: JsonCompletionRequest): Promise<string> {
@@ -227,6 +318,45 @@ export class OllamaProvider implements AIProvider {
     );
     return parseMetadataResponse(raw, this.id);
   }
+}
+
+/**
+ * Where the model runs and how fast it went: the one thing that explains a
+ * slow local run. Ollama's /api/ps says how much of the loaded model sits in
+ * video memory; anything less than all of it means layers run on the CPU,
+ * which is several times slower. Null when Ollama or the model is not loaded.
+ */
+export async function ollamaHealth(baseUrl = env.OLLAMA_BASE_URL): Promise<{ text: string; slow: boolean; advice: string | null } | null> {
+  let gpuShare: number | null = null;
+  try {
+    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/api/ps`, { signal: AbortSignal.timeout(3000) });
+    if (res.ok) {
+      const json = (await res.json()) as { models?: Array<{ name?: string; model?: string; size?: number; size_vram?: number }> };
+      const want = env.OLLAMA_MODEL.includes(':') ? env.OLLAMA_MODEL : `${env.OLLAMA_MODEL}:latest`;
+      const m = (json.models ?? []).find((x) => x.name === want || x.model === want || x.name === env.OLLAMA_MODEL);
+      if (m?.size) gpuShare = Math.max(0, Math.min(1, (m.size_vram ?? 0) / m.size));
+    }
+  } catch {
+    // Speed alone still says something.
+  }
+  const speed = lastSpeed;
+  if (gpuShare === null && !speed) return null;
+
+  const where =
+    gpuShare === null ? null : gpuShare >= 0.99 ? 'all on the GPU' : gpuShare <= 0.01 ? 'on the CPU only' : `${Math.round(gpuShare * 100)}% on the GPU, the rest on the CPU`;
+  const rates = speed?.writePerSec
+    ? `writes ${speed.writePerSec} tokens/s${speed.readPerSec ? `, reads ${Math.round(speed.readPerSec)} tokens/s` : ''}`
+    : null;
+  const text = `Local model ${env.OLLAMA_MODEL}: ${[where, rates].filter(Boolean).join('; ')}.`;
+  const slow = (gpuShare !== null && gpuShare < 0.95) || (speed?.writePerSec != null && speed.writePerSec < 10);
+  const advice = !slow
+    ? null
+    : gpuShare !== null && gpuShare < 0.95
+      ? `${env.OLLAMA_MODEL} does not fit in video memory, so part of it runs on the CPU and every AI step is several times slower. ` +
+        'Try a smaller model (e.g. qwen2.5vl:3b or gemma3:4b), lower OLLAMA_MAX_CTX to 8192, or close other programs using the GPU.'
+      : `${env.OLLAMA_MODEL} writes under 10 tokens/s on this machine, so AI steps take minutes each. ` +
+        'A smaller model (e.g. qwen2.5vl:3b or gemma3:4b) is much faster; check that Ollama sees your GPU.';
+  return { text, slow, advice };
 }
 
 /** Models Ollama reports as installed. Used by setup and doctor, not the pipeline. */

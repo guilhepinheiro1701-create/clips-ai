@@ -84,6 +84,10 @@ const schema = z.object({
   // Smallest context window asked for; it only ever grows from here (see
   // ollama.ts — a new size makes Ollama reload the model).
   OLLAMA_NUM_CTX: num(8192),
+  // Largest context window. Prompts are sized to it (briefs, transcript
+  // chunks), and a 7B model's KV cache at 32k tokens pushes it off an 8 GB
+  // card onto the CPU — many times slower.
+  OLLAMA_MAX_CTX: num(16384),
   // Minutes the AI may spend watching a stream (liveliest stretches first).
   // 0 = watch all of it.
   AI_WATCH_BUDGET_MIN: num(10),

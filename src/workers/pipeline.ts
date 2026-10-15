@@ -28,6 +28,8 @@ import { detectScenes, hasFfmpeg } from '@/video/ffmpeg';
 import { getSubjectDetector } from '@/video/subject';
 import { nicheProfile } from '@/ai/niche';
 import { settleEdges, wordsBetween } from '@/ai/edges';
+import { resolveAIProvider } from '@/ai/registry';
+import { ollamaHealth } from '@/ai/providers/ollama';
 import { sampleAudioEnergy, type EnergyEnvelope } from '@/video/audio-energy';
 import { detectFacecam, type FacecamRegion } from '@/video/facecam';
 import { CommandCancelledError } from '@/video/process';
@@ -248,7 +250,22 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     (await prisma.jobStep.findUnique({ where: { jobId_key: { jobId: ctx.jobId, key: 'clips' } }, select: { status: true } }))
       ?.status === 'COMPLETED';
 
+  // A local model's speed decides how long this step takes, and a model that
+  // does not fit in video memory is the usual reason it crawls. Say so once
+  // it has loaded, while the user is still watching the log.
+  let healthTimer: NodeJS.Timeout | null = null;
+  let healthLogged = false;
+  const logModelHealth = async () => {
+    if (healthLogged || resolveAIProvider().provider.id !== 'ollama') return;
+    const health = await ollamaHealth().catch(() => null);
+    if (!health || healthLogged) return;
+    healthLogged = true;
+    await logJob(ctx.jobId, health.slow ? 'warn' : 'info', health.text, 'analyze').catch(() => {});
+    if (health.advice) await noteDegraded(health.advice).catch(() => {});
+  };
+
   await step(ctx, 'analyze', async (report) => {
+    healthTimer = setTimeout(() => void logModelHealth(), 60_000);
     // What this user's earlier picks and trims taught. Best-effort: a profile
     // that cannot be read means scoring as everyone else gets it.
     const family = vodState ? vodState.mode : 'video';
@@ -351,6 +368,9 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
 
   // The analysis step covers scoring and highlight detection; mark them so the
   // UI checklist reflects that the work genuinely happened.
+  if (healthTimer) clearTimeout(healthTimer);
+  await logModelHealth();
+
   await step(ctx, 'score', async (report) => {
     await report(1);
     const top = analysis?.candidates.slice(0, 1)[0];
