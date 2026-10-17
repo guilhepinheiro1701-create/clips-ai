@@ -96,7 +96,7 @@ export async function frameClip(input: {
   // Plan the punch-ins from the clip's own loudness. Failing here costs the
   // zoom, not the clip, so it never takes the render down with it.
   let autoZoom: ZoomPlan | null = null;
-  if (profile) {
+  if (profile && options.autoZoom !== false) {
     try {
       const envelope = await sampleAudioEnergy({
         filePath: localPath,

@@ -9,8 +9,8 @@
  * 64px font looks correct in a 300px-tall preview.
  */
 import { useMemo } from 'react';
-import { applyTextCase, cueAt, wrapText } from '@/lib/captions/build';
-import { fontStack } from '@/lib/captions/presets';
+import { activeWord, applyTextCase, cueAt, cueWords, wrapText } from '@/lib/captions/build';
+import { boxPadding, fontEmRatio, fontStack } from '@/lib/captions/presets';
 import { ASPECT_DIMENSIONS, type AspectRatio, type CaptionCue, type CaptionStyleConfig } from '@/types';
 import { cn } from '@/lib/utils';
 
@@ -39,7 +39,8 @@ export function CaptionOverlay({
 
   if (!cue || scale <= 0) return null;
 
-  const words = cue.words?.length ? cue.words.map((w) => w.w) : cue.text.split(/\s+/).filter(Boolean);
+  const timed = cueWords(cue);
+  const words = timed.map((w) => w.w);
   const emphasis = new Set(cue.emphasis ?? []);
 
   // Wrap on the plain text, then map the breaks back onto the word list so the
@@ -69,7 +70,9 @@ export function CaptionOverlay({
   }
 
   const fontSize = style.fontSize * scale;
-  const strokeWidth = style.strokeWidth * scale;
+  // In box mode libass draws the box instead of a stroke (ass.ts).
+  const boxed = style.backgroundOpacity > 0;
+  const strokeWidth = boxed ? 0 : style.strokeWidth * scale;
   const marginPx = style.marginY * previewHeight;
 
   // A text stroke via four shadows: text-stroke is not reliable across engines.
@@ -101,11 +104,12 @@ export function CaptionOverlay({
         ? { top: '50%', transform: 'translateY(-50%)' }
         : { bottom: marginPx };
 
-  // Karaoke and word-by-word key off the word timings.
-  const activeWordIndex =
-    (style.animation === 'karaoke' || style.animation === 'word-by-word') && cue.words?.length
-      ? cue.words.findIndex((w) => time >= w.s && time < w.e)
-      : -1;
+  // Karaoke and word-by-word key off the word timings, by the same rule the
+  // export uses: karaoke keeps the last spoken word lit through the pause
+  // after it; word-by-word shows nothing in a gap.
+  const timedMode = style.animation === 'karaoke' || style.animation === 'word-by-word';
+  const activeWordIndex = timedMode ? activeWord(timed, time, style.animation as 'karaoke' | 'word-by-word') : -1;
+  if (style.animation === 'word-by-word' && activeWordIndex < 0) return null;
 
   return (
     <div
@@ -119,41 +123,38 @@ export function CaptionOverlay({
           fontFamily: fontStack(style.fontFamily),
           fontSize,
           fontWeight: style.fontWeight,
-          lineHeight: style.lineHeight,
+          // libass spaces lines by the font's full height (see CAPTION_FONTS).
+          lineHeight: 1 / fontEmRatio(style.fontFamily || 'Inter'),
           letterSpacing: style.letterSpacing * scale,
           color: style.color,
           textShadow: textShadow || undefined,
-          backgroundColor:
-            style.backgroundOpacity > 0
-              ? hexToRgba(style.backgroundColor, style.backgroundOpacity)
-              : undefined,
-          borderRadius: style.backgroundOpacity > 0 ? style.backgroundRadius * scale : undefined,
-          padding: style.backgroundOpacity > 0 ? `${fontSize * 0.22}px ${fontSize * 0.4}px` : undefined,
+          // libass's box: square, padded by the same amount on every side.
+          backgroundColor: boxed ? hexToRgba(style.backgroundColor, style.backgroundOpacity) : undefined,
+          padding: boxed ? boxPadding(style.fontSize) * scale : undefined,
         }}
       >
         {lineWords.map((line, lineIndex) => (
           // Explicit breaks come from `wrapText`; allowing a further natural
           // wrap here is the safety net for a line that is still too wide,
           // matching libass rather than clipping the end of a word.
-          <div key={lineIndex} className="text-balance break-words">
+          <div key={lineIndex} className="break-words">
             {line.map(({ text, index }, i) => {
-              const isEmphasised = emphasis.has(index) && style.highlightKeywords;
+              // In karaoke the highlight colour means "spoken"; keywords are
+              // marked by case only there, as in the export.
+              const isEmphasised = emphasis.has(index) && style.highlightKeywords && style.animation !== 'karaoke';
               const isActive =
                 activeWordIndex >= 0 &&
                 (style.animation === 'karaoke' ? index <= activeWordIndex : index === activeWordIndex);
 
               // word-by-word shows one word at a time, as ASS does.
-              if (style.animation === 'word-by-word' && activeWordIndex >= 0 && index !== activeWordIndex) {
-                return null;
-              }
+              if (style.animation === 'word-by-word' && index !== activeWordIndex) return null;
 
               return (
                 <span
                   key={index}
                   style={{
                     color: isEmphasised || isActive ? style.highlightColor : undefined,
-                    textTransform: isEmphasised && style.uppercaseKeywords ? 'uppercase' : undefined,
-                    transition: 'color 90ms linear',
+                    textTransform: emphasis.has(index) && style.uppercaseKeywords ? 'uppercase' : undefined,
                   }}
                 >
                   {text}

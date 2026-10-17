@@ -9,7 +9,7 @@
  */
 import type { TextOverlay } from '@/types';
 import type { AudioSettings } from '@/lib/audio-settings';
-import { rebaseZoomPlan, type ZoomKeyframe } from '@/ai/zoom';
+import { rebaseZoomPlan, type ZoomCurveKeyframe as ZoomKeyframe } from '@/lib/zoom-curve';
 import type { ClipLayout, LayoutRect } from '@/lib/layout';
 import type { PauseSettings } from '@/lib/pauses';
 
@@ -22,9 +22,19 @@ export interface EditorState {
   /** The webcam overlay the pipeline found, kept so the split can be switched back on. */
   facecam?: LayoutRect | null;
   pauses?: PauseSettings | null;
+  /** This clip renders without captions (overrides the project's choice). */
+  captionsOff?: boolean;
+  /** This clip renders without its auto zoom; the plan is kept, to switch back on. */
+  autoZoomOff?: boolean;
 }
 
-export type EditorStatePatch = Pick<EditorState, 'zoom' | 'overlays' | 'audio' | 'layout' | 'pauses'> & {
+/** Whether a clip shows captions: its own switch first, then the project's. */
+export function captionsShown(state: EditorState, projectOptions?: { captions?: boolean } | null): boolean {
+  if (state.captionsOff !== undefined) return !state.captionsOff;
+  return projectOptions?.captions !== false;
+}
+
+export type EditorStatePatch = Pick<EditorState, 'zoom' | 'overlays' | 'audio' | 'layout' | 'pauses' | 'captionsOff' | 'autoZoomOff'> & {
   /** The editor may clear the auto-zoom, never write one. */
   autoZoom?: null;
 };
@@ -44,6 +54,8 @@ export function mergeEditorState(
     }
     if (patch.layout !== undefined) next.layout = patch.layout;
     if (patch.pauses !== undefined) next.pauses = patch.pauses;
+    if (patch.captionsOff !== undefined) next.captionsOff = patch.captionsOff;
+    if (patch.autoZoomOff !== undefined) next.autoZoomOff = patch.autoZoomOff;
     if (patch.autoZoom === null) next.autoZoom = null;
   }
 

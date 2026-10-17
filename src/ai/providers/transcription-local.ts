@@ -95,7 +95,8 @@ export class LocalWhisperProvider implements TranscriptionProvider {
     // whisper.cpp defaults to 4 threads regardless of the machine. On an
     // 8- or 16-core CPU that leaves most of the box idle, and transcribing a
     // 20-minute video is exactly where that shows up.
-    const threads = env.LOCAL_WHISPER_THREADS || Math.max(1, os.availableParallelism?.() ?? os.cpus().length);
+    // All cores but one: the one left keeps the web server answering clicks.
+    const threads = env.LOCAL_WHISPER_THREADS || Math.max(1, (os.availableParallelism?.() ?? os.cpus().length) - 1);
 
     const args = [
       '-m', env.LOCAL_WHISPER_MODEL,

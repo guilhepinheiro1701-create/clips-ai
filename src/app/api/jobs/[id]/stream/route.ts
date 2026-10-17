@@ -111,6 +111,8 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
         req.signal.addEventListener('abort', cleanup, { once: true });
 
         await tick();
+        // The job may have finished, or the tab gone, during that first read.
+        if (closed) return;
         timer = setInterval(() => void tick(), POLL_MS);
         heartbeat = setInterval(() => send('ping', { t: Date.now() }), HEARTBEAT_MS);
         deadline = setTimeout(cleanup, MAX_STREAM_MS);

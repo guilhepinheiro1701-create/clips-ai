@@ -15,6 +15,7 @@
  * the stream algorithm runs on the audio alone — slower to find things, and
  * the job log says so.
  */
+import { lowerPriority } from '@/video/process';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import type { ChatFetchResult, ChatMessage } from '../types';
@@ -264,6 +265,7 @@ export function pythonGetter(pool = 4): HttpGetter {
   const startWorker = (python: string): Promise<Worker> =>
     new Promise((resolve, reject) => {
       const child = spawn(python, ['-c', PY_HELPER], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+      lowerPriority(child.pid);
       const pending = new Map<number, (v: { status: number; body: string; error?: string }) => void>();
       let next = 0;
       let ready = false;

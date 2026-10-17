@@ -330,6 +330,23 @@ export function findShortsMoments(timeline: VodTimeline, options: ShortsOptions)
     if (chosen.length >= want) break;
   }
 
+  // Each thermometer also nominates its own best moments. Ranked only by
+  // the blended line, a loud chat (a raid, a sub train, a giveaway) fills
+  // every slot, and a moment carried by the streamer's voice or by what is
+  // on screen — the AI watching — never reaches the judge at all. The
+  // judge decides; it just has to see them.
+  // Capped: every nominee is more of the stream to download and transcribe.
+  for (const extra of channelChampions(curve, {
+    edge,
+    minGap,
+    threshold,
+    chosen,
+    perChannel: Math.max(1, Math.ceil(options.target * 0.15)),
+    maxTotal: Math.max(2, Math.ceil(options.target * 0.5)),
+  })) {
+    chosen.push(extra);
+  }
+
   const strongest = chosen.length ? hype[chosen[0]] : 1;
   const moments = chosen.map((top, rank): VodMoment => {
     // Scores and signals are read at the top of the curve; the clip is built
@@ -371,6 +388,43 @@ export function findShortsMoments(timeline: VodTimeline, options: ShortsOptions)
   });
 
   return { moments, curve };
+}
+
+/**
+ * The strongest peaks of each non-crowd channel (voice, picture, the AI
+ * watching, viewer clips) that the blended ranking left out. A nominee must
+ * stand out within its own channel (its top few), still register on the
+ * blended line (above 60% of the bar), and not sit in a stretch where chat
+ * was mostly alerts and commands.
+ */
+export function channelChampions(
+  curve: HypeCurve,
+  opts: { edge: number; minGap: number; threshold: number; chosen: number[]; perChannel: number; maxTotal: number },
+): number[] {
+  const out: number[] = [];
+  const taken = () => [...opts.chosen, ...out];
+  const n = curve.hype.length;
+  for (const channel of ['voice', 'ai', 'screen', 'viewers'] as const) {
+    const series = curve.channels[channel];
+    if (!series?.some((v) => v > 0)) continue;
+    const peaks: number[] = [];
+    for (let i = opts.edge; i < n - opts.edge; i++) {
+      const v = series[i];
+      if (v <= 0 || v < (series[i - 1] ?? 0) || v <= (series[i + 1] ?? 0)) continue;
+      if (curve.hype[i] < opts.threshold * 0.6) continue;
+      if ((curve.noiseShare?.[i] ?? 0) > 0.5) continue;
+      peaks.push(i);
+    }
+    peaks.sort((a, b) => series[b] - series[a]);
+    let added = 0;
+    for (const p of peaks) {
+      if (added >= opts.perChannel || out.length >= opts.maxTotal) break;
+      if (taken().some((q) => Math.abs(q - p) < opts.minGap)) continue;
+      out.push(p);
+      added++;
+    }
+  }
+  return out;
 }
 
 /**

@@ -16,11 +16,16 @@ import { cn } from '@/lib/utils';
 import type { CaptionStyleConfig } from '@/types';
 
 export function CaptionStylePanel({
+  enabled = true,
+  onEnabled,
   style,
   onChange,
   onPreset,
   activePreset,
 }: {
+  /** Whether this clip has captions at all. */
+  enabled?: boolean;
+  onEnabled?: (on: boolean) => void;
   style: CaptionStyleConfig;
   onChange: (next: Partial<CaptionStyleConfig>, tag?: string) => void;
   onPreset: (key: string) => void;
@@ -28,6 +33,20 @@ export function CaptionStylePanel({
 }) {
   return (
     <div className="space-y-6">
+      {onEnabled && (
+        <div className="flex items-center justify-between rounded-lg border border-border p-3">
+          <div className="pr-4">
+            <Label htmlFor="cap-enabled" className="cursor-pointer">
+              Captions on this clip
+            </Label>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {enabled ? 'Burned into the video when it is exported.' : 'Off: the clip exports without captions. The text is kept.'}
+            </p>
+          </div>
+          <Switch id="cap-enabled" checked={enabled} onCheckedChange={onEnabled} />
+        </div>
+      )}
+      <div className={cn('space-y-6', !enabled && 'pointer-events-none opacity-50')} aria-disabled={!enabled}>
       {/* Presets */}
       <section className="space-y-2">
         <Label>Preset</Label>
@@ -289,6 +308,7 @@ export function CaptionStylePanel({
           onChange={(v) => onChange({ uppercaseKeywords: v })}
         />
       </section>
+      </div>
     </div>
   );
 }

@@ -17,6 +17,7 @@ import { env } from '@/lib/env';
 import type { DetectedFace } from '@/types';
 import { clamp, round } from '@/lib/utils';
 import { runCommandBinary } from './process';
+import { yieldToEventLoop } from './faces';
 
 export interface SubjectDetector {
   readonly id: string;
@@ -249,6 +250,8 @@ export class SaliencySubjectDetector implements SubjectDetector {
     let previous: Uint8Array | null = null;
 
     for (let i = 0; i < frames.length; i++) {
+      // Let the web server breathe between frames (see detectFacesAsync).
+      if (i % 4 === 3) await yieldToEventLoop();
       const frame = frames[i];
       const detail = detailMap(frame, width, height);
       const motion = motionMap(frame, previous, width, height);

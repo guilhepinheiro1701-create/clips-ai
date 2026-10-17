@@ -368,6 +368,10 @@ export interface ProcessingOptions {
   longDurationPreset?: LongDurationPreset;
   /** Stream VODs: let a model that can see watch the whole stream, like a clipper. */
   aiWatch?: boolean;
+  /** Burn captions into the clips (each clip can still switch them on or off). */
+  captions?: boolean;
+  /** Plan punch-in zooms on loud moments (each clip can still switch it off). */
+  autoZoom?: boolean;
 }
 
 export const DEFAULT_PROCESSING_OPTIONS: ProcessingOptions = {

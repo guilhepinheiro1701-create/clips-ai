@@ -5,9 +5,9 @@
  * URL that never expires mid-scrub, while still being authorised per request.
  * Range requests are forwarded so seeking works.
  */
-import { Readable } from 'node:stream';
 import { createHash } from 'node:crypto';
 import { prisma } from '@/lib/db';
+import { webStreamFrom } from '@/lib/web-stream';
 import { requireUser } from '@/lib/auth';
 import { errorResponse } from '@/lib/api';
 import { errors } from '@/lib/errors';
@@ -90,7 +90,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
 
         end = Math.min(end, size - 1);
         const stream = await storage.getStream(key, { start, end });
-        return new Response(Readable.toWeb(stream) as ReadableStream, {
+        return new Response(webStreamFrom(stream), {
           status: 206,
           headers: {
             'content-type': contentType,
@@ -105,7 +105,7 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
     }
 
     const stream = await storage.getStream(key);
-    return new Response(Readable.toWeb(stream) as ReadableStream, {
+    return new Response(webStreamFrom(stream), {
       headers: {
         'content-type': contentType,
         'content-length': String(meta.sizeBytes),

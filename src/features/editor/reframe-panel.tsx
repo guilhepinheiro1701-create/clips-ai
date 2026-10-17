@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { Hint } from '@/components/ui/tooltip';
 import { useAsync } from '@/hooks/use-async';
@@ -33,6 +34,9 @@ export function ReframePanel({
   clipId,
   aspectRatio,
   zoom,
+  autoZoomPlanned = false,
+  autoZoomOn = true,
+  onAutoZoom,
   reframe,
   sourceWidth,
   sourceHeight,
@@ -44,6 +48,10 @@ export function ReframePanel({
   clipId: string;
   aspectRatio: AspectRatio;
   zoom: number;
+  /** The pipeline planned punch-in zooms for this clip. */
+  autoZoomPlanned?: boolean;
+  autoZoomOn?: boolean;
+  onAutoZoom?: (on: boolean) => void;
   reframe: ReframePlan | null;
   sourceWidth: number;
   sourceHeight: number;
@@ -208,6 +216,25 @@ export function ReframePanel({
             {reframe?.strategy !== 'manual' && ' Dragging switches to a fixed frame.'}
           </p>
         </section>
+      )}
+
+      {/* Auto zoom */}
+      {onAutoZoom && (
+        <div className="flex items-center justify-between rounded-lg border border-border p-3">
+          <div className="pr-4">
+            <Label htmlFor="auto-zoom" className="cursor-pointer">
+              Auto zoom
+            </Label>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {!autoZoomPlanned
+                ? 'No punch-ins were planned for this clip.'
+                : autoZoomOn
+                  ? 'Punches in on the loud moments, as the preview shows.'
+                  : 'Off: the clip keeps a steady frame. The plan is kept, to switch back on.'}
+            </p>
+          </div>
+          <Switch id="auto-zoom" checked={autoZoomPlanned && autoZoomOn} disabled={!autoZoomPlanned} onCheckedChange={onAutoZoom} />
+        </div>
       )}
 
       {/* Zoom */}

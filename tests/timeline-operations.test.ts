@@ -131,9 +131,10 @@ describe('updateCueText', () => {
     expect(updateCueText(cues(), 0, 'changed')[0].text).toBe('changed');
   });
 
-  it('drops now-stale word timings when the text changes', () => {
+  it('re-times the words when the text changes, so karaoke keeps working', () => {
     const result = updateCueText(withWords, 0, 'completely different');
-    expect(result[0].words).toBeUndefined();
+    expect(result[0].words?.map((w) => w.w)).toEqual(['completely', 'different']);
+    expect(result[0].words?.[0].s).toBe(withWords[0].words![0].s);
   });
 
   it('keeps word timings when the text is unchanged', () => {

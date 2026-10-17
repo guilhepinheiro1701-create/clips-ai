@@ -115,6 +115,50 @@ export function detectFaces(
   height: number,
   options: DetectFacesOptions = {},
 ): FaceBox[] {
+  const scan = scanFaces(gray, width, height, options);
+  let step = scan.next();
+  while (!step.done) step = scan.next();
+  return step.value;
+}
+
+/**
+ * The same detection, in slices of `sliceMs` with the event loop let through
+ * between them. The worker runs inside the web server process by default, so
+ * a facecam search scanning ten frames at ~0.6 s each used to freeze every
+ * page and button for six seconds — and drop connections that were waiting.
+ */
+export async function detectFacesAsync(
+  gray: Uint8Array,
+  width: number,
+  height: number,
+  options: DetectFacesOptions = {},
+  sliceMs = 25,
+): Promise<FaceBox[]> {
+  const scan = scanFaces(gray, width, height, options);
+  let sliceStart = performance.now();
+  let step = scan.next();
+  while (!step.done) {
+    if (performance.now() - sliceStart > sliceMs) {
+      await yieldToEventLoop();
+      sliceStart = performance.now();
+    }
+    step = scan.next();
+  }
+  return step.value;
+}
+
+/** Let pending I/O (HTTP requests, timers) run before carrying on. */
+export function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+/** The scan, pausing (yield) after every row of windows. */
+function* scanFaces(
+  gray: Uint8Array,
+  width: number,
+  height: number,
+  options: DetectFacesOptions,
+): Generator<void, FaceBox[]> {
   const {
     minSizeRatio = 0.12,
     maxSizeRatio = 0.9,
@@ -151,6 +195,7 @@ export function detectFaces(
           hits.push({ x, y, w: window, h: window, neighbours: 1 });
         }
       }
+      yield;
     }
   }
 

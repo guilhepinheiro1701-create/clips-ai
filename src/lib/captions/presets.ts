@@ -173,17 +173,42 @@ export function mergeCaptionStyle(
   return out;
 }
 
-/** Fonts offered in the editor. Values must exist in the render environment. */
+/**
+ * Fonts offered in the editor.
+ *
+ * `bundled` fonts ship in public/fonts/captions: the browser loads them with
+ * @font-face (globals.css) and ffmpeg is pointed at the same files
+ * (`fontsdir`), so preview and export draw the very same glyphs. The others
+ * are system fonts every Windows machine has.
+ *
+ * `emRatio` is unitsPerEm / (usWinAscent + usWinDescent). A CSS font-size is
+ * the em; libass sizes a font so that winAscent + winDescent equals the ASS
+ * font size, so the same number draws Inter at 83% and Montserrat at 64% of
+ * the size the browser shows. The ASS size is divided by this ratio, and the
+ * preview's line height is its inverse — libass spaces lines by that height.
+ */
 export const CAPTION_FONTS = [
-  { value: 'Inter', label: 'Inter', stack: 'Inter, system-ui, sans-serif' },
-  { value: 'Arial', label: 'Arial', stack: 'Arial, Helvetica, sans-serif' },
-  { value: 'Impact', label: 'Impact', stack: 'Impact, Haettenschweiler, sans-serif' },
-  { value: 'Georgia', label: 'Georgia', stack: 'Georgia, serif' },
-  { value: 'Courier New', label: 'Courier', stack: '"Courier New", monospace' },
-  { value: 'Verdana', label: 'Verdana', stack: 'Verdana, Geneva, sans-serif' },
-  { value: 'Trebuchet MS', label: 'Trebuchet', stack: '"Trebuchet MS", sans-serif' },
+  { value: 'Inter', label: 'Inter', stack: 'Inter, system-ui, sans-serif', emRatio: 0.8265, bundled: true },
+  { value: 'Montserrat', label: 'Montserrat', stack: 'Montserrat, Inter, sans-serif', emRatio: 0.6402, bundled: true },
+  { value: 'Anton', label: 'Anton', stack: 'Anton, Impact, sans-serif', emRatio: 0.5769, bundled: true },
+  { value: 'Arial', label: 'Arial', stack: 'Arial, Helvetica, sans-serif', emRatio: 0.8951, bundled: false },
+  { value: 'Impact', label: 'Impact', stack: 'Impact, Haettenschweiler, sans-serif', emRatio: 0.8199, bundled: false },
+  { value: 'Georgia', label: 'Georgia', stack: 'Georgia, serif', emRatio: 0.8801, bundled: false },
+  { value: 'Courier New', label: 'Courier', stack: '"Courier New", monospace', emRatio: 0.8828, bundled: false },
+  { value: 'Verdana', label: 'Verdana', stack: 'Verdana, Geneva, sans-serif', emRatio: 0.8228, bundled: false },
+  { value: 'Trebuchet MS', label: 'Trebuchet', stack: '"Trebuchet MS", sans-serif', emRatio: 0.8612, bundled: false },
 ] as const;
 
 export function fontStack(family: string): string {
   return CAPTION_FONTS.find((f) => f.value === family)?.stack ?? `${family}, system-ui, sans-serif`;
+}
+
+/** See CAPTION_FONTS. Unknown fonts get a typical sans-serif ratio. */
+export function fontEmRatio(family: string): number {
+  return CAPTION_FONTS.find((f) => f.value === family)?.emRatio ?? 0.86;
+}
+
+/** Padding of the opaque caption box, in canvas pixels — the same in preview and export. */
+export function boxPadding(fontSize: number): number {
+  return Math.round(fontSize * 0.2);
 }

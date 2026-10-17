@@ -425,6 +425,10 @@ Where the waiting goes, and what keeps it short:
   CPU transcription time for a small accuracy cost; a `large-v3-turbo` model
   is several times faster than `large-v3` at nearly the same accuracy.
 - **The AI watch has a time budget** (above).
+- **The site stays responsive while a job runs.** The worker runs inside the
+  web server by default, so the face detection is done in slices that let
+  requests through, and ffmpeg, whisper and yt-dlp run below normal priority
+  (whisper leaves one core free).
 - **whisper.cpp skips what nobody says.** With a 1.7.6+ build and the Silero
   VAD model `setup:ai` downloads (`LOCAL_WHISPER_VAD_MODEL`), only the parts
   with speech are decoded; game audio, music and silence are skipped.
@@ -608,6 +612,29 @@ a character budget, then compiled to ASS — the only format that supports
 per-word colour, karaoke timing, outlines and precise positioning. The browser
 preview compiles the *same* config to CSS, so what the editor shows is what
 ffmpeg burns in.
+
+What keeps the two identical, measured pixel for pixel against libass:
+
+- **The same font files.** The caption fonts (Inter, Montserrat, Anton; OFL)
+  ship in `public/fonts/captions`: the browser loads them with `@font-face`
+  and ffmpeg gets the same folder as `fontsdir`.
+- **The same size.** libass sizes a font by its full height (winAscent +
+  winDescent), the browser by its em: the same number drew Inter at 83% and
+  Montserrat at 64% on export. The ASS size is divided by each font's ratio
+  (`CAPTION_FONTS.emRatio`), the real weight (800, 900) is passed, and the
+  preview spaces lines by that height as libass does.
+- **The same wrapping** (`WrapStyle: 1`, end-of-line like the browser) and
+  the same box (square, padded alike, no stroke inside it).
+- **Karaoke by one rule** (`activeWord`): a word lights when it is spoken and
+  stays lit through the pause after it. On export the pauses are counted as
+  empty `\k` syllables, so the highlight does not run ahead of the voice, and
+  the colours are set the way libass reads them (spoken = `\1c`). A cue
+  without word timings — typed in the editor — gets them estimated, and
+  editing a cue's text keeps its timings.
+
+Captions and the auto zoom can be switched off for a whole project (the
+processing options) and for each clip (the editor's Style and Frame tabs);
+the editor preview draws the auto zoom exactly as the render does.
 
 ### The job system
 

@@ -14,7 +14,7 @@ import { renderClip, renderPoster } from '@/video/render';
 import { outputFps } from '@/video/encoder';
 import { CommandCancelledError } from '@/video/process';
 import type { AspectRatio, RenderSpec, ReframePlan } from '@/types';
-import type { EditorState } from '@/lib/editor-state';
+import { captionsShown, type EditorState } from '@/lib/editor-state';
 import { fromJson, fromJsonOr, toJson } from '@/lib/json';
 import { captionService } from './caption';
 import { renderDedupeKey } from './jobs';
@@ -43,7 +43,7 @@ export class RenderingService {
 
     const editorState = fromJsonOr<EditorState>(clip.editorState, {});
     const brandKit = clip.project.brandKit;
-    const options = clip.project.options as { applyBrandKit?: boolean } | null;
+    const options = clip.project.options as { applyBrandKit?: boolean; captions?: boolean } | null;
 
     const watermark =
       options?.applyBrandKit !== false && brandKit?.watermarkEnabled && brandKit.logoKey
@@ -62,12 +62,12 @@ export class RenderingService {
       end: clip.end,
       aspectRatio: aspect,
       reframe: fromJson<ReframePlan>(clip.reframe) ?? null,
-      captions,
+      captions: captionsShown(editorState, options) ? captions : [],
       captionStyle,
       overlays: editorState.overlays ?? [],
       watermark,
       zoom: editorState.zoom ?? 1,
-      autoZoom: editorState.autoZoom ?? null,
+      autoZoom: editorState.autoZoomOff ? null : (editorState.autoZoom ?? null),
       audio: editorState.audio ?? null,
       layout: editorState.layout ?? null,
       pauses: editorState.pauses ?? null,

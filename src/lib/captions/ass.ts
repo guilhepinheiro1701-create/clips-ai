@@ -12,7 +12,8 @@
 import type { AspectRatio, CaptionCue, CaptionStyleConfig } from '@/types';
 import { ASPECT_DIMENSIONS } from '@/types';
 import { clamp } from '@/lib/utils';
-import { applyTextCase, wrapText } from './build';
+import { WORD_MIN_SEC, applyTextCase, cueWords, wrapText } from './build';
+import { boxPadding, fontEmRatio } from './presets';
 
 /** #rrggbb (or #rgb) → &HAABBGGRR. `opacity` 1 = fully visible. */
 export function toAssColor(hex: string, opacity = 1): string {
@@ -81,16 +82,8 @@ function renderCueText(cue: CaptionCue, style: CaptionStyleConfig, primary: stri
   const emphasis = new Set(cue.emphasis ?? []);
   const words = cue.words?.length ? cue.words.map((w) => w.w) : cue.text.split(/\s+/).filter(Boolean);
 
-  if (style.animation === 'karaoke' && cue.words?.length) {
-    // \k takes centiseconds of highlight duration for each word.
-    return cue.words
-      .map((w, i) => {
-        const durCs = Math.max(1, Math.round((w.e - w.s) * 100));
-        const token = escapeAssText(applyTextCase(w.w, style.textCase));
-        const emphasised = emphasis.has(i) && style.uppercaseKeywords ? token.toUpperCase() : token;
-        return `{\\kf${durCs}}${emphasised}`;
-      })
-      .join(' ');
+  if (style.animation === 'karaoke') {
+    return karaokeText(cue, style, primary, highlight);
   }
 
   const styled = words
@@ -126,6 +119,48 @@ function renderCueText(cue: CaptionCue, style: CaptionStyleConfig, primary: stri
   return out.join('\\N');
 }
 
+/**
+ * Karaoke as libass draws it: each word switches from the base colour to the
+ * highlight the instant it is spoken and stays lit, exactly like the preview
+ * (build.ts activeWord).
+ *
+ * Three things the old version got wrong, each visible on export:
+ *   - \\k durations run back to back from the line's start, so the pauses
+ *     between words have to be counted too (an empty \\k syllable), or the
+ *     highlight runs ahead of the voice more with every word;
+ *   - libass draws a syllable in SecondaryColour *before* its time and
+ *     PrimaryColour after, so the line sets \\1c to the highlight and \\2c to
+ *     the base colour — otherwise unspoken words show as highlighted;
+ *   - the line breaks are the preview's (wrapText), not libass's own.
+ * Times are rounded once, on the absolute clock, so rounding never drifts.
+ */
+function karaokeText(cue: CaptionCue, style: CaptionStyleConfig, primary: string, highlight: string): string {
+  const words = cueWords(cue);
+  const emphasis = new Set(cue.emphasis ?? []);
+  const cased = words.map((w) => applyTextCase(w.w, style.textCase));
+  const lines = wrapText(cased.join(' '), style.maxCharsPerLine, style.maxLines);
+  const breaks = new Set<number>();
+  let count = 0;
+  for (const line of lines.slice(0, -1)) {
+    count += line.split(/\s+/).filter(Boolean).length;
+    breaks.add(count);
+  }
+
+  const cs = (t: number) => Math.round(t * 100);
+  let cursor = cs(cue.start);
+  const parts: string[] = [`{\\1c${highlight}\\2c${primary}}`];
+  words.forEach((w, i) => {
+    const start = Math.max(cursor, cs(w.s));
+    if (start > cursor) parts.push(`{\\k${start - cursor}}`);
+    const end = Math.max(start + 1, cs(w.e));
+    const token = escapeAssText(emphasis.has(i) && style.uppercaseKeywords ? cased[i].toUpperCase() : cased[i]);
+    const sep = i === 0 ? '' : breaks.has(i) ? '\\N' : ' ';
+    parts.push(`${sep}{\\k${end - start}}${token}`);
+    cursor = end;
+  });
+  return parts.join('');
+}
+
 /** Entrance animation as ASS override tags. */
 function animationTags(cue: CaptionCue, style: CaptionStyleConfig): string {
   const durMs = 160;
@@ -156,14 +191,21 @@ export function buildAssSubtitles(
 
   const primary = toAssColor(style.color, 1);
   const highlight = toAssColor(style.highlightColor, 1);
-  const outline = toAssColor(style.strokeColor, style.strokeWidth > 0 ? 1 : 0);
-  const back = toAssColor(
-    style.backgroundOpacity > 0 ? style.backgroundColor : style.shadowColor,
-    style.backgroundOpacity > 0 ? style.backgroundOpacity : Math.min(0.85, style.shadowBlur / 12),
-  );
-
   // BorderStyle 3 draws an opaque box behind the text; 1 draws outline+shadow.
-  const borderStyle = style.backgroundOpacity > 0 ? 3 : 1;
+  // libass paints the box in the *outline* colour, padded by the outline
+  // width — so in box mode those carry the background, and the text has no
+  // stroke (the preview draws it the same way).
+  const boxed = style.backgroundOpacity > 0;
+  const borderStyle = boxed ? 3 : 1;
+  const outline = boxed
+    ? toAssColor(style.backgroundColor, style.backgroundOpacity)
+    : toAssColor(style.strokeColor, style.strokeWidth > 0 ? 1 : 0);
+  const outlineWidth = boxed ? boxPadding(style.fontSize) : Math.max(0, style.strokeWidth);
+  const back = toAssColor(style.shadowColor, Math.min(0.85, style.shadowBlur / 12));
+  // The CSS em the editor shows, as libass measures a font (see CAPTION_FONTS).
+  const assFontSize = Math.round((style.fontSize / fontEmRatio(style.fontFamily || 'Inter')) * 10) / 10;
+  // libass takes a real weight here (700, 800, 900), not just bold on/off.
+  const weight = style.fontWeight && style.fontWeight !== 400 ? Math.round(style.fontWeight) : 0;
   const marginV = Math.round(clamp(style.marginY, 0, 0.9) * height);
   const marginH = Math.round(width * 0.06);
 
@@ -171,11 +213,12 @@ export function buildAssSubtitles(
     '[Script Info]',
     'Title: ClipForge captions',
     'ScriptType: v4.00+',
-    // WrapStyle 0 = smart wrapping. Our own line breaks (\N) still control the
-    // intended layout; this only decides what happens to a line that is still
-    // too wide for the frame. Style 2 would disable wrapping entirely and clip
-    // the overflow instead, silently cutting a word off the end of a caption.
-    'WrapStyle: 0',
+    // Our own line breaks (\N) set the intended layout; this decides what
+    // happens to a line still too wide for the frame. 1 = wrap at the end of
+    // the line, as the browser does — 0 ("smart") rebalances the lines and the
+    // export stops matching the preview; 2 clips the overflow instead,
+    // cutting a word off the end of a caption.
+    'WrapStyle: 1',
     'ScaledBorderAndShadow: yes',
     'YCbCr Matrix: TV.709',
     `PlayResX: ${width}`,
@@ -186,18 +229,18 @@ export function buildAssSubtitles(
     [
       'Style: Default',
       style.fontFamily || 'Inter',
-      Math.round(style.fontSize),
+      assFontSize,
       primary,
       highlight,
       outline,
       back,
-      style.fontWeight >= 600 ? -1 : 0,
+      weight,
       0, 0, 0,
       100, 100,
       Math.round(style.letterSpacing),
       0,
       borderStyle,
-      Math.max(0, style.strokeWidth).toFixed(1),
+      outlineWidth.toFixed(1),
       Math.max(0, style.shadowOffset).toFixed(1),
       alignmentFor(style.position),
       marginH, marginH, marginV,
@@ -213,11 +256,14 @@ export function buildAssSubtitles(
   for (const cue of cues) {
     if (cue.end <= cue.start) continue;
 
-    if (style.animation === 'word-by-word' && cue.words?.length) {
+    if (style.animation === 'word-by-word') {
       // One Dialogue line per word: the classic "one word at a time" look.
       const emphasis = new Set(cue.emphasis ?? []);
-      cue.words.forEach((w, i) => {
-        const end = Math.max(w.e, w.s + 0.12);
+      const timed = cueWords(cue);
+      timed.forEach((w, i) => {
+        // Never on screen with the next word: two lines at once would stack.
+        const next = timed[i + 1];
+        const end = Math.max(w.s + 0.04, Math.min(Math.max(w.e, w.s + WORD_MIN_SEC), next ? next.s : Infinity));
         const cased = applyTextCase(w.w, style.textCase);
         const isKey = emphasis.has(i);
         const text = escapeAssText(isKey && style.uppercaseKeywords ? cased.toUpperCase() : cased);

@@ -39,6 +39,11 @@ import type { VodMode, VodMoment, VodSection, VodState } from './types';
 
 export const STREAM_SCORER_VERSION = 'stream-v2';
 
+/** The judge's own bar: under this (0-1) its scale says "not a clip". */
+const MIN_JUDGE_SCORE = 0.45;
+/** Without a verdict: a moment under this share of the stream's best score is left out. */
+const RELATIVE_FLOOR = 0.6;
+
 export interface StreamAnalyzeInput {
   state: VodState;
   segments: TranscriptSegmentData[];
@@ -214,16 +219,29 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
   const ranked = [...candidates].sort((a, b) => b.c.score.total - a.c.score.total);
   const selected: ClipCandidate[] = [];
   const rejected: StreamAnalyzeResult['rejected'] = [];
-  // A "drop" from the AI is honoured — unless honouring every one would leave
-  // far fewer clips than asked for, in which case the best of the dropped
-  // fill in. The user asked for clips; the AI's doubts are in the reason.
-  const floor = mode === 'long' ? 1 : Math.ceil(input.target / 2);
-  const kept = ranked.filter((r) => r.verdict?.keep !== false);
-  const dropped = ranked.filter((r) => r.verdict?.keep === false);
+  // Fewer good clips beat a quota filled with bad ones. A moment the AI
+  // dropped, or scored as "not a clip" on its scale (under 45), is not used
+  // to make up the numbers — only if nothing at all survived does the best of
+  // them come back, so a run never ends empty-handed. Without a verdict (no
+  // model, or its call failed) a moment far below this stream's best is
+  // left out too.
+  const top = ranked[0]?.c.score.total ?? 0;
+  const verdictOk = (r: (typeof ranked)[number]) => !r.verdict || (r.verdict.keep !== false && r.verdict.score >= MIN_JUDGE_SCORE);
+  const kept = ranked.filter((r) => verdictOk(r) && (r.verdict || r.c.score.total >= top * RELATIVE_FLOOR));
+  const dropped = ranked.filter((r) => !kept.includes(r));
   for (const r of [...kept, ...dropped]) {
-    const fill = r.verdict?.keep === false;
-    if (selected.length >= input.target || (fill && selected.length >= floor)) {
-      rejected.push({ candidate: r.c, reason: fill ? 'The AI judged it not worth a clip.' : 'Below the cut.' });
+    const fill = !kept.includes(r);
+    if (selected.length >= input.target || (fill && selected.length >= 1)) {
+      rejected.push({
+        candidate: r.c,
+        reason: !fill
+          ? 'Below the cut.'
+          : r.verdict?.keep === false
+            ? 'The AI judged it not worth a clip.'
+            : r.verdict
+              ? 'The AI scored it below the bar for a clip.'
+              : 'Far below the best moments of this stream.',
+      });
       continue;
     }
     if (selected.some((s) => overlap(s, r.c) > 0.3)) {

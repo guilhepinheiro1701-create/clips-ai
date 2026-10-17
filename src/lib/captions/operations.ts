@@ -9,6 +9,7 @@
  */
 import type { CaptionCue, TranscriptWord } from '@/types';
 import { clamp, round } from '@/lib/utils';
+import { estimateWords } from './build';
 
 /** Shortest cue we will ever produce, in seconds. */
 export const MIN_CUE_DURATION = 0.12;
@@ -106,7 +107,7 @@ export function updateCueText(cues: CaptionCue[], index: number, text: string): 
   // Editing the text invalidates the word timings — they no longer describe it.
   const changed = text.trim() !== cue.text.trim();
   return cues.map((c, i) =>
-    i === index ? { ...c, text, words: changed ? undefined : c.words, emphasis: changed ? undefined : c.emphasis } : c,
+    i === index ? { ...c, text, words: changed ? retime(c, text) : c.words, emphasis: changed ? undefined : c.emphasis } : c,
   );
 }
 
@@ -225,3 +226,20 @@ export function previousCueIndex(cues: CaptionCue[], time: number): number {
   }
   return 0;
 }
+
+/**
+ * Word timings for edited text. A fixed typo keeps the words where they
+ * were; a rewrite with a different number of words is spread over the time
+ * the old words took. Without this, any edit dropped the timings and the
+ * cue lost its karaoke highlight.
+ */
+function retime(cue: CaptionCue, text: string): CaptionCue['words'] {
+  const tokens = text.split(/\s+/).filter(Boolean);
+  if (!tokens.length) return undefined;
+  const old = cue.words ?? [];
+  if (old.length === tokens.length) return old.map((w, i) => ({ ...w, w: tokens[i] }));
+  const from = old.length ? old[0].s : cue.start;
+  const to = old.length ? old[old.length - 1].e : cue.end;
+  return estimateWords(tokens, from, to);
+}
+

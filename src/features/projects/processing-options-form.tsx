@@ -300,6 +300,40 @@ export function ProcessingOptionsForm({
           />
         </div>
 
+        <div className="flex items-center justify-between rounded-lg border border-border p-3">
+          <div className="pr-4">
+            <Label htmlFor="opt-captions" className="cursor-pointer">
+              Captions
+            </Label>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Burn captions into the clips. Each clip can still turn them on or off in the editor.
+            </p>
+          </div>
+          <Switch
+            id="opt-captions"
+            checked={value.captions ?? true}
+            onCheckedChange={(v) => set('captions', v)}
+            disabled={disabled}
+          />
+        </div>
+
+        <div className="flex items-center justify-between rounded-lg border border-border p-3">
+          <div className="pr-4">
+            <Label htmlFor="opt-autozoom" className="cursor-pointer">
+              Auto zoom
+            </Label>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Punch in on loud moments — a laugh, a scream, a big line. Each clip can still switch it off.
+            </p>
+          </div>
+          <Switch
+            id="opt-autozoom"
+            checked={value.autoZoom ?? true}
+            onCheckedChange={(v) => set('autoZoom', v)}
+            disabled={disabled}
+          />
+        </div>
+
         {vodMode && (
           <div className="flex items-center justify-between rounded-lg border border-border p-3">
             <div className="pr-4">

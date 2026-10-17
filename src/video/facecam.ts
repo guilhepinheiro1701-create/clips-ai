@@ -17,7 +17,7 @@
  */
 import { env } from '@/lib/env';
 import { clamp, round } from '@/lib/utils';
-import { detectFaces, type FaceBox } from './faces';
+import { detectFacesAsync, type FaceBox } from './faces';
 import { runCommandBinary } from './process';
 
 /** The grid faces are searched on. Matches the face detector's. */
@@ -337,9 +337,10 @@ export async function detectFacecam(options: {
   // five and simply lowering the minimum found fewer still, because recall
   // depends on a window scale landing close to the face's. 1.08 found all
   // five, at ~0.6s a frame — paid once per video, not per clip.
-  const perFrame = frames.map((f) =>
-    detectFaces(f, GRID.width, GRID.height, { minSizeRatio: 0.06, maxSizeRatio: 0.32, scaleStep: 1.08 }),
-  );
+  const perFrame: FaceBox[][] = [];
+  for (const f of frames) {
+    perFrame.push(await detectFacesAsync(f, GRID.width, GRID.height, { minSizeRatio: 0.06, maxSizeRatio: 0.32, scaleStep: 1.08 }));
+  }
   const found = findFacecam(frames, perFrame, GRID.width, GRID.height);
   if (!found) return null;
 

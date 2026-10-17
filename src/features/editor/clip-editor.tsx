@@ -13,6 +13,8 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { captionsShown } from '@/lib/editor-state';
+import { ErrorBoundary } from '@/components/common/error-boundary';
 import { useRouter } from 'next/navigation';
 import {
   Captions,
@@ -144,6 +146,9 @@ export function ClipEditor({ clipId }: { clipId: string }) {
     audio: DEFAULT_AUDIO_SETTINGS,
     layout: FULL_LAYOUT,
     pauses: NO_PAUSES,
+    captionsOn: true,
+    autoZoomOn: true,
+    autoZoom: null,
   });
 
   const { state, commit, reset, undo, redo, canUndo, canRedo, dirty, markSaved } = editor;
@@ -208,6 +213,9 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         audio: resolveAudioSettings(loaded.editorState.audio),
         layout: loaded.editorState.layout ?? FULL_LAYOUT,
         pauses: loaded.editorState.pauses ?? NO_PAUSES,
+        captionsOn: captionsShown(loaded.editorState, project.project.options),
+        autoZoomOn: !loaded.editorState.autoZoomOff,
+        autoZoom: loaded.editorState.autoZoom?.keyframes?.length ? { keyframes: loaded.editorState.autoZoom.keyframes } : null,
       });
       setFacecam(loaded.editorState.facecam ?? null);
       setCurrentTime(0);
@@ -246,7 +254,15 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         captions: state.captions,
         captionOverrides: state.captionStyle,
         reframe: state.reframe,
-        editorState: { zoom: state.zoom, overlays: state.overlays, audio: state.audio, layout: state.layout, pauses: state.pauses },
+        editorState: {
+          zoom: state.zoom,
+          overlays: state.overlays,
+          audio: state.audio,
+          layout: state.layout,
+          pauses: state.pauses,
+          captionsOff: !state.captionsOn,
+          autoZoomOff: !state.autoZoomOn,
+        },
       };
       const result = await api.patch<ClipResponse>(`/api/clips/${clipId}`, payload);
       setClip(result.clip);
@@ -530,6 +546,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         <aside className="order-2 space-y-4 xl:order-1 xl:min-h-0 xl:overflow-y-auto xl:pr-1">
           <Card>
             <CardContent className="p-4">
+              <ErrorBoundary label="The style panel">
               <Tabs defaultValue="captions">
                 <TabsList className="grid w-full grid-cols-3">
                   <TabsTrigger value="captions">
@@ -548,6 +565,8 @@ export function ClipEditor({ clipId }: { clipId: string }) {
 
                 <TabsContent value="captions">
                   <CaptionStylePanel
+                    enabled={state.captionsOn}
+                    onEnabled={(on) => commit((prev) => ({ ...prev, captionsOn: on }))}
                     style={state.captionStyle}
                     activePreset={projectOptions.captionPreset}
                     onChange={(patch, tag) =>
@@ -567,6 +586,9 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                     clipId={clipId}
                     aspectRatio={state.aspectRatio}
                     zoom={state.zoom}
+                    autoZoomPlanned={Boolean(state.autoZoom)}
+                    autoZoomOn={state.autoZoomOn}
+                    onAutoZoom={(on) => commit((prev) => ({ ...prev, autoZoomOn: on }))}
                     reframe={state.reframe}
                     sourceWidth={source?.width ?? 0}
                     sourceHeight={source?.height ?? 0}
@@ -603,6 +625,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                   </div>
                 </TabsContent>
               </Tabs>
+              </ErrorBoundary>
             </CardContent>
           </Card>
         </aside>
@@ -611,6 +634,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         <main className="order-1 flex flex-col gap-4 xl:order-2 xl:min-h-0">
           <div className="min-h-0 flex-1">
             {source ? (
+              <ErrorBoundary label="The preview">
               <ClipPreview
                 src={source.url}
                 poster={source.poster}
@@ -618,10 +642,11 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 end={state.end}
                 aspectRatio={state.aspectRatio}
                 reframe={state.reframe}
-                captions={state.captions}
+                captions={state.captionsOn ? state.captions : []}
                 captionStyle={state.captionStyle}
                 overlays={state.overlays}
                 zoom={state.zoom}
+                autoZoom={state.autoZoomOn ? state.autoZoom : null}
                 sourceWidth={source.width}
                 sourceHeight={source.height}
                 layout={state.layout}
@@ -631,6 +656,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 playing={playing}
                 onPlayingChange={setPlaying}
               />
+              </ErrorBoundary>
             ) : (
               <ErrorState
                 message="The source video for this clip is not available."
@@ -641,6 +667,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
 
           <Card className="shrink-0">
             <CardContent className="p-4">
+              <ErrorBoundary label="The timeline">
               <Timeline
                 sourceDuration={source?.duration ?? state.end}
                 bounds={trimBounds}
@@ -663,6 +690,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 }
                 onSplitAtPlayhead={splitAtPlayhead}
               />
+              </ErrorBoundary>
               {stream && clip && (
                 <div className="mt-2">
                   <StreamReach
@@ -686,6 +714,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         <aside className="order-3 space-y-4 xl:min-h-0 xl:overflow-y-auto xl:pl-1">
           <Card>
             <CardContent className="p-4">
+              <ErrorBoundary label="The details panel">
               <Tabs defaultValue="details">
                 {/* Labelled, like the Style/Frame tabs opposite. Icons alone
                     gave these tabs no accessible name at all, so a screen
@@ -850,6 +879,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                   <ScorePanel score={clip.score} reason={clip.reason} kind={clip.momentKind} />
                 </TabsContent>
               </Tabs>
+              </ErrorBoundary>
             </CardContent>
           </Card>
         </aside>

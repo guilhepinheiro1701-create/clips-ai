@@ -183,11 +183,12 @@ describe('local whisper.cpp transcription', () => {
       expect(args).toContain('-pp');
     });
 
-    it('uses every core, not whisper.cpp\'s default of four', async () => {
+    it('uses every core but one, not whisper.cpp\'s default of four', async () => {
       const args = await argsUsedBy(() => new LocalWhisperProvider().transcribe(request));
       const threads = Number(args[args.indexOf('-t') + 1]);
       const cores = (await import('node:os')).availableParallelism();
-      expect(threads).toBe(cores);
+      // One is left for the web server, so the site answers while whisper runs.
+      expect(threads).toBe(Math.max(1, cores - 1));
     });
 
     it('lets the thread count be pinned', async () => {

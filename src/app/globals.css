@@ -15,6 +15,81 @@
  * Dark is the primary theme — a bright frame around a video washes it out —
  * and every token is defined for light as well.
  */
+/*
+ * Caption fonts. The same files are handed to ffmpeg (fontsdir) when a clip
+ * is exported, so the preview and the export draw identical glyphs.
+ */
+@font-face {
+  font-family: 'Inter';
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/captions/Inter-Regular.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/captions/Inter-Medium.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/captions/Inter-SemiBold.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/captions/Inter-Bold.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/captions/Inter-ExtraBold.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/captions/Inter-Black.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/captions/Montserrat-Bold.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/captions/Montserrat-ExtraBold.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-weight: 900;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/captions/Montserrat-Black.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Anton';
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  src: url('/fonts/captions/Anton-Regular.ttf') format('truetype');
+}
+
 @layer base {
   :root {
     --background: 0 0% 100%;

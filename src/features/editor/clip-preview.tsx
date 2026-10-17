@@ -15,6 +15,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Loader2, Maximize2, Pause, Play, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
+import { zoomAt } from '@/lib/zoom-curve';
 import { CaptionOverlay } from './caption-overlay';
 import { windowAt } from '@/video/reframe';
 import { gameCrop, splitPanels, type ClipLayout } from '@/lib/layout';
@@ -32,6 +33,8 @@ export interface ClipPreviewProps {
   captionStyle: CaptionStyleConfig;
   overlays: TextOverlay[];
   zoom: number;
+  /** The clip's auto-zoom plan when it is on: drawn as the render draws it. */
+  autoZoom?: { keyframes: Array<{ t: number; z: number }> } | null;
   sourceWidth: number;
   sourceHeight: number;
   /** Full frame, or the webcam and the game stacked — drawn the way the render stacks them. */
@@ -62,6 +65,7 @@ export function ClipPreview({
   captionStyle,
   overlays,
   zoom,
+  autoZoom,
   sourceWidth,
   sourceHeight,
   layout,
@@ -243,7 +247,12 @@ export function ClipPreview({
     id = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(id);
   }, [split, sourceWidth, sourceHeight]);
-  const effectiveScale = fitScale * clamp(zoom, 1, 3);
+  // The zoom the render uses at this instant: an animated plan replaces the
+  // fixed zoom (render.ts does the same), eased by the same curve (zoomAt).
+  const animated =
+    autoZoom && autoZoom.keyframes.length > 1 && autoZoom.keyframes.some((k) => Math.abs(k.z - autoZoom.keyframes[0].z) > 0.005);
+  const zoomNow = animated ? zoomAt({ keyframes: autoZoom!.keyframes }, currentTime) : clamp(zoom, 1, 3);
+  const effectiveScale = fitScale * zoomNow;
 
   const videoStyle: React.CSSProperties = {
     position: 'absolute',

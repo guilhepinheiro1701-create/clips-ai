@@ -6,6 +6,7 @@
  * Arguments are always passed as an array — never interpolated into a shell —
  * which is what keeps a malicious filename from becoming a command injection.
  */
+import os from 'node:os';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 
 export class CommandError extends Error {
@@ -56,6 +57,7 @@ export function runCommand(command: string, args: string[], options: RunOptions 
     let child: ChildProcessWithoutNullStreams;
     try {
       child = spawn(command, args, { cwd, windowsHide: true });
+      lowerPriority(child.pid);
     } catch (err) {
       reject(new CommandError(`Failed to start ${command}: ${(err as Error).message}`, command, null, ''));
       return;
@@ -186,6 +188,7 @@ export function runCommandBinary(
     let child: ChildProcessWithoutNullStreams;
     try {
       child = spawn(command, args, { cwd, windowsHide: true });
+      lowerPriority(child.pid);
     } catch (err) {
       reject(new CommandError(`Failed to start ${command}: ${(err as Error).message}`, command, null, ''));
       return;
@@ -267,3 +270,20 @@ export function runCommandBinary(
     });
   });
 }
+
+/**
+ * ffmpeg, whisper and yt-dlp run below normal priority. They are batch work
+ * that will happily take every core for minutes, and the web server — which
+ * shares the machine, and by default the process — would otherwise answer
+ * clicks only between their time slices. The work finishes about as fast;
+ * the site stays responsive while it runs.
+ */
+export function lowerPriority(pid: number | undefined) {
+  if (!pid) return;
+  try {
+    os.setPriority(pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
+  } catch {
+    // Not permitted here, or the process already exited: harmless.
+  }
+}
+

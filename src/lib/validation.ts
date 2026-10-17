@@ -88,6 +88,8 @@ export const processingOptionsSchema = z.object({
   speechActionBalance: z.number().min(0).max(1).nullable().default(null),
   longDurationPreset: z.enum(['5-15', '10-30', '20-60']).optional(),
   aiWatch: z.boolean().optional(),
+  captions: z.boolean().optional(),
+  autoZoom: z.boolean().optional(),
 });
 
 export const createProjectSchema = z.object({
@@ -227,6 +229,8 @@ export const updateClipSchema = z.object({
       // The auto-zoom plan is written by the pipeline. The editor may only
       // switch it off, never supply one.
       autoZoom: z.null().optional(),
+      captionsOff: z.boolean().optional(),
+      autoZoomOff: z.boolean().optional(),
     })
     .optional(),
 });

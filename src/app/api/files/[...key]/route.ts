@@ -9,7 +9,7 @@
  * Range requests are honoured, which is what lets the browser seek in a video
  * without downloading the whole file first.
  */
-import { Readable } from 'node:stream';
+import { webStreamFrom } from '@/lib/web-stream';
 import { getCurrentUser } from '@/lib/auth';
 import { env } from '@/lib/env';
 import { errorResponse } from '@/lib/api';
@@ -78,7 +78,7 @@ export async function GET(req: Request, context: { params: Promise<{ key: string
         end = Math.min(end, size - 1);
         const stream = await storage.getStream(key, { start, end });
 
-        return new Response(Readable.toWeb(stream) as ReadableStream, {
+        return new Response(webStreamFrom(stream), {
           status: 206,
           headers: {
             'content-type': contentType,
@@ -92,7 +92,7 @@ export async function GET(req: Request, context: { params: Promise<{ key: string
     }
 
     const stream = await storage.getStream(key);
-    return new Response(Readable.toWeb(stream) as ReadableStream, {
+    return new Response(webStreamFrom(stream), {
       headers: {
         'content-type': contentType,
         'content-length': String(meta.sizeBytes),

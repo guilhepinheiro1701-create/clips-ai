@@ -167,64 +167,6 @@ function crossesCut(from: number, to: number, cuts: number[]): boolean {
   return cuts.some((cut) => cut > from && cut < to);
 }
 
-/** Zoom at a time, linearly interpolated. Seconds from the clip start. */
-export function zoomAt(plan: ZoomPlan, t: number): number {
-  const { keyframes } = plan;
-  if (!keyframes.length) return 1;
-  if (t <= keyframes[0].t) return keyframes[0].z;
-  if (t >= keyframes[keyframes.length - 1].t) return keyframes[keyframes.length - 1].z;
-
-  for (let i = 1; i < keyframes.length; i++) {
-    const a = keyframes[i - 1];
-    const b = keyframes[i];
-    if (t > b.t) continue;
-    const span = b.t - a.t;
-    if (span <= 0) return b.z;
-    // Smoothstep rather than linear: a punch that starts and stops abruptly
-    // looks like a glitch, and easing is what makes it read as a camera move.
-    const p = (t - a.t) / span;
-    const eased = p * p * (3 - 2 * p);
-    return a.z + (b.z - a.z) * eased;
-  }
-  return 1;
-}
-
-/**
- * Carry a zoom plan across a trim.
- *
- * Keyframes are stored relative to the clip's start, so moving the start by
- * five seconds would otherwise land every punch five seconds away from the
- * moment it was planned for — the zoom emphasising a pause instead of the line.
- * `shiftSec` is how far the start moved (new start minus old start).
- *
- * Keyframes that fall outside the new clip are dropped and the edges are
- * pinned to whatever zoom the old plan had at those instants, so a punch cut
- * in half by the trim still eases out rather than jumping.
- */
-export function rebaseZoomPlan(
-  plan: Pick<ZoomPlan, 'keyframes'> & { punches?: number[] },
-  shiftSec: number,
-  newDurationSec: number,
-): { keyframes: ZoomKeyframe[]; punches: number[] } | null {
-  if (!plan.keyframes.length || newDurationSec <= 0) return null;
-
-  const source: ZoomPlan = { keyframes: plan.keyframes, punches: [], coverage: 0 };
-  const inside = plan.keyframes
-    .map((k) => ({ t: round(k.t - shiftSec, 3), z: k.z }))
-    .filter((k) => k.t > 0 && k.t < newDurationSec);
-
-  const keyframes: ZoomKeyframe[] = [
-    { t: 0, z: round(zoomAt(source, shiftSec), 4) },
-    ...inside,
-    { t: round(newDurationSec, 3), z: round(zoomAt(source, shiftSec + newDurationSec), 4) },
-  ];
-
-  // Nothing left that moves: say so, rather than keep a plan of flat lines.
-  if (keyframes.every((k) => Math.abs(k.z - 1) < 0.005)) return null;
-
-  const punches = (plan.punches ?? [])
-    .map((p) => round(p - shiftSec, 3))
-    .filter((p) => p >= 0 && p < newDurationSec);
-
-  return { keyframes, punches };
-}
+// The curve itself lives where the browser can import it (the editor preview
+// draws the same zoom the render does).
+export { rebaseZoomPlan, zoomAt } from '@/lib/zoom-curve';

@@ -33,6 +33,11 @@ export interface EditorState {
   audio: AudioSettings;
   layout: ClipLayout;
   pauses: PauseSettings;
+  /** Captions on this clip (its own switch, or the project's default). */
+  captionsOn: boolean;
+  /** The pipeline's auto zoom on this clip; the plan itself is read-only here. */
+  autoZoomOn: boolean;
+  autoZoom: { keyframes: Array<{ t: number; z: number }> } | null;
 }
 
 const MAX_HISTORY = 60;

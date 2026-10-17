@@ -238,7 +238,8 @@ describe('buildAssSubtitles', () => {
       },
     ];
     const ass = buildAssSubtitles(karaokeCues, { ...style, animation: 'karaoke' }, { aspectRatio: '9:16' });
-    expect(ass).toContain('\\kf');
+    // \k (an instant switch, as the preview shows it), one syllable per word.
+    expect(ass).toMatch(/\{\\k100\}one \{\\k100\}two/i);
   });
 
   it('emits one Dialogue per word in word-by-word mode', () => {

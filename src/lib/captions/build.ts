@@ -175,14 +175,16 @@ export function buildClipCaptions(
  * surprisingly good proxy for the word carrying the meaning.
  */
 export function applyKeywordEmphasis(cues: CaptionCue[], keywords?: string[]) {
-  const wanted = new Set((keywords ?? []).map((k) => k.toLowerCase().replace(/[^a-z0-9]/g, '')));
+  // Letters of any alphabet: "ninguém" must not become "ningum".
+  const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const wanted = new Set((keywords ?? []).map(bare));
 
   for (const cue of cues) {
     const tokens = cue.words?.map((w) => w.w) ?? cue.text.split(/\s+/);
     const emphasis: number[] = [];
 
     tokens.forEach((token, i) => {
-      const clean = token.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const clean = bare(token);
       if (clean && wanted.has(clean)) emphasis.push(i);
     });
 
@@ -190,7 +192,7 @@ export function applyKeywordEmphasis(cues: CaptionCue[], keywords?: string[]) {
       let bestIdx = -1;
       let bestLen = 4; // ignore short function words
       tokens.forEach((token, i) => {
-        const clean = token.replace(/[^a-zA-Z0-9']/g, '');
+        const clean = token.replace(/[^\p{L}\p{N}']/gu, '');
         if (clean.length > bestLen && contentWords(clean).length) {
           bestLen = clean.length;
           bestIdx = i;
@@ -224,3 +226,54 @@ export function cueAt(cues: CaptionCue[], t: number): CaptionCue | null {
   }
   return null;
 }
+
+/**
+ * The words of a cue, with timings. A cue built from a transcript has them;
+ * one whose text was typed in the editor, or from a transcript without word
+ * timings, gets them estimated — spread over the cue by length — so karaoke
+ * and word-by-word still work instead of silently showing nothing. The
+ * preview and the export both read words through here.
+ */
+export function cueWords(cue: Pick<CaptionCue, 'start' | 'end' | 'text' | 'words'>): TranscriptWord[] {
+  const tokens = cue.text.split(/\s+/).filter(Boolean);
+  if (cue.words?.length && cue.words.length === tokens.length) return cue.words;
+  if (cue.words?.length && !tokens.length) return cue.words;
+  return estimateWords(tokens, cue.start, cue.end);
+}
+
+/** Timings for `tokens` across [start, end], in proportion to their length. */
+export function estimateWords(tokens: string[], start: number, end: number): TranscriptWord[] {
+  if (!tokens.length) return [];
+  const span = Math.max(0.05 * tokens.length, end - start);
+  const weights = tokens.map((t) => t.length + 1);
+  const total = weights.reduce((a, b) => a + b, 0);
+  const out: TranscriptWord[] = [];
+  let cursor = start;
+  tokens.forEach((w, i) => {
+    const len = (weights[i] / total) * span;
+    out.push({ w, s: round(cursor, 3), e: round(cursor + len, 3) });
+    cursor += len;
+  });
+  return out;
+}
+
+/** How long a word stays on screen in word-by-word mode, at least. */
+export const WORD_MIN_SEC = 0.12;
+
+/**
+ * Which word is lit at `t`. Karaoke: the last word that has started — it
+ * stays lit through the pause after it, so the highlight never blinks off
+ * between words. Word-by-word: the word on screen, or -1 in a gap. The ASS
+ * export is built from the same rule (see ass.ts).
+ */
+export function activeWord(words: TranscriptWord[], t: number, mode: 'karaoke' | 'word-by-word'): number {
+  let last = -1;
+  for (let i = 0; i < words.length; i++) {
+    if (words[i].s <= t) last = i;
+    else break;
+  }
+  if (mode === 'karaoke' || last < 0) return last;
+  const w = words[last];
+  return t < Math.max(w.e, w.s + WORD_MIN_SEC) ? last : -1;
+}
+

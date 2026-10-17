@@ -20,7 +20,7 @@
  */
 import { clamp, round } from '@/lib/utils';
 import type { DetectedFace } from '@/types';
-import { detectFaces, type FaceBox } from './faces';
+import { detectFacesAsync, type FaceBox } from './faces';
 import {
   SaliencySubjectDetector,
   sampleGrayFrames,
@@ -67,7 +67,7 @@ export class FaceSubjectDetector implements SubjectDetector {
     let framesWithFace = 0;
 
     for (const frame of frames) {
-      const found = detectFaces(frame, width, height);
+      const found = await detectFacesAsync(frame, width, height);
       if (found.length) framesWithFace++;
       perFrame.push(found);
     }

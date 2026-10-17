@@ -26,6 +26,7 @@ import {
 } from '@/lib/pauses';
 import { zoomAt } from '@/ai/zoom';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { ASPECT_DIMENSIONS, type RenderSpec } from '@/types';
@@ -351,7 +352,11 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
       });
       const assPath = path.join(workDir, 'captions.ass');
       await writeFile(assPath, ass, 'utf8');
-      filters.push(`[${label}]ass='${escapeFilterPath(assPath)}'[captioned]`);
+      // The editor's fonts, from the same files (public/fonts/captions).
+      const fonts = captionFontsDir();
+      filters.push(
+        `[${label}]ass='${escapeFilterPath(assPath)}'${fonts ? `:fontsdir='${escapeFilterPath(fonts)}'` : ''}[captioned]`,
+      );
       label = 'captioned';
     }
 
@@ -543,3 +548,15 @@ export async function renderPoster(options: {
     { signal, timeoutMs: 120_000 },
   );
 }
+
+/**
+ * The caption fonts the editor loads (public/fonts/captions), for libass. The
+ * app runs from the project folder; a standalone worker may not, so the
+ * folder is looked for next to this file's project too.
+ */
+export function captionFontsDir(): string | null {
+  const candidates = [path.join(process.cwd(), 'public', 'fonts', 'captions')];
+  for (const dir of candidates) if (existsSync(path.join(dir, 'Inter-Regular.ttf'))) return dir;
+  return null;
+}
+
