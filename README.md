@@ -437,6 +437,14 @@ Where the waiting goes, and what keeps it short:
 - **The shared brief goes first in every local prompt**, so Ollama reuses the
   work of reading it instead of reading it on every call.
 
+On the judging side: the AI is shown three clips you kept and three you
+deleted (most recent, with their titles and text) as examples of your taste,
+it scores against anchored scales (what 0.2, 0.5 and 0.8 mean for hook,
+payoff, self-containment and retention; score bands for stream moments) so a
+small model spreads its scores instead of calling everything 0.8, and a clip
+that opens on "so, um, então, tipo" starts at the sentence that matters — the
+hook is scored on that sentence too.
+
 Every job ends with a line saying where its time went — the biggest steps
 (marked when they ran in parallel), and the AI's calls, time and tokens per
 second. Analytics → *How good the suggestions are* measures the clips: of

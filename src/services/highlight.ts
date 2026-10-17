@@ -21,7 +21,7 @@ import { scoreCandidate } from '@/ai/scoring';
 import { SELECTION_PRESETS, autoClipCount, selectClips } from '@/ai/selection';
 import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
 import { writeTitles } from '@/ai/titles';
-import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel } from '@/ai/taste';
+import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel, type ClipExamples } from '@/ai/taste';
 import { briefText, buildBrief, type ContentBrief } from '@/ai/brief';
 import { PLAYBOOK, explainKind, guessVideoKind, isMomentKind, type MomentKind } from '@/ai/moment-kinds';
 import { buildLines } from '@/ai/discovery';
@@ -56,7 +56,7 @@ export interface AnalyzeInput {
    */
   energy?: EnergyEnvelope;
   /** What this user's past picks and trims taught (services/feedback). */
-  learned?: { taste: TasteModel | null; edges: EdgeHabit | null } | null;
+  learned?: { taste: TasteModel | null; edges: EdgeHabit | null; examples?: ClipExamples | null } | null;
   /** The project's name, for the brief. */
   title?: string;
 }

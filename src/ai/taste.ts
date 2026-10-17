@@ -202,11 +202,40 @@ export function nudgeWindow(
  * What was learned, in words a model can use: discovery and the stream judge
  * then propose clips this user would keep, not only score them that way after.
  */
+/** A clip the user kept or deleted, as the judge is shown it. */
+export interface ClipExample {
+  title: string | null;
+  excerpt: string;
+}
+
+export interface ClipExamples {
+  kept: ClipExample[];
+  rejected: ClipExample[];
+}
+
+/**
+ * The user's own recent verdicts, as examples for the judge. A list of
+ * factors ("more surprise, less information") says what this creator likes in
+ * the abstract; three clips they kept and three they deleted show it — and a
+ * small model calibrates on examples far better than on adjectives.
+ */
+export function examplesPrompt(examples: ClipExamples | null | undefined): string | null {
+  if (!examples || examples.kept.length + examples.rejected.length < 2) return null;
+  const line = (tag: string, e: ClipExample) =>
+    `- ${tag}: ${e.title ? `"${e.title}" — ` : ''}"${e.excerpt.replace(/\s+/g, ' ').trim().slice(0, 220)}${e.excerpt.length > 220 ? '…' : ''}"`;
+  return [
+    'What this creator did with earlier clips (judge the way they would — like the kept ones, unlike the deleted ones):',
+    ...examples.kept.map((e) => line('KEPT', e)),
+    ...examples.rejected.map((e) => line('DELETED', e)),
+  ].join('\n');
+}
+
 export function preferencePrompt(
-  learned: { taste: TasteModel | null; edges: EdgeHabit | null } | null | undefined,
+  learned: { taste: TasteModel | null; edges: EdgeHabit | null; examples?: ClipExamples | null } | null | undefined,
   label: (factor: string) => string,
 ): string | null {
   if (!learned) return null;
+  const shown = examplesPrompt(learned.examples);
   const parts: string[] = [];
   if (learned.taste?.drivers.length) {
     parts.push(
@@ -221,5 +250,6 @@ export function preferencePrompt(
     if (learned.edges.endOffset >= 1) parts.push('they let the reaction play out after it');
     if (learned.edges.endOffset <= -1) parts.push('they end right on the payoff');
   }
-  return parts.length ? `From their past edits: ${parts.join('; ')}.` : null;
+  const habits = parts.length ? `From their past edits: ${parts.join('; ')}.` : null;
+  return [habits, shown].filter(Boolean).join('\n') || null;
 }

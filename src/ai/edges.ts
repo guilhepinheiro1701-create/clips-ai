@@ -21,6 +21,7 @@
 import type { EnergyEnvelope } from '@/video/audio-energy';
 import { energyAt } from '@/video/audio-energy';
 import { round } from '@/lib/utils';
+import { isLeadIn } from './linguistics';
 import type { TranscriptSegmentData, TranscriptWord } from '@/types';
 
 /** Longest silence kept in front of the first word / after the last. */
@@ -99,3 +100,23 @@ export function settleEdges(
   if (end - start < Math.max(1, before - 3) || end - start > before + 3) return window;
   return { start: round(start, 3), end: round(end, 3) };
 }
+
+/**
+ * Cut a throat-clearing opening: when a clip starts on "so, um, então, tipo"
+ * before the sentence that matters, it starts at that sentence instead. The
+ * first second decides whether anyone stays, and "então, tipo…" spends it.
+ * At most four such words and three seconds go, and never so much that the
+ * clip loses more than a fifth of its length.
+ */
+export function skipLeadIn(window: { start: number; end: number }, words: TranscriptWord[]): { start: number; end: number } {
+  const i = words.findIndex((w) => w.e > window.start + 0.05);
+  if (i < 0) return window;
+  let k = 0;
+  while (k < 4 && i + k < words.length - 1 && isLeadIn(words[i + k].w) && words[i + k].e - window.start <= 3) k++;
+  if (!k) return window;
+  const next = words[i + k];
+  const duration = window.end - window.start;
+  if (next.s >= window.end || window.end - next.s < duration * 0.8) return window;
+  return { start: round(Math.max(window.start, next.s), 3), end: window.end };
+}
+

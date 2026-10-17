@@ -22,7 +22,7 @@ import { resolveAIProvider } from '@/ai/registry';
 import { buildLines, type TranscriptLine } from '@/ai/discovery';
 import { judgeMoments, type MomentBrief, type MomentVerdict } from '@/ai/stream-judge';
 import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
-import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel } from '@/ai/taste';
+import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel, type ClipExamples } from '@/ai/taste';
 import { briefText, buildBrief, type ContentBrief } from '@/ai/brief';
 import { PLAYBOOK, explainKind, guessStreamKind, isMomentKind, type KindGuess } from '@/ai/moment-kinds';
 import { factorLabel } from '@/types';
@@ -55,7 +55,7 @@ export interface StreamAnalyzeInput {
    */
   frameAt?: (seconds: number[]) => Promise<RequestImage[]>;
   /** What this user's past picks and trims taught (services/feedback). */
-  learned?: { taste: TasteModel | null; edges: EdgeHabit | null } | null;
+  learned?: { taste: TasteModel | null; edges: EdgeHabit | null; examples?: ClipExamples | null } | null;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
   onDegraded?: (reason: string) => void;

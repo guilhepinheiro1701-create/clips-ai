@@ -35,6 +35,7 @@ import {
   sentenceSplit,
   speechRate,
   startsAbruptly,
+  stripLeadIn,
   tokenize,
 } from './linguistics';
 
@@ -95,12 +96,15 @@ function lastWords(text: string, n: number): string {
 // ---------------------------------------------------------------------------
 
 function scoreHook(input: ScoreInput): number {
-  const opening = firstWords(input.text, 18);
+  // Judged on what the clip will open with once its lead-in ("so, um,
+  // então") is cut away — see skipLeadIn in edges.ts.
+  const text = stripLeadIn(input.text);
+  const opening = firstWords(text, 18);
   const markerHits = countMarkers(opening, HOOK_MARKERS);
-  const question = /\?/.test(input.text.slice(0, 160)) ? 1 : 0;
+  const question = /\?/.test(text.slice(0, 160)) ? 1 : 0;
   const number = /\b\d+\b/.test(opening) ? 0.6 : 0;
   const secondPerson = /\b(you|your|você|seu|sua)\b/.test(opening) ? 0.5 : 0;
-  const abrupt = startsAbruptly(input.text) ? -0.45 : 0.15;
+  const abrupt = startsAbruptly(text) ? -0.45 : 0.15;
 
   const raw = saturate(markerHits, 1.0) * 0.55 + question * 0.2 + number * 0.1 + secondPerson * 0.15 + abrupt;
   return clamp(raw, 0, 1);

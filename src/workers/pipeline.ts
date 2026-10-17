@@ -27,7 +27,7 @@ import { usageService } from '@/services/usage';
 import { detectScenes, hasFfmpeg } from '@/video/ffmpeg';
 import { getSubjectDetector } from '@/video/subject';
 import { nicheProfile } from '@/ai/niche';
-import { settleEdges, wordsBetween } from '@/ai/edges';
+import { settleEdges, skipLeadIn, wordsBetween } from '@/ai/edges';
 import { resolveAIProvider, resolveTranscriptionProvider } from '@/ai/registry';
 import { ollamaHealth, unloadOllamaModel } from '@/ai/providers/ollama';
 import { sampleAudioEnergy, type EnergyEnvelope } from '@/video/audio-energy';
@@ -276,7 +276,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     // that cannot be read means scoring as everyone else gets it.
     const family = vodState ? vodState.mode : 'video';
     const learned = await feedbackService.profile(project.userId, family).catch(() => null);
-    if (learned && (learned.taste || learned.edges)) {
+    if (learned && (learned.taste || learned.edges || learned.examples.kept.length + learned.examples.rejected.length >= 2)) {
       await logJob(ctx.jobId, 'info', describeLearned(learned), 'analyze');
     }
     if (vodState) {
@@ -459,9 +459,11 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       // clip stays inside its section — past it is a different moment.
       const mid = (candidate.start + candidate.end) / 2;
       const section = vodState?.sections.find((sec) => sec.start <= mid && sec.end >= mid);
+      const near = wordsBetween(segments, candidate.start - 2, candidate.end + 2);
+      // A throat-clearing opening ("so, um, então") goes first, then the edges settle on the breath.
       const edges = settleEdges(
-        candidate,
-        wordsBetween(segments, candidate.start - 2, candidate.end + 2),
+        skipLeadIn(candidate, near),
+        near,
         energy,
         section ? { start: section.start, end: section.end } : { start: 0, end: durationSec || candidate.end + 2 },
       );

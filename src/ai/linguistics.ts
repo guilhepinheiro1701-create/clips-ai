@@ -12,6 +12,36 @@ export const FILLER_WORDS = new Set([
   'né','tipo','então','assim','sabe','cara','tá','ééé',
 ]);
 
+/**
+ * Words that only clear the throat at the start of a clip — "so, um, então,
+ * tipo" — before the sentence that matters. A clip opening on them loses the
+ * first second, which is the one that decides whether anyone stays.
+ */
+export const LEAD_IN_WORDS = new Set([
+  // Not "and/but/e/mas": a clip opening on those depends on what came
+  // before, and cutting the word does not fix that (startsAbruptly does).
+  'um', 'uh', 'erm', 'hmm', 'er', 'ah', 'eh', 'oh', 'so', 'well', 'okay', 'ok', 'alright', 'anyway', 'like', 'yeah',
+  'né', 'tipo', 'então', 'entao', 'assim', 'aí', 'ai', 'bom', 'enfim', 'tá', 'ta', 'beleza', 'é', 'ééé', 'ahn', 'hã', 'hum',
+]);
+
+const bare = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
+
+/** Whether a word is only a lead-in (see LEAD_IN_WORDS). */
+export function isLeadIn(word: string): boolean {
+  return LEAD_IN_WORDS.has(bare(word));
+}
+
+/** The text without its leading lead-in words (at most four). */
+export function stripLeadIn(text: string): string {
+  const words = text.trim().split(/\s+/);
+  let k = 0;
+  while (k < 4 && k < words.length - 1 && isLeadIn(words[k])) k++;
+  if (!k) return text.trim();
+  // It is now the first word of the clip: read it as a sentence start.
+  const rest = words.slice(k).join(' ');
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 /** Words that signal an attention-grabbing opening. */
 export const HOOK_MARKERS = [
   'here is','here\'s','the truth','nobody tells you','no one tells you','most people',

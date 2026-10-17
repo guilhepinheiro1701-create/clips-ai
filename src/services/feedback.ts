@@ -8,12 +8,14 @@
  */
 import { prisma } from '@/lib/db';
 import { readVodState } from '@/vod/state';
-import { learnEdges, learnTaste, type EdgeHabit, type FeedbackExample, type FeedbackFamily, type TasteModel } from '@/ai/taste';
+import { learnEdges, learnTaste, type ClipExamples, type EdgeHabit, type FeedbackExample, type FeedbackFamily, type TasteModel } from '@/ai/taste';
 import { toJson } from '@/lib/json';
 import { factorLabel } from '@/types';
 
 /** The most recent examples a profile is learned from: taste changes. */
 const HISTORY = 400;
+/** Clips of each verdict shown to the judge as examples. */
+const EXAMPLES_EACH = 3;
 
 interface ClipForFeedback {
   id: string;
@@ -158,8 +160,21 @@ export const feedbackService = {
     const trims = rows
       .filter((r) => r.kind === 'trimmed' && r.startDelta !== null && r.endDelta !== null)
       .map((r) => ({ startDelta: r.startDelta!, endDelta: r.endDelta! }));
+    // The most recent kept and deleted clips with their text, shown to the judge as examples.
+    const shown = await prisma.clipFeedback.findMany({
+      where: { userId, family, kind: { in: ['kept', 'rejected'] }, excerpt: { not: null } },
+      orderBy: { createdAt: 'desc' },
+      take: 40,
+      select: { kind: true, title: true, excerpt: true },
+    });
+    const pick = (kind: string) =>
+      shown
+        .filter((r) => r.kind === kind && r.excerpt && r.excerpt.length >= 40)
+        .slice(0, EXAMPLES_EACH)
+        .map((r) => ({ title: r.title, excerpt: r.excerpt! }));
     return {
       family,
+      examples: { kept: pick('kept'), rejected: pick('rejected') },
       taste: learnTaste(examples),
       edges: learnEdges(trims, family),
       counts: {
@@ -177,6 +192,8 @@ export const feedbackService = {
 };
 
 export interface LearnedProfile {
+  /** Recent kept and deleted clips, shown to the AI judge (taste.ts examplesPrompt). */
+  examples: ClipExamples;
   family: FeedbackFamily;
   taste: TasteModel | null;
   edges: EdgeHabit | null;
@@ -199,5 +216,10 @@ export function describeLearned(learned: LearnedProfile): string {
     const edges = [move(learned.edges.startOffset, 'start earlier by', 'start later by'), move(learned.edges.endOffset, 'end earlier by', 'end later by')].filter(Boolean);
     parts.push(`edges follow your trims on ${learned.edges.examples} clips (${edges.join(', ')})`);
   }
+  const shown = learned.examples.kept.length + learned.examples.rejected.length;
+  if (shown >= 2) {
+    parts.push(`the AI judge is shown ${learned.examples.kept.length} clip${learned.examples.kept.length === 1 ? '' : 's'} you kept and ${learned.examples.rejected.length} you deleted as examples`);
+  }
+  if (!parts.length) return '';
   return `Learned from your edits: ${parts.join('; ')}.`;
 }

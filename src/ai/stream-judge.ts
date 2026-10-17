@@ -69,7 +69,7 @@ Decide whether this stretch works as a standalone video and give it a title. Rep
 
 - startLine/endLine: trim dead air, "be right back", or unrelated chatter at the edges. Keep the whole thing otherwise; it should run ${Math.round(opts.minSec / 60)}–${Math.round(opts.maxSec / 60)} minutes.
 - title: what a viewer would click, in the stream's language, max 70 characters, no lies.
-- score: how well it would do as its own video. keep=false if nothing happens in it.
+- score: how well it would do as its own video, 0-100: 85+ stands on its own for anyone; 65-84 good for this channel's viewers; 45-64 only for fans; under 45 not a video. keep=false if nothing happens in it.
 - keep=false: leave title, hook, description and hashtags empty — only score, kind and reason are read.
 - kind: the kind of moment that carries it (a long video is usually a story, a debate, a run of reactions or a match full of clutch plays).
 
@@ -89,7 +89,7 @@ Reply with JSON only:
 - title: in the stream's language, max 60 characters, scroll-stopping but true.
 - hook: the opening line of text to show on screen.
 - reason: one sentence on why it works (or why not), naming what makes this kind of moment land here.
-- score: how well it would do as a short, 0-100. A moment that fits none of the kinds below scores low.
+- score: how well it would do as a short, 0-100, on this scale: 85+ a clip people would share and that works with no context; 65-84 a solid clip for this channel's audience; 45-64 only for existing fans; under 45 not a clip. A moment that fits none of the kinds below scores low. Most moments are 45-75; keep 85+ for the few that clearly earn it.
 - keep=false: leave title, hook, description and hashtags empty — only score, kind and reason are read. Writing them for a clip nobody will see wastes the time.
 
 ${playbookPrompt()}`;
