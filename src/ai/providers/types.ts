@@ -34,6 +34,12 @@ export interface AnalyzeRequest {
   focus: ContentFocus;
   /** Whole-video context so the model can judge self-containment. */
   videoSummary?: string;
+  /**
+   * Judge only — kind, factors and a reason, no titles or tags. About half
+   * the output, and output is what a local model is slow at; the clips that
+   * are finally picked get their titles afterwards, in one focused call.
+   */
+  judgeOnly?: boolean;
 }
 
 export interface MetadataRequest {

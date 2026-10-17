@@ -32,6 +32,8 @@ import { usageService } from '@/services/usage';
 import { videoService } from '@/services/video';
 import { LocalStorage } from '@/storage';
 import { JobCancelledError, runPipeline } from './pipeline';
+import { newAiMeter, withAiMeter } from '@/ai/meter';
+import { describeTiming, jobTiming } from '@/services/timing';
 import { failingStep, runVodEdit } from './vod-edit';
 import { CommandCancelledError } from '@/video/process';
 import { sleep } from '@/lib/utils';
@@ -146,19 +148,39 @@ async function runProcessingJob(jobId: string): Promise<void> {
     return;
   }
 
+  // Every AI call beneath this job is counted here (src/ai/meter.ts).
+  const meter = newAiMeter();
+  const attemptStarted = Date.now();
+  const logTiming = async () => {
+    try {
+      const steps = await prisma.jobStep.findMany({ where: { jobId }, select: { key: true, label: true, startedAt: true, finishedAt: true } });
+      // Only this attempt's steps: a resumed run skips (and does not re-time) finished ones.
+      const mine = steps.filter((st) => st.startedAt && st.startedAt.getTime() >= attemptStarted - 1000);
+      const timing = jobTiming(mine, meter, Date.now() - attemptStarted);
+      await logJob(jobId, 'info', describeTiming(timing));
+      return timing;
+    } catch {
+      return null;
+    }
+  };
+
   try {
     await logJob(jobId, 'info', `Worker picked up the job (attempt ${job.attempts}).`);
 
-    const result = await runPipeline({
-      jobId,
-      projectId: job.projectId,
-      signal: controller.signal,
-      checkCancelled,
-    });
+    const result = await withAiMeter(meter, () =>
+      runPipeline({
+        jobId,
+        projectId: job.projectId,
+        signal: controller.signal,
+        checkCancelled,
+      }),
+    );
 
-    await completeJob(jobId, result as unknown as object);
+    const timing = await logTiming();
+    await completeJob(jobId, { ...result, timing } as unknown as object);
     await logJob(jobId, 'info', `Pipeline completed: ${result.clipsCreated} clips generated.`);
   } catch (err) {
+    if (!(err instanceof JobCancelledError || err instanceof CommandCancelledError)) await logTiming();
     if (err instanceof JobCancelledError || err instanceof CommandCancelledError) {
       await cancelJob(jobId);
       await prisma.project

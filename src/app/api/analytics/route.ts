@@ -9,6 +9,7 @@ import { ClipStatus, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { json, route } from '@/lib/api';
 import { usageService, currentPeriod } from '@/services/usage';
+import { computeScoreboard } from '@/ai/scoreboard';
 
 export const runtime = 'nodejs';
 
@@ -110,8 +111,15 @@ export const GET = route(async ({ user }) => {
     return { date: r.day, count, level: busiest ? Math.max(1, Math.ceil((count / busiest) * 4)) : 0 };
   });
 
+  // How good the suggestions are, from what was kept, deleted and trimmed.
+  const feedback = await prisma.clipFeedback.findMany({
+    where: { userId: user.id },
+    select: { kind: true, family: true, rank: true, startDelta: true, endDelta: true, createdAt: true },
+  });
+
   return json({
     hasData,
+    quality: computeScoreboard(feedback),
     activity: { year: yearStart.getUTCFullYear(), days: activity },
     summary: {
       projects: projectCount,

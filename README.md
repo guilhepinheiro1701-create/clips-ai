@@ -425,6 +425,24 @@ Where the waiting goes, and what keeps it short:
   CPU transcription time for a small accuracy cost; a `large-v3-turbo` model
   is several times faster than `large-v3` at nearly the same accuracy.
 - **The AI watch has a time budget** (above).
+- **whisper.cpp skips what nobody says.** With a 1.7.6+ build and the Silero
+  VAD model `setup:ai` downloads (`LOCAL_WHISPER_VAD_MODEL`), only the parts
+  with speech are decoded; game audio, music and silence are skipped.
+  Timestamps stay those of the original audio.
+- **The judge scores, the picks get titles.** Judging the ~18 candidates asks
+  for kind, factors and a reason only; the clips finally chosen get their
+  title, hook, description and tags in one call afterwards — about half the
+  output tokens, which is what a local model is slowest at. A stream moment
+  the judge rejects is not given a title at all.
+- **The shared brief goes first in every local prompt**, so Ollama reuses the
+  work of reading it instead of reading it on every call.
+
+Every job ends with a line saying where its time went — the biggest steps
+(marked when they ran in parallel), and the AI's calls, time and tokens per
+second. Analytics → *How good the suggestions are* measures the clips: of
+those you rendered or deleted, the share you kept; the same for each
+project's first five picks; and how far you usually move an edge, by month —
+the numbers to watch after any change to the algorithm or the AI.
 
 And on quality: VOD moments are fetched at the best rendition up to 1080p
 (no size budget); clips are encoded at CRF 20 (or the GPU's equivalent) with

@@ -361,6 +361,12 @@ model ClipFeedback {
   origEnd    Float?
   startDelta Float?
   endDelta   Float?
+  /// Where the pipeline ranked the clip in its project (0 = its first pick), for the quality scoreboard.
+  rank       Int?
+  projectId  String?
+  /// What the clip was, kept after it is deleted: examples for the AI judge.
+  title      String?
+  excerpt    String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 

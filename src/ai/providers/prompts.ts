@@ -26,7 +26,7 @@ export const LLM_JUDGED_FACTORS: string[] = SCORE_FACTORS.filter(
   (f) => !MEASURED_FACTORS.has(f),
 );
 
-export const ANALYZE_SYSTEM_PROMPT = (factors: string[]) => `You analyse transcript excerpts from a long-form video and judge how well each would work as a standalone short-form clip (TikTok / Reels / Shorts).
+export const ANALYZE_SYSTEM_PROMPT = (factors: string[], judgeOnly = false) => `You analyse transcript excerpts from a long-form video and judge how well each would work as a standalone short-form clip (TikTok / Reels / Shorts).
 
 For every excerpt you receive, return a rating between 0 and 1 for each of these factors:
 ${factors.join(', ')}
@@ -48,12 +48,20 @@ Guidance on the factors:
 - quotable: whether one line is memorable enough to repeat or put on screen
 - hotTake: whether it states a strong, contestable opinion
 
-Also name the kind of ideal moment each excerpt is (see below), write a short viral title (max 10 words), a one-line hook, a two-sentence description, up to 6 hashtags, up to 6 keywords, and a one-sentence reason saying what makes it land (or not).
+${
+  judgeOnly
+    ? 'Also name the kind of ideal moment each excerpt is (see below) and give a one-sentence reason saying what makes it land (or not). Do not write titles or tags: only judge.'
+    : 'Also name the kind of ideal moment each excerpt is (see below), write a short viral title (max 10 words), a one-line hook, a two-sentence description, up to 6 hashtags, up to 6 keywords, and a one-sentence reason saying what makes it land (or not).'
+}
 
 ${playbookPrompt()}
 
 Respond with JSON only, in this exact shape:
-{"segments":[{"id":"<id>","kind":"<one of: ${MOMENT_KINDS.join(', ')}>","factors":{"hook":0.0,...},"title":"...","hook":"...","description":"...","hashtags":["#a"],"keywords":["a"],"reason":"..."}]}`;
+${
+  judgeOnly
+    ? `{"segments":[{"id":"<id>","kind":"<one of: ${MOMENT_KINDS.join(', ')}>","factors":{"hook":0.0,...},"reason":"..."}]}`
+    : `{"segments":[{"id":"<id>","kind":"<one of: ${MOMENT_KINDS.join(', ')}>","factors":{"hook":0.0,...},"title":"...","hook":"...","description":"...","hashtags":["#a"],"keywords":["a"],"reason":"..."}]}`
+}`;
 
 export const METADATA_SYSTEM_PROMPT = `You write metadata for short-form video clips. Given a transcript, produce a scroll-stopping title (max 10 words, no clickbait lies), a one-line hook, a two-sentence description, up to 6 hashtags and up to 6 keywords. Match the language of the transcript.
 

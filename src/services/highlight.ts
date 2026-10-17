@@ -20,6 +20,7 @@ import type { EnergyEnvelope } from '@/video/audio-energy';
 import { scoreCandidate } from '@/ai/scoring';
 import { SELECTION_PRESETS, autoClipCount, selectClips } from '@/ai/selection';
 import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
+import { writeTitles } from '@/ai/titles';
 import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel } from '@/ai/taste';
 import { briefText, buildBrief, type ContentBrief } from '@/ai/brief';
 import { PLAYBOOK, explainKind, guessVideoKind, isMomentKind, type MomentKind } from '@/ai/moment-kinds';
@@ -358,6 +359,8 @@ export class HighlightService {
           })),
           language: options.language,
           focus: options.focus,
+          // Scores only: titles are written for the clips finally picked (4b).
+          judgeOnly: true,
           videoSummary:
             context ||
             segments
@@ -448,8 +451,44 @@ export class HighlightService {
       options.clipCount === 'auto' ? autoClipCount(videoDurationSec) : Number(options.clipCount) || 5;
     const preset = SELECTION_PRESETS[options.intensity] ?? SELECTION_PRESETS.balanced;
 
-    const { selected, rejected } = selectClips(candidates, { limit, ...preset });
+    const picked = selectClips(candidates, { limit, ...preset });
+    let selected = picked.selected;
+    const rejected = picked.rejected;
     if (discovery) discovery.selected = selected.filter((c) => c.origin === 'ai').length;
+
+    // --- 4b. Titles for the picks -----------------------------------------
+    // The judge only scored; the clips that ship get their metadata here, in
+    // one call that sees them side by side (and so keeps them distinct).
+    if (llmRefined && selected.length) {
+      try {
+        const written = await writeTitles(
+          provider,
+          selected.map((c, i) => ({
+            id: `p${i}`,
+            text: c.transcript,
+            kind: c.kind && isMomentKind(c.kind) ? PLAYBOOK[c.kind].label.toLowerCase() : null,
+          })),
+          { context: context || undefined },
+        );
+        if (written.size) {
+          const titled = selected.map((c, i) => {
+            const w = written.get(`p${i}`);
+            if (!w) return c;
+            return {
+              ...c,
+              title: w.title,
+              hook: w.hook || c.hook,
+              description: w.description || c.description,
+              hashtags: w.hashtags.length ? w.hashtags : c.hashtags,
+            };
+          });
+          candidates = candidates.map((c) => titled[selected.indexOf(c)] ?? c);
+          selected = titled;
+        }
+      } catch (err) {
+        input.onDegraded?.(`${provider.label} could not write the titles (${(err as Error).message}); the clips keep titles drawn from their transcripts.`);
+      }
+    }
 
     input.onProgress?.(1);
 

@@ -6,6 +6,7 @@
  * for JSON output with word timestamps so captions stay karaoke-capable.
  */
 import { readFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { env } from '@/lib/env';
@@ -25,20 +26,39 @@ interface WhisperCppJson {
 }
 
 /**
- * Flash attention: a large speed-up on a GPU build of whisper.cpp and a
- * smaller one on a CPU build, with the same output. Builds from 1.8 have it
- * on already (and offer `--no-flash-attn`); 1.7.x builds have it off behind
- * `-fa`; older ones do not know the flag at all and would refuse to run if
- * given it. So the binary's own help decides, once per binary.
+ * What this whisper.cpp build can do, read once per binary from its own help.
+ *
+ * Flash attention: a large speed-up on a GPU build and a smaller one on a CPU
+ * build, with the same output. Builds from 1.8 have it on already (and offer
+ * `--no-flash-attn`); 1.7.x builds have it off behind `-fa`; older ones do not
+ * know the flag and would refuse to run if given it.
+ *
+ * VAD (`--vad`, from 1.7.6): a small Silero model finds where someone is
+ * speaking, and whisper decodes only that — a stream has long stretches of
+ * game audio, music and silence that cost full decoding time and produce
+ * nothing (or hallucinated text). Timestamps stay those of the original audio.
  */
-const flashAttention = new Map<string, Promise<boolean>>();
-
-export function wantsFlashFlag(help: string): boolean {
-  return /--flash-attn\b/.test(help) && !/--no-flash-attn\b/.test(help);
+export interface WhisperFeatures {
+  flashFlag: boolean;
+  vad: boolean;
 }
 
-function needsFlashFlag(binary: string): Promise<boolean> {
-  let known = flashAttention.get(binary);
+const features = new Map<string, Promise<WhisperFeatures>>();
+
+export function readWhisperFeatures(help: string): WhisperFeatures {
+  return {
+    flashFlag: /--flash-attn\b/.test(help) && !/--no-flash-attn\b/.test(help),
+    vad: /--vad\b/.test(help) && /--vad-model\b/.test(help),
+  };
+}
+
+/** Kept for callers and tests that only ask about flash attention. */
+export function wantsFlashFlag(help: string): boolean {
+  return readWhisperFeatures(help).flashFlag;
+}
+
+function whisperFeatures(binary: string): Promise<WhisperFeatures> {
+  let known = features.get(binary);
   if (!known) {
     let help = '';
     const collect = (chunk: string) => {
@@ -46,8 +66,8 @@ function needsFlashFlag(binary: string): Promise<boolean> {
     };
     known = runCommand(binary, ['-h'], { timeoutMs: 15_000, onStdout: collect, onStderr: collect })
       .catch(() => undefined)
-      .then(() => wantsFlashFlag(help));
-    flashAttention.set(binary, known);
+      .then(() => readWhisperFeatures(help));
+    features.set(binary, known);
   }
   return known;
 }
@@ -98,7 +118,13 @@ export class LocalWhisperProvider implements TranscriptionProvider {
       args.push('-bs', String(env.LOCAL_WHISPER_BEAM_SIZE), '-bo', String(env.LOCAL_WHISPER_BEAM_SIZE));
     }
     if (req.language && req.language !== 'auto') args.push('-l', req.language);
-    if (await needsFlashFlag(env.LOCAL_WHISPER_PATH)) args.push('-fa');
+    const can = await whisperFeatures(env.LOCAL_WHISPER_PATH);
+    if (can.flashFlag) args.push('-fa');
+    // Only the speech is decoded (see WhisperFeatures). Needs the Silero model
+    // `npm run setup:ai` downloads; LOCAL_WHISPER_VAD=false turns it off.
+    if (can.vad && env.LOCAL_WHISPER_VAD && env.LOCAL_WHISPER_VAD_MODEL && existsSync(env.LOCAL_WHISPER_VAD_MODEL)) {
+      args.push('--vad', '--vad-model', env.LOCAL_WHISPER_VAD_MODEL);
+    }
 
     // A wall-clock limit either kills a healthy run on a slow machine or lets
     // a wedged one sit for an hour. Now that progress is reported, stall is

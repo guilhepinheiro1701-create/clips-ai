@@ -42,8 +42,22 @@ import { api, describeError } from '@/lib/client/api';
 import { localFileUrl } from '@/lib/client/media';
 import { formatBytes, formatDuration, formatNumber } from '@/lib/utils';
 
+interface QualityNumbers {
+  kept: number;
+  rejected: number;
+  trimmed: number;
+  hitRate: number | null;
+  topHitRate: number | null;
+  edgeShiftSec: number | null;
+}
+
 interface AnalyticsData {
   hasData: boolean;
+  quality?: {
+    overall: QualityNumbers;
+    byFamily: Record<string, QualityNumbers>;
+    byMonth: Array<{ period: string } & QualityNumbers>;
+  };
   activity: { year: number; days: Array<{ date: string; count: number; level: number }> };
   summary: {
     projects: number;
@@ -216,13 +230,16 @@ export function AnalyticsView() {
         <Card>
           <CardHeader className="pb-4">
             <CardTitle>Recent months</CardTitle>
-            <CardDescription>Videos processed and clips generated, per billing period.</CardDescription>
+            <CardDescription>Videos processed and clips generated, per month.</CardDescription>
           </CardHeader>
           <CardContent>
             <MonthlyCharts history={history} />
           </CardContent>
         </Card>
       )}
+
+      {/* Suggestion quality */}
+      {data.quality && <QualityCard quality={data.quality} />}
 
       {/* Activity */}
       <Card>
@@ -323,6 +340,68 @@ function MiniStat({ label, value }: { label: string; value: string }) {
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 text-lg font-semibold tabular">{value}</p>
     </div>
+  );
+}
+
+const FAMILY_LABEL: Record<string, string> = { video: 'Videos', shorts: 'Stream Shorts', long: 'Stream long videos' };
+const pct = (v: number | null) => (v === null ? '—' : `${Math.round(v * 100)}%`);
+
+/**
+ * How good the suggestions are, judged by what was done with them: the share
+ * of judged clips that were kept, the same for each project's first five
+ * picks, and how far edges usually get moved.
+ */
+function QualityCard({ quality }: { quality: NonNullable<AnalyticsData['quality']> }) {
+  const rows: Array<{ label: string } & QualityNumbers> = [
+    { label: 'All', ...quality.overall },
+    ...Object.entries(quality.byFamily).map(([family, n]) => ({ label: FAMILY_LABEL[family] ?? family, ...n })),
+    ...quality.byMonth.map((m) => ({ ...m, label: m.period })),
+  ];
+  const judged = quality.overall.kept + quality.overall.rejected + quality.overall.trimmed;
+  return (
+    <Card>
+      <CardHeader className="pb-4">
+        <CardTitle>How good the suggestions are</CardTitle>
+        <CardDescription>
+          Measured by what you do with clips: rendering one keeps it, deleting an unrendered one rejects it, moving its
+          edges is a trim. Watch these numbers after a change to the algorithm or the AI.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {judged === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Nothing to measure yet. Render the clips you like and delete the ones you do not; the numbers fill in from there.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[34rem] text-sm">
+              <thead>
+                <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                  <th className="py-2 pr-3 font-medium" />
+                  <th className="py-2 pr-3 font-medium" title="Of the clips you rendered or deleted, the share you rendered">Kept</th>
+                  <th className="py-2 pr-3 font-medium" title="The same, for each project's first five suggestions">Top 5 kept</th>
+                  <th className="py-2 pr-3 font-medium" title="How far you usually move an edge">Edge moved</th>
+                  <th className="py-2 font-medium">Verdicts</th>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {rows.map((r, i) => (
+                  <tr key={`${r.label}-${i}`} className={i === 0 ? 'border-b border-border font-medium' : 'border-b border-border/50 last:border-0'}>
+                    <td className="py-2 pr-3">{r.label}</td>
+                    <td className="py-2 pr-3">{pct(r.hitRate)}</td>
+                    <td className="py-2 pr-3">{pct(r.topHitRate)}</td>
+                    <td className="py-2 pr-3">{r.edgeShiftSec === null ? '—' : `${r.edgeShiftSec}s`}</td>
+                    <td className="py-2 text-muted-foreground">
+                      {r.kept} kept · {r.rejected} deleted · {r.trimmed} trimmed
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

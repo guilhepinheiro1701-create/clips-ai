@@ -19,7 +19,21 @@ interface ClipForFeedback {
   id: string;
   start: number;
   end: number;
+  index?: number;
+  projectId?: string;
+  title?: string | null;
+  transcript?: string | null;
   project: { userId: string; video?: { vod?: unknown } | null };
+}
+
+/** What a verdict remembers about the clip itself: its place in the list, and what it was. */
+function about(clip: ClipForFeedback) {
+  return {
+    rank: typeof clip.index === 'number' ? clip.index : null,
+    projectId: clip.projectId ?? null,
+    title: clip.title ? clip.title.slice(0, 200) : null,
+    excerpt: clip.transcript ? clip.transcript.replace(/\s+/g, ' ').trim().slice(0, 600) : null,
+  };
 }
 
 function familyOf(clip: ClipForFeedback): FeedbackFamily {
@@ -62,6 +76,7 @@ export const feedbackService = {
           family: familyOf(clip),
           factors: toJson(numericFactors(score.factors)),
           scoreTotal: score.total,
+          ...about(clip),
         },
         update: {},
       });
@@ -88,6 +103,7 @@ export const feedbackService = {
           family: familyOf(clip),
           factors: toJson(numericFactors(score.factors)),
           scoreTotal: score.total,
+          ...about(clip),
         },
         update: {},
       });
@@ -121,6 +137,7 @@ export const feedbackService = {
           origStart,
           origEnd,
           ...deltas,
+          ...about(clip),
         },
         update: deltas,
       });

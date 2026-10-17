@@ -20,10 +20,17 @@ import { OpenAITranscriptionProvider } from './providers/transcription-openai';
 import { DeepgramTranscriptionProvider } from './providers/transcription-deepgram';
 import { LocalWhisperProvider } from './providers/transcription-local';
 import type { AIProvider, TranscriptionProvider } from './providers/types';
+import { meteredProvider } from './meter';
 
 export const heuristicProvider = new HeuristicProvider();
 
+/** The configured provider, its calls counted into the running job's AI meter. */
 export function resolveAIProvider(): { provider: AIProvider; fallback: AIProvider } {
+  const chosen = chooseAIProvider();
+  return chosen.provider === chosen.fallback ? chosen : { ...chosen, provider: meteredProvider(chosen.provider) };
+}
+
+function chooseAIProvider(): { provider: AIProvider; fallback: AIProvider } {
   const fallback = heuristicProvider;
   if (env.FORCE_DEMO_MODE) return { provider: fallback, fallback };
 

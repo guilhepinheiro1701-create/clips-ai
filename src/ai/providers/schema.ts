@@ -33,7 +33,7 @@ export function toStrictSchema(schema: unknown): unknown {
 }
 
 /** Mirrors what parseAnalyzeResponse reads, so the model cannot drift from it. */
-export function ANALYZE_SCHEMA() {
+export function ANALYZE_SCHEMA(judgeOnly = false) {
   const factorProps: Record<string, unknown> = {};
   // Only the factors the prompt asks for: constraining the model to emit a
   // field we deliberately did not ask about would force it to invent one.
@@ -51,12 +51,16 @@ export function ANALYZE_SCHEMA() {
             id: { type: 'string' },
             kind: { type: 'string', enum: [...MOMENT_KINDS] },
             factors: { type: 'object', properties: factorProps },
-            title: { type: 'string' },
-            description: { type: 'string' },
-            hook: { type: 'string' },
             reason: { type: 'string' },
-            hashtags: { type: 'array', items: { type: 'string' } },
-            keywords: { type: 'array', items: { type: 'string' } },
+            ...(judgeOnly
+              ? {}
+              : {
+                  title: { type: 'string' },
+                  description: { type: 'string' },
+                  hook: { type: 'string' },
+                  hashtags: { type: 'array', items: { type: 'string' } },
+                  keywords: { type: 'array', items: { type: 'string' } },
+                }),
           },
           required: ['id'],
         },

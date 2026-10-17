@@ -154,6 +154,32 @@ async function whisperRelease(wantGpu) {
   return { tag: WHISPER_TAG, name, gpu: false, url: `https://github.com/ggml-org/whisper.cpp/releases/download/${WHISPER_TAG}/${name}` };
 }
 
+/**
+ * The Silero VAD model, for whisper.cpp builds that take `--vad` (1.7.6+):
+ * whisper then decodes only where someone speaks — on a stream, that skips
+ * long stretches of game audio and music. Returns the path, or null.
+ */
+const VAD_MODEL = { file: 'ggml-silero-v5.1.2.bin', url: 'https://huggingface.co/ggml-org/whisper-vad/resolve/main/ggml-silero-v5.1.2.bin' };
+async function ensureVad(binary) {
+  const help = runCapture(binary, ['-h'], 20_000).out;
+  if (!/--vad\b/.test(help) || !/--vad-model\b/.test(help)) {
+    info('this whisper.cpp build has no VAD (skipping silence needs 1.7.6 or newer)');
+    return null;
+  }
+  const dest = path.join(AI_DIR, 'models', VAD_MODEL.file);
+  if (!existsSync(dest)) {
+    try {
+      await download(VAD_MODEL.url, dest, 'VAD model');
+    } catch (err) {
+      warn(`could not download the VAD model: ${err.message}`);
+      return null;
+    }
+  }
+  await updateEnvFile(ENV_PATH, { LOCAL_WHISPER_VAD_MODEL: dest, LOCAL_WHISPER_VAD: 'true' });
+  ok('VAD on: only the parts with speech are transcribed');
+  return dest;
+}
+
 /** Transcribe two seconds of silence: proves the binary, the model and (maybe) the GPU. */
 function probeWhisper(binary, model) {
   const wav = path.join(AI_DIR, 'probe.wav');
@@ -266,11 +292,18 @@ async function setupWhisper() {
       const probe = await probeWhisper(existingBin, existingModel);
       if (probe.gpu) {
         ok(`it already transcribes on the ${GPU.name}`);
+        await ensureVad(existingBin);
         return { skipped: true };
       }
       warn(`it runs on the CPU; a CUDA build would use the ${GPU.name} and be many times faster`);
-      if (!(await confirm('Switch to the GPU build?', true))) return { skipped: true };
-    } else if (!(await confirm('Set it up again?', false))) return { skipped: true };
+      if (!(await confirm('Switch to the GPU build?', true))) {
+        await ensureVad(existingBin);
+        return { skipped: true };
+      }
+    } else if (!(await confirm('Set it up again?', false))) {
+      await ensureVad(existingBin);
+      return { skipped: true };
+    }
   }
 
   // --- the binary ---------------------------------------------------------
@@ -382,6 +415,7 @@ async function setupWhisper() {
     LOCAL_WHISPER_MODEL: modelPath,
     TRANSCRIPTION_PROVIDER: 'local',
   });
+  await ensureVad(binary);
   ok('transcription now runs locally');
   return { skipped: false, binary, model: modelPath, gpu: probe.gpu };
 }

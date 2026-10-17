@@ -84,9 +84,9 @@ export class OpenAIProvider implements AIProvider {
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {
     const raw = await this.chat(
-      ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS),
+      ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS, req.judgeOnly),
       buildAnalyzeUserPrompt(req),
-      4000,
+      req.judgeOnly ? 2500 : 4000,
     );
     return parseAnalyzeResponse(raw, req, this.id);
   }

@@ -158,11 +158,11 @@ export class AnthropicProvider implements AIProvider {
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {
     const raw = await this.chat({
-      system: ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS),
+      system: ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS, req.judgeOnly),
       user: buildAnalyzeUserPrompt(req),
-      maxTokens: 4000,
+      maxTokens: req.judgeOnly ? 2500 : 4000,
       temperature: 0.2,
-      schema: ANALYZE_SCHEMA(),
+      schema: ANALYZE_SCHEMA(req.judgeOnly),
     });
     return parseAnalyzeResponse(raw, req, this.id);
   }

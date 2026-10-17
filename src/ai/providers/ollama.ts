@@ -14,6 +14,7 @@
  * which is what makes a small local model usable here at all.
  */
 import { env } from '@/lib/env';
+import { meterTokens } from '@/ai/meter';
 import {
   ProviderError,
   type AIProvider,
@@ -244,7 +245,10 @@ export class OllamaProvider implements AIProvider {
         parsedAny = true;
         if (chunk.error) throw new ProviderError(`Ollama error: ${chunk.error}`, this.id, 'provider_error');
         text += chunk.message?.content ?? '';
-        if (chunk.done) recordStats(chunk);
+        if (chunk.done) {
+          recordStats(chunk);
+          meterTokens(chunk.prompt_eval_count ?? 0, chunk.eval_count ?? 0, (chunk.eval_duration ?? 0) / 1e6);
+        }
       };
       try {
         const decoder = new TextDecoder();
@@ -289,19 +293,22 @@ export class OllamaProvider implements AIProvider {
 
   async completeJson(req: JsonCompletionRequest): Promise<string> {
     const images = req.images?.length && (await this.supportsVision()) ? req.images : [];
-    const system = req.context ? `${req.system}\n\n${req.context}` : req.system;
+    // The shared context (the video's brief) goes first: it is the same in
+    // every call of a run, and Ollama reuses the work of reading a prompt's
+    // unchanged beginning — the brief is read once, not once per call.
+    const system = req.context ? `${req.context}\n\n${req.system}` : req.system;
     return this.chat(system, req.user, req.schema ?? 'json', req.temperature ?? 0.3, req.maxTokens, images);
   }
 
   async analyzeSegments(req: AnalyzeRequest): Promise<AnalysisSegmentOutput[]> {
     const raw = await this.chat(
-      ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS),
+      ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS, req.judgeOnly),
       buildAnalyzeUserPrompt(req),
-      ANALYZE_SCHEMA(),
+      ANALYZE_SCHEMA(req.judgeOnly),
       // Judging clips wants consistency, not flair.
       0.2,
-      // Eighteen verdicts with titles and tags: the same budget the hosted providers get.
-      4000,
+      // Eighteen verdicts; with titles and tags, the same budget the hosted providers get.
+      req.judgeOnly ? 2500 : 4000,
     );
     return parseAnalyzeResponse(raw, req, this.id);
   }

@@ -108,6 +108,9 @@ const schema = z.object({
 
   LOCAL_WHISPER_PATH: str(),
   LOCAL_WHISPER_MODEL: str(),
+  // Silero VAD model for whisper.cpp >= 1.7.6: decode only where someone speaks.
+  LOCAL_WHISPER_VAD_MODEL: str(),
+  LOCAL_WHISPER_VAD: bool(true),
   // 0 means "use every core". whisper.cpp's own default is 4 whatever the
   // machine, which is the single biggest reason local transcription drags.
   LOCAL_WHISPER_THREADS: num(0),
