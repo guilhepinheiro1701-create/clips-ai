@@ -372,6 +372,19 @@ export interface ProcessingOptions {
   captions?: boolean;
   /** Plan punch-in zooms on loud moments (each clip can still switch it off). */
   autoZoom?: boolean;
+  /**
+   * What to look for, in the user's words ("the moments he talks about his
+   * dad", "every clutch round"). Every AI pass reads it; empty means "the best
+   * moments, whatever they are".
+   */
+  instructions?: string;
+  /** Names and terms to spell right: guides transcription and titles. */
+  vocabulary?: string;
+  /** Only this part of the source is transcribed and clipped (seconds; null = from the start / to the end). */
+  rangeStartSec?: number | null;
+  rangeEndSec?: number | null;
+  /** Put the clip's hook on screen over its first seconds. */
+  headline?: boolean;
 }
 
 export const DEFAULT_PROCESSING_OPTIONS: ProcessingOptions = {

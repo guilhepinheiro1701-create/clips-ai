@@ -13,7 +13,7 @@ describe('setting up the local AI for the graphics card', () => {
 
   it('picks the vision model and window that fit the card whole', () => {
     const rtx4060 = { vramMb: 8188 };
-    expect(recommendOllama(rtx4060)).toMatchObject({ model: 'qwen2.5vl:3b', maxCtx: 16384 });
+    expect(recommendOllama(rtx4060)).toMatchObject({ model: 'qwen2.5vl:3b', maxCtx: 16384, final: 'qwen2.5:7b' });
     expect(recommendOllama({ vramMb: 12282 })).toMatchObject({ model: 'qwen2.5vl:7b', maxCtx: 16384, fallback: 'qwen2.5vl:3b' });
     expect(recommendOllama({ vramMb: 24564 })).toMatchObject({ model: 'qwen2.5vl:7b', maxCtx: 32768 });
     expect(recommendOllama(null)).toMatchObject({ model: 'qwen2.5vl:3b', maxCtx: 8192 });

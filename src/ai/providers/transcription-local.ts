@@ -119,6 +119,9 @@ export class LocalWhisperProvider implements TranscriptionProvider {
       args.push('-bs', String(env.LOCAL_WHISPER_BEAM_SIZE), '-bo', String(env.LOCAL_WHISPER_BEAM_SIZE));
     }
     if (req.language && req.language !== 'auto') args.push('-l', req.language);
+    // The user's vocabulary as whisper's initial prompt: the decoder then
+    // favours those spellings ("Gaules", "CBLOL", a guest's surname).
+    if (req.prompt) args.push('--prompt', req.prompt);
     const can = await whisperFeatures(env.LOCAL_WHISPER_PATH);
     if (can.flashFlag) args.push('-fa');
     // Only the speech is decoded (see WhisperFeatures). Needs the Silero model

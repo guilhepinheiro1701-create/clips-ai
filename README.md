@@ -30,6 +30,23 @@ want better quality; the architecture is the same either way.
 Nothing advances on a timer. Every progress bar reads persisted job state, so
 if a worker stops, the bar stops where the work actually stopped.
 
+Also, per project and per clip:
+
+- **Timeframe** — only that part of the video is transcribed and clipped,
+  which is quicker on a long recording.
+- **Headline** — the clip's hook on screen over its first seconds, as a text
+  overlay you can move, edit or delete. Text overlays are drawn by the same
+  rules in the editor and the export (bundled Inter, centred on their point,
+  one box per line).
+- **Speech cleanup** — besides the pauses, the editor can cut hesitations
+  ("um", "uh", "éé", "hã") and stutters ("eu eu acho") the same way. Filler
+  words that carry meaning ("tipo", "então", "like") are never cut by rule.
+- **Sort and filter** — the clip grid sorts best-first, by score or in video
+  order, and narrows to one kind of moment.
+
+`docs/competitor-research.md` compares ClipForge with OpusClip and other
+clipping apps, from their public pages.
+
 ### What DEMO MODE changes
 
 With no keys configured the app still runs the entire pipeline. Two stages fall
@@ -523,6 +540,20 @@ With a model configured, the AI does more than grade clips one at a time:
   start/end where you tend to put them, on sentence edges. Videos, stream
   Shorts and stream long videos are learned separately. Settings → *Learned
   from your edits* shows what was learned and resets it.
+
+- **It looks for what you ask.** "What to look for" in the project settings
+  ("the moments he talks about his father", "every clutch round") is in the
+  context of every AI pass — the brief, discovery, the judge, the ranking and
+  the titles. Without a model, windows that use its words rank higher. "Names
+  and terms" ("Gaules, CBLOL") is whisper's initial prompt, so transcription
+  spells them that way, and titles use them.
+- **Two levels, if you want.** `OLLAMA_FINAL_MODEL` names a stronger local
+  model that only ranks the finalists and writes their titles; `OLLAMA_MODEL`
+  stays the fast one that screens every candidate. If the strong one fails,
+  the fast one takes over.
+- **Per streamer.** On a stream, once a channel has eight verdicts of its own
+  (kept or deleted clips), they count double next to everything else you
+  decided — clipping several streamers, each gets their own lean.
 
 Chat reactions also include **wholesome** (aww, <3, "que fofo") and
 **rage** (malding, "surtou"), and a moment carries how long chat kept going

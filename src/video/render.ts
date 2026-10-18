@@ -32,8 +32,9 @@ import os from 'node:os';
 import { ASPECT_DIMENSIONS, type RenderSpec } from '@/types';
 import { buildAssSubtitles } from '@/lib/captions/ass';
 import { clamp, round } from '@/lib/utils';
+import { OVERLAY_FONT_BOX, overlayFontFile, overlayLineTop, overlayLines, overlayPadding } from '@/lib/overlay-text';
 import { windowAt } from './reframe';
-import { runFfmpeg, type FfmpegProgress } from './ffmpeg';
+import { drawtextFeatures, runFfmpeg, type FfmpegProgress } from './ffmpeg';
 import { encoderArgs, markHardwareFailed, pickEncoder, type VideoEncoder } from './encoder';
 import { CommandCancelledError } from './process';
 
@@ -361,28 +362,50 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     }
 
     // --- 5. Text overlays -------------------------------------------------
-    remapOverlays(spec.overlays, removed).forEach((overlay, i) => {
-      if (!overlay.text.trim()) return;
+    // Drawn by the editor's rules (src/lib/overlay-text.ts): bundled Inter,
+    // (x, y) the centre of the block, one drawtext per line so the lines are
+    // the ones in the text and each gets its own box, as in the preview.
+    const overlayFonts = captionFontsDir();
+    const drawtext = spec.overlays.length ? await drawtextFeatures() : { fontAlign: false };
+    let overlayIndex = 0;
+    for (const overlay of remapOverlays(spec.overlays, removed)) {
+      const lines = overlayLines(overlay);
+      if (!lines.length) continue;
       const fontSize = Math.round(clamp(overlay.fontSize, 8, 400));
-      const x = `(w-text_w)*${clamp(overlay.x, 0, 1).toFixed(4)}`;
-      const y = `(h-text_h)*${clamp(overlay.y, 0, 1).toFixed(4)}`;
-      const parts = [
-        `text='${escapeDrawtext(overlay.text)}'`,
-        `fontsize=${fontSize}`,
-        `fontcolor=${overlay.color.replace('#', '0x')}`,
-        `x=${x}`,
-        `y=${y}`,
-        `enable='between(t,${round(overlay.start, 3)},${round(overlay.end, 3)})'`,
-        'borderw=2',
-        'bordercolor=0x000000@0.7',
-      ];
-      if (overlay.backgroundColor && overlay.backgroundColor !== 'transparent') {
-        parts.push('box=1', `boxcolor=${overlay.backgroundColor.replace('#', '0x')}@0.75`, 'boxborderw=12');
-      }
-      const next = `overlay${i}`;
-      filters.push(`[${label}]drawtext=${parts.join(':')}[${next}]`);
-      label = next;
-    });
+      const fontBox = fontSize * OVERLAY_FONT_BOX;
+      const pad = overlayPadding(fontSize);
+      const fontFile = overlayFonts ? path.join(overlayFonts, overlayFontFile(overlay.fontWeight)) : null;
+      const boxed = overlay.backgroundColor && overlay.backgroundColor !== 'transparent';
+      lines.forEach((line, row) => {
+        const top = round(overlayLineTop(fontSize, lines.length, row), 2);
+        const parts = [
+          ...(fontFile && existsSync(fontFile) ? [`fontfile='${escapeFilterPath(fontFile)}'`] : []),
+          `text='${escapeDrawtext(line)}'`,
+          `fontsize=${fontSize}`,
+          `fontcolor=${overlay.color.replace('#', '0x')}`,
+          `x=w*${clamp(overlay.x, 0, 1).toFixed(4)}-text_w/2`,
+          // With y_align=font, y is the top of the font's box: every line the
+          // same height whatever its letters. Older ffmpeg centres the glyphs.
+          drawtext.fontAlign
+            ? `y=h*${clamp(overlay.y, 0, 1).toFixed(4)}+(${top})`
+            : `y=h*${clamp(overlay.y, 0, 1).toFixed(4)}+(${top})+(${round(fontBox, 2)}-text_h)/2`,
+          ...(drawtext.fontAlign ? ['y_align=font'] : []),
+          `enable='between(t,${round(overlay.start, 3)},${round(overlay.end, 3)})'`,
+          'borderw=2',
+          'bordercolor=0x000000@0.7',
+        ];
+        if (boxed) {
+          parts.push(
+            'box=1',
+            `boxcolor=${overlay.backgroundColor.replace('#', '0x')}@0.75`,
+            drawtext.fontAlign ? `boxborderw=${pad.v}|${pad.h}` : `boxborderw=${pad.v}`,
+          );
+        }
+        const next = `overlay${overlayIndex++}`;
+        filters.push(`[${label}]drawtext=${parts.join(':')}[${next}]`);
+        label = next;
+      });
+    }
 
     // --- 6. Watermark -----------------------------------------------------
     const inputs = ['-ss', String(spec.start), '-t', String(duration), '-i', inputPath];

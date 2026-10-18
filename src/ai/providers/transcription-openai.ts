@@ -36,6 +36,7 @@ export class OpenAITranscriptionProvider implements TranscriptionProvider {
     filePath: string,
     language: string,
     signal?: AbortSignal,
+    prompt?: string,
   ): Promise<WhisperVerboseResponse> {
     const buf = await readFile(filePath);
     const form = new FormData();
@@ -45,6 +46,7 @@ export class OpenAITranscriptionProvider implements TranscriptionProvider {
     form.append('timestamp_granularities[]', 'segment');
     form.append('timestamp_granularities[]', 'word');
     if (language && language !== 'auto') form.append('language', language);
+    if (prompt) form.append('prompt', prompt);
 
     const res = await fetch(`${env.OPENAI_BASE_URL.replace(/\/$/, '')}/audio/transcriptions`, {
       method: 'POST',
@@ -84,7 +86,7 @@ export class OpenAITranscriptionProvider implements TranscriptionProvider {
     for (let i = 0; i < chunks.length; i++) {
       if (req.signal?.aborted) throw new ProviderError('Cancelled', this.id, 'cancelled', false);
       const chunk = chunks[i];
-      const result = await this.transcribeChunk(chunk.path, req.language, req.signal);
+      const result = await this.transcribeChunk(chunk.path, req.language, req.signal, req.prompt);
       if (result.language) language = result.language;
 
       const wordPool: TranscriptWord[] = (result.words ?? []).map((w) => ({

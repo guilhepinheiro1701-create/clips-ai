@@ -104,7 +104,14 @@ export function resetStickyContext() {
 
 export class OllamaProvider implements AIProvider {
   readonly id = 'ollama';
-  readonly label = 'Local model (Ollama)';
+  readonly label: string;
+  /** The model this instance talks to: OLLAMA_MODEL, or OLLAMA_FINAL_MODEL for the finalists. */
+  readonly model: string;
+
+  constructor(model: string = env.OLLAMA_MODEL) {
+    this.model = model;
+    this.label = model && model !== env.OLLAMA_MODEL ? `Local model (Ollama, ${model})` : 'Local model (Ollama)';
+  }
 
   /**
    * Configured means a model was named. Reachability is deliberately not part
@@ -114,7 +121,7 @@ export class OllamaProvider implements AIProvider {
    * pipeline falls back to its heuristics for that run.
    */
   isConfigured(): boolean {
-    return Boolean(env.OLLAMA_MODEL);
+    return Boolean(this.model);
   }
 
   private vision: { model: string; can: Promise<boolean> } | null = null;
@@ -132,7 +139,7 @@ export class OllamaProvider implements AIProvider {
    * for having frames attached.
    */
   supportsVision(): Promise<boolean> {
-    const model = env.OLLAMA_MODEL;
+    const model = this.model;
     if (!model) return Promise.resolve(false);
     if (this.vision?.model !== model) {
       const can = fetch(`${env.OLLAMA_BASE_URL.replace(/\/$/, '')}/api/show`, {
@@ -197,7 +204,7 @@ export class OllamaProvider implements AIProvider {
           headers: { 'content-type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
-            model: env.OLLAMA_MODEL,
+            model: this.model,
             stream: true,
             format: schema,
             messages: [
@@ -222,7 +229,7 @@ export class OllamaProvider implements AIProvider {
         const missingModel = res.status === 404 || /not found|no such model/i.test(body);
         throw new ProviderError(
           missingModel
-            ? `Ollama has no model named "${env.OLLAMA_MODEL}" — pull it with: ollama pull ${env.OLLAMA_MODEL}`
+            ? `Ollama has no model named "${this.model}" — pull it with: ollama pull ${this.model}`
             : `Ollama returned ${res.status}: ${body.slice(0, 200)}`,
           this.id,
           missingModel ? 'model_missing' : 'http_error',
@@ -374,18 +381,25 @@ export async function ollamaHealth(baseUrl = env.OLLAMA_BASE_URL): Promise<{ tex
  */
 export async function unloadOllamaModel(baseUrl = env.OLLAMA_BASE_URL): Promise<boolean> {
   if (!env.OLLAMA_MODEL) return false;
-  try {
-    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/api/generate`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: env.OLLAMA_MODEL, keep_alive: 0 }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    await res.text().catch(() => '');
-    return res.ok;
-  } catch {
-    return false;
-  }
+  // The finalists' model too, when one is set: both may be warm.
+  const models = [...new Set([env.OLLAMA_MODEL, env.OLLAMA_FINAL_MODEL].filter(Boolean))];
+  const results = await Promise.all(
+    models.map(async (model) => {
+      try {
+        const res = await fetch(`${baseUrl.replace(/\/$/, '')}/api/generate`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model, keep_alive: 0 }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        await res.text().catch(() => '');
+        return res.ok;
+      } catch {
+        return false;
+      }
+    }),
+  );
+  return results[0] ?? false;
 }
 
 /** Models Ollama reports as installed. Used by setup and doctor, not the pipeline. */

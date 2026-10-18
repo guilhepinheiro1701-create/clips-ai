@@ -10,6 +10,10 @@ import { ProviderError } from '@/ai/providers/types';
 import type { SpeakerData, TranscriptResult, TranscriptSegmentData } from '@/types';
 import { round } from '@/lib/utils';
 import { fromJson, toJsonOrUndefined } from '@/lib/json';
+import { runFfmpeg } from '@/video/ffmpeg';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
 export interface TranscribeOptions {
   language: string;
@@ -17,6 +21,25 @@ export interface TranscribeOptions {
   onProgress?: (fraction: number) => void;
   /** Emitted when the primary provider fails and the demo fallback is used. */
   onFallback?: (reason: string) => void;
+  /** Names and terms to spell right (whisper's initial prompt). */
+  prompt?: string;
+  /** Transcribe only this part of the audio; times stay on the source's clock. */
+  range?: { start: number; end: number } | null;
+}
+
+/** A transcript of a cut-out piece, moved back onto the source's clock. */
+export function shiftTranscript(result: TranscriptResult, offset: number): TranscriptResult {
+  if (!offset) return result;
+  const t = (v: number) => round(v + offset, 3);
+  return {
+    ...result,
+    segments: result.segments.map((seg) => ({
+      ...seg,
+      start: t(seg.start),
+      end: t(seg.end),
+      ...(seg.words ? { words: seg.words.map((w) => ({ ...w, s: t(w.s), e: t(w.e) })) } : {}),
+    })),
+  };
 }
 
 export class TranscriptionService {
@@ -37,7 +60,23 @@ export class TranscriptionService {
     const { path: audioPath, cleanup } = await storage.toLocalPath(video.audioKey);
 
     try {
-      return await this.transcribeFile(audioPath, video.durationSec, options);
+      const range = options.range;
+      if (!range) return await this.transcribeFile(audioPath, video.durationSec, options);
+      // Only the asked-for part: cut it out (a copy of 16 kHz PCM is quick),
+      // transcribe that, and put the times back where they were.
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-range-'));
+      try {
+        const piece = path.join(dir, 'range.wav');
+        const duration = range.end - range.start;
+        await runFfmpeg(
+          ['-ss', String(range.start), '-t', String(duration), '-i', audioPath, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', piece],
+          { signal: options.signal },
+        );
+        const result = await this.transcribeFile(piece, duration, options);
+        return shiftTranscript(result, range.start);
+      } finally {
+        await rm(dir, { recursive: true, force: true }).catch(() => {});
+      }
     } finally {
       await cleanup();
     }
@@ -55,6 +94,7 @@ export class TranscriptionService {
       durationSec,
       onProgress: options.onProgress,
       signal: options.signal,
+      prompt: options.prompt,
     };
 
     try {
@@ -135,7 +175,7 @@ export class TranscriptionService {
   }
 
   /** Persist a transcript, replacing any previous one for the video. */
-  async save(videoId: string, result: TranscriptResult) {
+  async save(videoId: string, result: TranscriptResult, range: { start: number; end: number } | null = null) {
     const speakers = result.speakers.length ? result.speakers : deriveSpeakers(result.segments);
 
     return prisma.$transaction(async (tx) => {
@@ -150,6 +190,8 @@ export class TranscriptionService {
           confidence: result.confidence,
           fullText: result.fullText.slice(0, 1_000_000),
           durationSec: result.durationSec,
+          rangeStart: range?.start ?? null,
+          rangeEnd: range?.end ?? null,
         },
       });
 

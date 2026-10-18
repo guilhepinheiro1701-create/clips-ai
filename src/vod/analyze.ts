@@ -18,7 +18,7 @@
  * a different part of the broadcast.
  */
 import 'server-only';
-import { resolveAIProvider } from '@/ai/registry';
+import { onFinalsModel, resolveAIProvider } from '@/ai/registry';
 import { buildLines, type TranscriptLine } from '@/ai/discovery';
 import { judgeMoments, type MomentBrief, type MomentVerdict } from '@/ai/stream-judge';
 import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
@@ -36,6 +36,7 @@ import { windowActionStrength } from '@/ai/action';
 import { fromVodTime, sectionAt } from './sections';
 import { isTalkCategory } from './probe';
 import type { VodMode, VodMoment, VodSection, VodState } from './types';
+import { instructionLines } from '@/ai/instructions';
 
 export const STREAM_SCORER_VERSION = 'stream-v2';
 
@@ -82,7 +83,7 @@ export interface StreamAnalyzeResult {
 
 
 export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAnalyzeResult> {
-  const { state, segments, minSec, maxSec } = input;
+  const { state, segments, minSec, maxSec, options } = input;
   const mode = state.mode;
   const moments = state.moments;
   const lines = buildLines(segments);
@@ -109,6 +110,7 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
           state.info.categories.length || state.info.chapters.length
             ? `Categories: ${[...new Set([...state.info.chapters.map((c) => c.title), ...state.info.categories])].slice(0, 6).join(', ')}`
             : null,
+          ...instructionLines(options),
         ].filter((x): x is string => Boolean(x)),
         signal: input.signal,
       });
@@ -116,7 +118,7 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
       input.onDegraded?.(`${provider.label} could not read the stream for context (${(err as Error).message}); moments are judged one by one.`);
     }
   }
-  const context = briefText(brief, [preferencePrompt(input.learned, factorLabel)]) || undefined;
+  const context = briefText(brief, [preferencePrompt(input.learned, factorLabel), ...instructionLines(options)]) || undefined;
   input.onProgress?.(0.15);
 
   // --- 2. The AI's verdict ---------------------------------------------------
@@ -189,8 +191,8 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
       .sort((a, b) => b.c.score.total - a.c.score.total)
       .slice(0, RANK_LIMIT);
     try {
-      const standings = await rankWithAI(
-        provider,
+      const standings = await onFinalsModel(provider, (judge) => rankWithAI(
+        judge,
         finalists.map((r, i) => ({
           id: `c${i}`,
           title: r.c.title,
@@ -199,7 +201,7 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
           context: `${r.c.kind && isMomentKind(r.c.kind) ? `a ${PLAYBOOK[r.c.kind].label.toLowerCase()}; ` : ''}${rankEvidence(r.moment)}`,
         })),
         { mode, signal: input.signal, context },
-      );
+      ), input.onDegraded);
       if (standings) {
         const byCandidate = new Map(finalists.map((r, i) => [r.c, standings.get(`c${i}`)!]));
         const blended = applyRanking(candidates.map((r) => r.c), byCandidate);

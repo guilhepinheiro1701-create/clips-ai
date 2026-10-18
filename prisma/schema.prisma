@@ -232,6 +232,9 @@ model Transcript {
   confidence  Float    @default(0)
   fullText    String   @default("")
   durationSec Float    @default(0)
+  /// The part of the source that was transcribed (seconds); null = all of it.
+  rangeStart  Float?
+  rangeEnd    Float?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -367,6 +370,8 @@ model ClipFeedback {
   /// What the clip was, kept after it is deleted: examples for the AI judge.
   title      String?
   excerpt    String?
+  /// The stream's channel, lowercased, so taste can be learned per streamer.
+  channel    String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 

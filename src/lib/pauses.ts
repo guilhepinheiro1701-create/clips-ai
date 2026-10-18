@@ -24,6 +24,10 @@ export interface PauseSettings {
   minPauseSec: number;
   /** The ranges removed, in source seconds. */
   ranges: TimeRange[];
+  /** Hesitation sounds ("um", "uh", "éé", "hã") were cut along with the pauses. */
+  fillers?: boolean;
+  /** Stutters were cut: a word said twice in a row keeps only its last take. */
+  repeats?: boolean;
 }
 
 export const DEFAULT_MIN_PAUSE_SEC = 0.6;
@@ -70,6 +74,85 @@ export function findPauses(options: {
     if (loudness && loudness(start, end) > QUIET_LEVEL) continue;
 
     out.push({ start: round(start, 3), end: round(end, 3) });
+  }
+  return out;
+}
+
+/**
+ * Sounds that are only hesitation, never meaning. Deliberately narrower than
+ * the scorer's filler list: "like", "tipo", "então", "you know" carry meaning
+ * often enough that cutting them by rule would change what was said.
+ */
+const HESITATIONS = new Set([
+  'um', 'umm', 'uhm', 'uh', 'uhh', 'er', 'erm', 'hmm', 'hm', 'mm', 'mmm', 'eh', 'ehh',
+  'é', 'éé', 'ééé', 'ée', 'ãh', 'ã', 'hã', 'ahn', 'han', 'hum', 'humm', 'eee', 'ee', 'em',
+]);
+
+const bareWord = (w: string) => w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, '');
+
+/** Whether a recognised word is only a hesitation sound. */
+export function isHesitation(word: string): boolean {
+  const b = bareWord(word);
+  // Stretched spellings ("ééééé", "hmmmm", "uhhhh") count too.
+  return HESITATIONS.has(b) || HESITATIONS.has(b.replace(/(.)\1{2,}/gu, '$1$1')) || HESITATIONS.has(b.replace(/(.)\1+/gu, '$1'));
+}
+
+/**
+ * Speech cleanup: the hesitations ("um", "éé") and, optionally, the stutters
+ * ("eu eu acho") inside a clip, as ranges to cut in source seconds.
+ *
+ * A cut runs from just after the word before to just before the word after,
+ * so the silence around a hesitation goes with it and the join lands between
+ * two real words. Only words with a neighbour on both sides inside the clip
+ * are cut: the first and last words are where the clip starts and ends, and
+ * the opening is the lead-in trim's job.
+ */
+export function findFillers(options: {
+  words: TranscriptWord[];
+  clipStart: number;
+  clipEnd: number;
+  fillers: boolean;
+  repeats: boolean;
+}): TimeRange[] {
+  const words = options.words
+    .filter((w) => w.e > options.clipStart && w.s < options.clipEnd && w.e > w.s)
+    .sort((a, b) => a.s - b.s);
+  const cut = new Array<boolean>(words.length).fill(false);
+  for (let i = 1; i < words.length - 1; i++) {
+    if (options.fillers && isHesitation(words[i].w)) cut[i] = true;
+    // "eu eu acho": the first take goes. Only quick repeats of a short word —
+    // "não, não, não" said slowly is emphasis, not a stutter.
+    const here = bareWord(words[i].w);
+    const next = bareWord(words[i + 1].w);
+    if (options.repeats && here && here === next && here.length <= 6 && words[i + 1].s - words[i].e < 0.35) cut[i] = true;
+  }
+
+  const out: TimeRange[] = [];
+  for (let i = 1; i < words.length - 1; i++) {
+    if (!cut[i]) continue;
+    // A run of cut words is one cut, between the real words either side.
+    let j = i;
+    while (j + 1 < words.length - 1 && cut[j + 1]) j++;
+    const before = words[i - 1];
+    const after = words[j + 1];
+    // Half the usual margin: the words either side are real speech, but
+    // whisper often lets a hesitation run into them.
+    const start = Math.max(before.e, Math.min(words[i].s, before.e + KEEP_AROUND_WORDS_SEC / 2));
+    const end = Math.min(after.s, Math.max(words[j].e, after.s - KEEP_AROUND_WORDS_SEC / 2));
+    if (end - start >= 0.08) out.push({ start: round(start, 3), end: round(end, 3) });
+    i = j;
+  }
+  return out;
+}
+
+/** Ranges from several finders as one sorted list without overlaps. */
+export function mergeRanges(ranges: TimeRange[]): TimeRange[] {
+  const sorted = [...ranges].sort((a, b) => a.start - b.start);
+  const out: TimeRange[] = [];
+  for (const r of sorted) {
+    const last = out[out.length - 1];
+    if (last && r.start <= last.end + 0.02) last.end = Math.max(last.end, r.end);
+    else out.push({ ...r });
   }
   return out;
 }

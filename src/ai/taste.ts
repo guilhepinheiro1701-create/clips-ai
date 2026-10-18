@@ -253,3 +253,32 @@ export function preferencePrompt(
   const habits = parts.length ? `From their past edits: ${parts.join('; ')}.` : null;
   return [habits, shown].filter(Boolean).join('\n') || null;
 }
+
+/** Verdicts on one channel's clips before its own taste counts double. */
+export const CHANNEL_MIN_VERDICTS = 8;
+
+/** A channel name as stored with feedback: case and spacing do not make a new channel. */
+export function channelKey(name: string | null | undefined): string | null {
+  const k = name?.trim().toLowerCase().replace(/\s+/g, ' ');
+  return k ? k.slice(0, 80) : null;
+}
+
+/**
+ * Per-channel taste. What makes a good clip of a chatty IRL streamer is not
+ * what makes one of a tactical shooter: someone clipping several channels
+ * keeps different things from each. Once a channel has enough verdicts of its
+ * own, its rows count twice next to everything else the user decided — so the
+ * profile leans to that channel without forgetting the rest, and a new channel
+ * starts from the user's general taste.
+ */
+export function weighForChannel<T extends { kind: string; channel?: string | null }>(
+  rows: T[],
+  channel: string | null | undefined,
+): { rows: T[]; ownVerdicts: number; applied: boolean } {
+  const key = channelKey(channel);
+  if (!key) return { rows, ownVerdicts: 0, applied: false };
+  const own = rows.filter((r) => channelKey(r.channel) === key);
+  const ownVerdicts = own.filter((r) => r.kind === 'kept' || r.kind === 'rejected').length;
+  if (ownVerdicts < CHANNEL_MIN_VERDICTS) return { rows, ownVerdicts, applied: false };
+  return { rows: [...rows, ...own], ownVerdicts, applied: true };
+}

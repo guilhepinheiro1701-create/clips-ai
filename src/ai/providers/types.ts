@@ -68,6 +68,8 @@ export interface TranscribeRequest {
   /** Called with 0-1 as chunks complete. */
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
+  /** Names and terms to spell right: whisper's initial prompt. */
+  prompt?: string;
 }
 
 export interface AIProvider {

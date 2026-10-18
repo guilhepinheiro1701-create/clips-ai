@@ -21,6 +21,8 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { CAPTION_PRESETS } from '@/lib/captions/presets';
+import { Input } from '@/components/ui/input';
+import { formatClock, parseClock } from '@/ai/instructions';
 import { cn } from '@/lib/utils';
 import {
   DEFAULT_SCORE_WEIGHTS,
@@ -97,6 +99,45 @@ export function ProcessingOptionsForm({
       </CardHeader>
 
       <CardContent className="space-y-6">
+        <div className="space-y-2">
+          <Label htmlFor="opt-instructions">What to look for</Label>
+          <textarea
+            id="opt-instructions"
+            rows={2}
+            maxLength={400}
+            disabled={disabled}
+            value={value.instructions ?? ''}
+            onChange={(e) => set('instructions', e.target.value)}
+            placeholder={
+              vodMode
+                ? 'Optional — e.g. "the clutch rounds and every time chat goes crazy"'
+                : 'Optional — e.g. "the moments he talks about his father" or "the funniest arguments"'
+            }
+            className="flex w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50"
+          />
+          <p className="text-xs text-muted-foreground">
+            Every AI pass reads this; without a model, clips that use its words rank higher. Leave empty for the best
+            moments, whatever they are.
+          </p>
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="opt-vocabulary">Names and terms</Label>
+          <Input
+            id="opt-vocabulary"
+            maxLength={400}
+            disabled={disabled}
+            value={value.vocabulary ?? ''}
+            onChange={(e) => set('vocabulary', e.target.value)}
+            placeholder="Optional — e.g. Gaules, CBLOL, Tribo, Valorant"
+          />
+          <p className="text-xs text-muted-foreground">
+            Comma-separated. Transcription spells them this way, and titles use them.
+          </p>
+        </div>
+
+        {!vodMode && <TimeframeField value={value} onChange={onChange} disabled={disabled} />}
+
         <OptionGroup
           label={vodMode === 'long' ? 'Number of videos' : 'Number of clips'}
           hint={
@@ -334,6 +375,24 @@ export function ProcessingOptionsForm({
           />
         </div>
 
+        <div className="flex items-center justify-between rounded-lg border border-border p-3">
+          <div className="pr-4">
+            <Label htmlFor="opt-headline" className="cursor-pointer">
+              Headline
+            </Label>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Put each clip&apos;s hook on screen over its first seconds. It is a text overlay: move, edit or delete it in
+              the editor.
+            </p>
+          </div>
+          <Switch
+            id="opt-headline"
+            checked={value.headline ?? false}
+            onCheckedChange={(v) => set('headline', v)}
+            disabled={disabled}
+          />
+        </div>
+
         {vodMode && (
           <div className="flex items-center justify-between rounded-lg border border-border p-3">
             <div className="pr-4">
@@ -491,5 +550,63 @@ function AspectIcon({ ratio }: { ratio: string }) {
       style={{ width: d.w, height: d.h }}
       aria-hidden
     />
+  );
+}
+
+/**
+ * Only part of the video: from / to, as mm:ss or h:mm:ss. Typed freely and
+ * read when the field is left, so "1:3" on the way to "1:30" is not rejected.
+ */
+function TimeframeField({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: ProcessingOptions;
+  onChange: (next: ProcessingOptions) => void;
+  disabled?: boolean;
+}) {
+  const shown = (sec: number | null | undefined) => (typeof sec === 'number' ? formatClock(sec) : '');
+  const [from, setFrom] = useState(shown(value.rangeStartSec));
+  const [to, setTo] = useState(shown(value.rangeEndSec));
+  const commit = (key: 'rangeStartSec' | 'rangeEndSec', text: string, reset: (t: string) => void) => {
+    const sec = parseClock(text);
+    reset(sec === null ? '' : formatClock(sec));
+    onChange({ ...value, [key]: sec });
+  };
+  const bad =
+    typeof value.rangeStartSec === 'number' && typeof value.rangeEndSec === 'number' && value.rangeEndSec <= value.rangeStartSec + 5;
+  return (
+    <div className="space-y-2">
+      <Label>Timeframe</Label>
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label="Start at"
+          className="w-28 tabular-nums"
+          placeholder="0:00"
+          inputMode="numeric"
+          disabled={disabled}
+          value={from}
+          onChange={(e) => setFrom(e.target.value)}
+          onBlur={() => commit('rangeStartSec', from, setFrom)}
+        />
+        <span className="text-sm text-muted-foreground">to</span>
+        <Input
+          aria-label="End at"
+          className="w-28 tabular-nums"
+          placeholder="end"
+          inputMode="numeric"
+          disabled={disabled}
+          value={to}
+          onChange={(e) => setTo(e.target.value)}
+          onBlur={() => commit('rangeEndSec', to, setTo)}
+        />
+      </div>
+      <p className={cn('text-xs', bad ? 'text-destructive' : 'text-muted-foreground')}>
+        {bad
+          ? 'The end must be at least 5 seconds after the start; the whole video is used until it is.'
+          : 'Optional. Only this part is transcribed and clipped — quicker on a long video. Empty means the whole video.'}
+      </p>
+    </div>
   );
 }

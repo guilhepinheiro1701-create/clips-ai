@@ -8,7 +8,7 @@
  */
 import { prisma } from '@/lib/db';
 import { readVodState } from '@/vod/state';
-import { learnEdges, learnTaste, type ClipExamples, type EdgeHabit, type FeedbackExample, type FeedbackFamily, type TasteModel } from '@/ai/taste';
+import { channelKey, learnEdges, learnTaste, weighForChannel, type ClipExamples, type EdgeHabit, type FeedbackExample, type FeedbackFamily, type TasteModel } from '@/ai/taste';
 import { toJson } from '@/lib/json';
 import { factorLabel } from '@/types';
 
@@ -35,6 +35,7 @@ function about(clip: ClipForFeedback) {
     projectId: clip.projectId ?? null,
     title: clip.title ? clip.title.slice(0, 200) : null,
     excerpt: clip.transcript ? clip.transcript.replace(/\s+/g, ' ').trim().slice(0, 600) : null,
+    channel: channelKey(readVodState(clip.project.video?.vod ?? null)?.info.channel),
   };
 }
 
@@ -147,17 +148,20 @@ export const feedbackService = {
   },
 
   /** What the pipeline should lean toward for this user and kind of source. */
-  async profile(userId: string, family: FeedbackFamily): Promise<LearnedProfile> {
-    const rows = await prisma.clipFeedback.findMany({
+  async profile(userId: string, family: FeedbackFamily, channel: string | null = null): Promise<LearnedProfile> {
+    const history = await prisma.clipFeedback.findMany({
       where: { userId, family },
       orderBy: { createdAt: 'desc' },
       take: HISTORY,
-      select: { kind: true, factors: true, startDelta: true, endDelta: true },
+      select: { kind: true, factors: true, startDelta: true, endDelta: true, channel: true },
     });
+    // A stream's own channel counts double once it has enough verdicts.
+    const weighed = weighForChannel(history, channel);
+    const rows = weighed.rows;
     const examples: FeedbackExample[] = rows
       .filter((r) => r.kind === 'kept' || r.kind === 'rejected')
       .map((r) => ({ kind: r.kind as 'kept' | 'rejected', factors: numericFactors(r.factors) }));
-    const trims = rows
+    const trims = history
       .filter((r) => r.kind === 'trimmed' && r.startDelta !== null && r.endDelta !== null)
       .map((r) => ({ startDelta: r.startDelta!, endDelta: r.endDelta! }));
     // The most recent kept and deleted clips with their text, shown to the judge as examples.
@@ -165,10 +169,13 @@ export const feedbackService = {
       where: { userId, family, kind: { in: ['kept', 'rejected'] }, excerpt: { not: null } },
       orderBy: { createdAt: 'desc' },
       take: 40,
-      select: { kind: true, title: true, excerpt: true },
+      select: { kind: true, title: true, excerpt: true, channel: true },
     });
+    // This channel's own clips first among the examples the judge is shown.
+    const key = channelKey(channel);
+    const ordered = key ? [...shown].sort((a, b) => Number(b.channel === key) - Number(a.channel === key)) : shown;
     const pick = (kind: string) =>
-      shown
+      ordered
         .filter((r) => r.kind === kind && r.excerpt && r.excerpt.length >= 40)
         .slice(0, EXAMPLES_EACH)
         .map((r) => ({ title: r.title, excerpt: r.excerpt! }));
@@ -178,10 +185,11 @@ export const feedbackService = {
       taste: learnTaste(examples),
       edges: learnEdges(trims, family),
       counts: {
-        kept: examples.filter((e) => e.kind === 'kept').length,
-        rejected: examples.filter((e) => e.kind === 'rejected').length,
+        kept: history.filter((e) => e.kind === 'kept').length,
+        rejected: history.filter((e) => e.kind === 'rejected').length,
         trimmed: trims.length,
       },
+      channel: weighed.applied && channel ? { name: channel, verdicts: weighed.ownVerdicts } : null,
     };
   },
 
@@ -198,6 +206,8 @@ export interface LearnedProfile {
   taste: TasteModel | null;
   edges: EdgeHabit | null;
   counts: { kept: number; rejected: number; trimmed: number };
+  /** Set when this channel's own verdicts were weighed in (weighForChannel). */
+  channel?: { name: string; verdicts: number } | null;
 }
 
 /** One line for the job log: what was learned, and from how much. */
@@ -219,6 +229,9 @@ export function describeLearned(learned: LearnedProfile): string {
   const shown = learned.examples.kept.length + learned.examples.rejected.length;
   if (shown >= 2) {
     parts.push(`the AI judge is shown ${learned.examples.kept.length} clip${learned.examples.kept.length === 1 ? '' : 's'} you kept and ${learned.examples.rejected.length} you deleted as examples`);
+  }
+  if (learned.channel) {
+    parts.push(`your ${learned.channel.verdicts} verdicts on ${learned.channel.name}'s clips count double`);
   }
   if (!parts.length) return '';
   return `Learned from your edits: ${parts.join('; ')}.`;

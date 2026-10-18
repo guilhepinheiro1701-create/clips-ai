@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { zoomAt } from '@/lib/zoom-curve';
 import { CaptionOverlay } from './caption-overlay';
+import { OVERLAY_FONT_BOX, OVERLAY_LINE_PITCH, overlayLines, overlayPadding } from '@/lib/overlay-text';
 import { windowAt } from '@/video/reframe';
 import { gameCrop, splitPanels, type ClipLayout } from '@/lib/layout';
 import { ASPECT_DIMENSIONS, type AspectRatio, type CaptionCue, type CaptionStyleConfig, type ReframePlan, type TextOverlay } from '@/types';
@@ -334,32 +335,51 @@ export function ClipPreview({
           />
         )}
 
-        {/* Text overlays, positioned in normalised canvas space. */}
+        {/* Text overlays, positioned in normalised canvas space by the export's
+            rules (src/lib/overlay-text.ts): Inter at the overlay's weight, (x, y)
+            the centre of the block, each line centred in its pitch with its own box. */}
         {overlays
           .filter((o) => currentTime >= o.start && currentTime <= o.end && o.text.trim())
-          .map((overlay) => (
-            <div
-              key={overlay.id}
-              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 whitespace-pre-wrap px-2 text-center"
-              style={{
-                left: `${overlay.x * 100}%`,
-                top: `${overlay.y * 100}%`,
-                fontSize: (overlay.fontSize * frameSize.height) / canvas.height,
-                fontWeight: overlay.fontWeight,
-                color: overlay.color,
-                backgroundColor:
-                  overlay.backgroundColor && overlay.backgroundColor !== 'transparent'
-                    ? overlay.backgroundColor
-                    : undefined,
-                textShadow: '0 2px 6px rgba(0,0,0,0.7)',
-                borderRadius: 6,
-                padding: overlay.backgroundColor && overlay.backgroundColor !== 'transparent' ? '2px 8px' : 0,
-              }}
-              aria-hidden
-            >
-              {overlay.text}
-            </div>
-          ))}
+          .map((overlay) => {
+            const scale = frameSize.height / canvas.height;
+            const size = overlay.fontSize * scale;
+            const boxed = overlay.backgroundColor && overlay.backgroundColor !== 'transparent';
+            const pad = overlayPadding(overlay.fontSize);
+            return (
+              <div
+                key={overlay.id}
+                className="pointer-events-none absolute flex -translate-x-1/2 -translate-y-1/2 flex-col items-center whitespace-pre text-center"
+                style={{
+                  left: `${overlay.x * 100}%`,
+                  top: `${overlay.y * 100}%`,
+                  fontFamily: 'Inter, sans-serif',
+                  fontSize: size,
+                  fontWeight: overlay.fontWeight,
+                  color: overlay.color,
+                  textShadow: '0 0 2px rgba(0,0,0,0.7), 0 0 2px rgba(0,0,0,0.7)',
+                }}
+                aria-hidden
+              >
+                {overlayLines(overlay).map((line, i) => (
+                  <div key={i} className="flex items-center" style={{ height: size * OVERLAY_LINE_PITCH }}>
+                    <span
+                      style={{
+                        lineHeight: OVERLAY_FONT_BOX,
+                        ...(boxed
+                          ? {
+                              backgroundColor: hexWithAlpha(overlay.backgroundColor, 0.75),
+                              padding: `${pad.v * scale}px ${pad.h * scale}px`,
+                            }
+                          : {}),
+                      }}
+                    >
+                      {line}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            );
+          })}
 
         {(buffering || !ready) && !error && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/30">
@@ -454,4 +474,12 @@ export function ClipPreview({
       </div>
     </div>
   );
+}
+
+/** #rrggbb at an opacity, as the export's boxcolor=…@0.75 draws it. */
+function hexWithAlpha(hex: string, alpha: number): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }

@@ -27,7 +27,10 @@ export function parseNvidiaSmi(text) {
  * is several times slower, which is worse than a smaller model on the GPU.
  *
  * Budget, roughly: Windows keeps ~0.7 GB of VRAM; qwen2.5vl:3b needs ~3.2 GB
- * plus ~0.5 GB of cache per 16k tokens, qwen2.5vl:7b ~6 GB plus ~0.9 GB.
+ * plus ~0.5 GB of cache per 16k tokens, qwen2.5vl:7b ~6 GB plus ~0.9 GB, the
+ * text-only qwen2.5:7b ~4.7 GB plus ~0.9 GB.
+ *
+ * `final`, when set, is a second model for the finals (OLLAMA_FINAL_MODEL).
  */
 export function recommendOllama(gpu) {
   const vram = gpu?.vramMb ?? 0;
@@ -38,7 +41,16 @@ export function recommendOllama(gpu) {
     return { model: 'qwen2.5vl:7b', maxCtx: 16384, fallback: 'qwen2.5vl:3b', why: `${Math.round(vram / 1024)} GB of VRAM holds the 7B model with a 16k window` };
   }
   if (vram >= 6_000) {
-    return { model: 'qwen2.5vl:3b', maxCtx: 16384, fallback: null, why: `the 7B model does not fit in ${Math.round(vram / 1024)} GB next to Windows; the 3B one does, whole, with room for whisper` };
+    return {
+      model: 'qwen2.5vl:3b',
+      maxCtx: 16384,
+      fallback: null,
+      why: `the 7B vision model does not fit in ${Math.round(vram / 1024)} GB next to Windows; the 3B one does, whole, with room for whisper`,
+      // The finals (ranking a dozen clips, writing their titles) need no
+      // images, and a text-only 7B fits once the 3B is swapped out.
+      final: 'qwen2.5:7b',
+      finalWhy: 'a stronger text model for the last word — it ranks the finalists and writes their titles, once per project',
+    };
   }
   return { model: 'qwen2.5vl:3b', maxCtx: 8192, fallback: null, why: gpu ? 'a small card: the smallest vision model, with a short window' : 'no NVIDIA card found: the smallest vision model' };
 }

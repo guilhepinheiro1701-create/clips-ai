@@ -30,6 +30,38 @@ export function resolveAIProvider(): { provider: AIProvider; fallback: AIProvide
   return chosen.provider === chosen.fallback ? chosen : { ...chosen, provider: meteredProvider(chosen.provider) };
 }
 
+/**
+ * The model that has the last word: ranking the finalists and writing their
+ * titles. Two levels, like an assistant editor and an editor: a small fast
+ * local model screens every candidate, a stronger one (OLLAMA_FINAL_MODEL)
+ * looks only at the dozen that made it. Without one — or with a hosted
+ * provider, which is already the strong model — it is the main provider.
+ */
+export function resolveFinalsProvider(primary: AIProvider = resolveAIProvider().provider): AIProvider {
+  if (primary.id !== 'ollama' || !env.OLLAMA_FINAL_MODEL || env.OLLAMA_FINAL_MODEL === env.OLLAMA_MODEL) return primary;
+  return meteredProvider(new OllamaProvider(env.OLLAMA_FINAL_MODEL));
+}
+
+/**
+ * Run a finals step on the stronger model, and on the main one if that fails
+ * (not pulled, out of memory): the second level is an upgrade, never a new
+ * way for a run to lose its ranking.
+ */
+export async function onFinalsModel<T>(
+  primary: AIProvider,
+  run: (provider: AIProvider) => Promise<T>,
+  onFallback?: (reason: string) => void,
+): Promise<T> {
+  const finals = resolveFinalsProvider(primary);
+  if (finals === primary) return run(primary);
+  try {
+    return await run(finals);
+  } catch (err) {
+    onFallback?.(`${finals.label} could not take the final pass (${(err as Error).message}); ${primary.label} did it instead.`);
+    return run(primary);
+  }
+}
+
 function chooseAIProvider(): { provider: AIProvider; fallback: AIProvider } {
   const fallback = heuristicProvider;
   if (env.FORCE_DEMO_MODE) return { provider: fallback, fallback };

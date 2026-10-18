@@ -605,6 +605,23 @@ async function setupOllama() {
 
   await updateEnvFile(ENV_PATH, { OLLAMA_MODEL: model, AI_PROVIDER: 'ollama', OLLAMA_MAX_CTX: String(rec.maxCtx) });
   ok(`titles, hooks and clip scoring now use ${model}`);
+
+  // A second, stronger model for the last word (OLLAMA_FINAL_MODEL).
+  if (rec.final && rec.final !== model) {
+    const current = (await readEnvFile(ENV_PATH)).get('OLLAMA_FINAL_MODEL');
+    const answer = FLAGS.auto ? 'y' : await ask(`Also use ${rec.final} as ${rec.finalWhy}? ${dim('[Y/n]')}`, 'y');
+    if (/^(y|s|$)/i.test(answer.trim())) {
+      const have = installed.some((m) => m === rec.final || m === `${rec.final}:latest`);
+      if (have || (await pullModel(rec.final))) {
+        await updateEnvFile(ENV_PATH, { OLLAMA_FINAL_MODEL: rec.final });
+        ok(`the finalists are ranked and titled by ${rec.final}`);
+      } else {
+        warn(`could not pull ${rec.final}; ${model} keeps doing the finals too`);
+      }
+    } else if (current) {
+      info(`keeping OLLAMA_FINAL_MODEL=${current}`);
+    }
+  }
   return { skipped: false, model };
 }
 

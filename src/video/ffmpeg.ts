@@ -38,6 +38,29 @@ export async function hasFfmpeg(): Promise<boolean> {
   return (await getFfmpegVersion()) !== null;
 }
 
+/**
+ * What this ffmpeg's drawtext can do. FFmpeg 6.1 added `y_align=font` (lines
+ * placed and boxed by the font's height rather than each line's own glyphs,
+ * so "ace" and "Ég" get the same box) and per-side box borders. Older builds
+ * reject the options outright, so they are only used when the help lists them.
+ */
+export interface DrawtextFeatures {
+  fontAlign: boolean;
+}
+
+let drawtextCache: Promise<DrawtextFeatures> | null = null;
+
+export function readDrawtextFeatures(help: string): DrawtextFeatures {
+  return { fontAlign: /\by_align\b/.test(help) && /boxborderw\s+<string>/.test(help) };
+}
+
+export function drawtextFeatures(): Promise<DrawtextFeatures> {
+  drawtextCache ??= runCommand(env.FFMPEG_PATH, ['-hide_banner', '-h', 'filter=drawtext'], { timeoutMs: 10_000 })
+    .then((r) => readDrawtextFeatures(`${r.stdout}\n${r.stderr}`))
+    .catch(() => ({ fontAlign: false }));
+  return drawtextCache;
+}
+
 // ---------------------------------------------------------------------------
 // Probing
 // ---------------------------------------------------------------------------

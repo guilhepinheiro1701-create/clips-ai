@@ -42,6 +42,8 @@ import {
   type TranscriptSegmentData,
 } from '@/types';
 import { round } from '@/lib/utils';
+import { headlineOverlay } from '@/lib/overlay-text';
+import { formatClock, processingRange, rangeCovers, segmentsInRange, whisperPrompt } from '@/ai/instructions';
 import { toJson } from '@/lib/json';
 import { readVodState, vodBounds } from '@/vod/state';
 import { analyzeStream } from '@/vod/analyze';
@@ -111,6 +113,9 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
   const probed = await prisma.video.findUniqueOrThrow({ where: { id: video.id } });
   const durationSec = probed.durationSec;
   const vodState = readVodState(probed.vod);
+  // The project's timeframe: only that part is transcribed and clipped. A
+  // stream picks its own parts (sections), so it does not apply there.
+  const range = vodState ? null : processingRange(options, durationSec);
 
   // --- 2. Audio ------------------------------------------------------------
   await step(ctx, 'audio', async (report) => {
@@ -182,10 +187,25 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
   try {
     await step(ctx, 'transcribe', async (report) => {
       const existing = await prisma.transcript.findUnique({ where: { videoId: video.id } });
-      if (existing) {
+      const existingRange =
+        existing && existing.rangeStart !== null && existing.rangeEnd !== null
+          ? { start: existing.rangeStart, end: existing.rangeEnd }
+          : null;
+      if (existing && rangeCovers(existingRange, range)) {
         await report(1);
         await logJob(ctx.jobId, 'info', 'Reusing the existing transcript.', 'transcribe');
         return;
+      }
+      if (existing) {
+        await logJob(ctx.jobId, 'info', 'The timeframe grew past what was transcribed before; transcribing it again.', 'transcribe');
+      }
+      if (range) {
+        await logJob(
+          ctx.jobId,
+          'info',
+          `Transcribing only ${formatClock(range.start)}–${formatClock(range.end)} of the video (the project's timeframe).`,
+          'transcribe',
+        );
       }
 
       // whisper.cpp on the GPU needs the video memory a warm local model is
@@ -199,12 +219,18 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
         signal: ctx.signal,
         onProgress: report,
         onFallback: (reason) => void noteDegraded(reason),
+        prompt: whisperPrompt(options.vocabulary),
+        range,
       });
 
-      await transcriptionService.save(video.id, {
-        ...result,
-        segments: inferSpeakerTurns(result.segments),
-      });
+      await transcriptionService.save(
+        video.id,
+        {
+          ...result,
+          segments: inferSpeakerTurns(result.segments),
+        },
+        range,
+      );
 
       await logJob(
         ctx.jobId,
@@ -214,13 +240,21 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       );
     });
 
-    segments = await transcriptionService.load(video.id);
+    segments = segmentsInRange(await transcriptionService.load(video.id), range);
     // A stream's moments come from chat and audio, so a VOD with no speech in
     // it (a silent gameplay stream) still has clips; a video does not.
     if (!segments.length && !vodState) {
-      throw new AppError('transcription_failed', 'The transcript is empty — no speech was detected in this video.', {
-        action: 'Check that the video contains audible speech, then retry.',
-      });
+      throw new AppError(
+        'transcription_failed',
+        range
+          ? 'No speech was detected in the chosen timeframe of this video.'
+          : 'The transcript is empty — no speech was detected in this video.',
+        {
+          action: range
+            ? 'Widen the timeframe in the project settings, then retry.'
+            : 'Check that the video contains audible speech, then retry.',
+        },
+      );
     }
 
     // --- 4. Speakers ---------------------------------------------------------
@@ -275,7 +309,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     // What this user's earlier picks and trims taught. Best-effort: a profile
     // that cannot be read means scoring as everyone else gets it.
     const family = vodState ? vodState.mode : 'video';
-    const learned = await feedbackService.profile(project.userId, family).catch(() => null);
+    const learned = await feedbackService.profile(project.userId, family, vodState?.info.channel ?? null).catch(() => null);
     if (learned && (learned.taste || learned.edges || learned.examples.kept.length + learned.examples.rejected.length >= 2)) {
       await logJob(ctx.jobId, 'info', describeLearned(learned), 'analyze');
     }
@@ -332,6 +366,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       energy,
       learned,
       title: project.name,
+      range,
       signal: ctx.signal,
       onProgress: report,
       onDegraded: (reason) => void noteDegraded(reason),
@@ -468,6 +503,10 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
         section ? { start: section.start, end: section.end } : { start: 0, end: durationSec || candidate.end + 2 },
       );
       if (edges.start !== candidate.start || edges.end !== candidate.end) settled++;
+      // The hook on screen over the first seconds, when the project asks for it.
+      const headline = options.headline
+        ? headlineOverlay(candidate.hook || candidate.title, options.aspectRatio, edges.end - edges.start)
+        : null;
 
       const clip = await prisma.clip.create({
         data: {
@@ -486,6 +525,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           keywords: candidate.keywords,
           aspectRatio: options.aspectRatio,
           thumbnailTime: candidate.thumbnailTime,
+          ...(headline ? { editorState: toJson({ overlays: [headline] }) } : {}),
           status: ClipStatus.DRAFT,
           score: {
             create: {

@@ -90,6 +90,11 @@ export const processingOptionsSchema = z.object({
   aiWatch: z.boolean().optional(),
   captions: z.boolean().optional(),
   autoZoom: z.boolean().optional(),
+  instructions: z.string().trim().max(400).optional(),
+  vocabulary: z.string().trim().max(400).optional(),
+  rangeStartSec: z.number().min(0).max(24 * 3600).nullable().optional(),
+  rangeEndSec: z.number().min(0).max(24 * 3600).nullable().optional(),
+  headline: z.boolean().optional(),
 });
 
 export const createProjectSchema = z.object({
@@ -222,7 +227,9 @@ export const updateClipSchema = z.object({
         .object({
           enabled: z.boolean(),
           minPauseSec: z.number().min(0.25).max(3),
-          ranges: z.array(z.object({ start: z.number().min(0), end: z.number().min(0) })).max(500),
+          ranges: z.array(z.object({ start: z.number().min(0), end: z.number().min(0) })).max(800),
+          fillers: z.boolean().optional(),
+          repeats: z.boolean().optional(),
         })
         .nullable()
         .optional(),

@@ -80,6 +80,11 @@ const schema = z.object({
   // pulled and an unconfigured machine keeps the heuristic behaviour.
   OLLAMA_BASE_URL: str('http://127.0.0.1:11434'),
   OLLAMA_MODEL: str(),
+  // Optional second, stronger model for the last word: it compares the
+  // finalists and writes their titles (a dozen clips, once per run), while
+  // OLLAMA_MODEL screens every candidate. E.g. OLLAMA_MODEL=qwen2.5:3b and
+  // OLLAMA_FINAL_MODEL=qwen2.5:7b. Empty = OLLAMA_MODEL does everything.
+  OLLAMA_FINAL_MODEL: str(),
   OLLAMA_TIMEOUT_MS: num(300_000),
   // Smallest context window asked for; it only ever grows from here (see
   // ollama.ts — a new size makes Ollama reload the model).

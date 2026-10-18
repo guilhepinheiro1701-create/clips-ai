@@ -42,6 +42,9 @@ import {
 } from '@/components/ui/breadcrumb';
 import { BlurFade } from '@/components/magicui/blur-fade';
 import { ClipCard } from './clip-card';
+import { clipKinds, orderClips, type ClipSort } from '@/lib/clip-order';
+import { PLAYBOOK, isMomentKind } from '@/ai/moment-kinds';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TranscriptPanel } from './transcript-panel';
 import { VodTimeline, type ClipOnStream } from '@/features/vod/vod-timeline';
 import { BriefPanel } from './brief-panel';
@@ -99,6 +102,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [clipSort, setClipSort] = useState<ClipSort>('rank');
+  const [kindFilter, setKindFilter] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -355,8 +360,16 @@ export function ProjectView({ projectId }: { projectId: string }) {
                 }
               />
             ) : (
+              <div className="space-y-3">
+              <ClipToolbar
+                clips={clips}
+                sort={clipSort}
+                onSort={setClipSort}
+                kind={kindFilter}
+                onKind={setKindFilter}
+              />
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {clips.map((clip, i) => (
+                {orderClips(clips, clipSort, kindFilter && clips.some((c) => (c.momentKind ?? 'other') === kindFilter) ? kindFilter : null).map((clip, i) => (
                   <BlurFade key={clip.id} delay={Math.min(i, 8) * 0.05}>
                     <ClipCard
                       clip={clip}
@@ -378,6 +391,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                     />
                   </BlurFade>
                 ))}
+              </div>
               </div>
             )}
           </TabsContent>
@@ -459,6 +473,75 @@ function ProjectSkeleton() {
           <ClipCardSkeleton key={i} />
         ))}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Sort and narrow the clip grid: the pipeline's ranking, the score, or the
+ * order in the video; and one moment kind at a time.
+ */
+function ClipToolbar({
+  clips,
+  sort,
+  onSort,
+  kind,
+  onKind,
+}: {
+  clips: ClipDto[];
+  sort: ClipSort;
+  onSort: (sort: ClipSort) => void;
+  kind: string | null;
+  onKind: (kind: string | null) => void;
+}) {
+  const kinds = clipKinds(clips);
+  if (clips.length < 2) return null;
+  const label = (k: string) => (isMomentKind(k) ? PLAYBOOK[k].label : 'Other');
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        value={sort}
+        onValueChange={(v) => v && onSort(v as ClipSort)}
+        aria-label="Sort clips"
+      >
+        <ToggleGroupItem value="rank" className="px-3 text-xs">
+          Best first
+        </ToggleGroupItem>
+        <ToggleGroupItem value="score" className="px-3 text-xs">
+          Score
+        </ToggleGroupItem>
+        <ToggleGroupItem value="time" className="px-3 text-xs">
+          In video order
+        </ToggleGroupItem>
+      </ToggleGroup>
+      {kinds.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Show one kind of moment">
+          <Button
+            type="button"
+            size="sm"
+            variant={kind === null ? 'secondary' : 'ghost'}
+            className="h-7 px-2.5 text-xs"
+            onClick={() => onKind(null)}
+          >
+            All ({clips.length})
+          </Button>
+          {kinds.map((k) => (
+            <Button
+              key={k.kind}
+              type="button"
+              size="sm"
+              variant={kind === k.kind ? 'secondary' : 'ghost'}
+              className="h-7 px-2.5 text-xs"
+              onClick={() => onKind(kind === k.kind ? null : k.kind)}
+            >
+              {label(k.kind)} ({k.count})
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

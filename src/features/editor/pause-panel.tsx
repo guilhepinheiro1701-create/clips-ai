@@ -1,7 +1,8 @@
 'use client';
 
 /**
- * Jump cuts: remove the pauses between words.
+ * Jump cuts: remove the pauses between words, and optionally the hesitations
+ * ("um", "éé") and stutters (speech cleanup).
  *
  * The pauses are found on the server — it needs the word timings and the
  * audio — and come back as ranges that go into the editor's own state, so
@@ -29,17 +30,27 @@ interface PausePanelProps {
 interface PausesResponse {
   ranges: TimeRange[];
   judgedByLoudness: boolean;
+  fillerCuts?: number;
 }
 
+type FindSettings = Pick<PauseSettings, 'minPauseSec' | 'fillers' | 'repeats'>;
+
 export function PausePanel({ clipId, start, end, pauses, onChange }: PausePanelProps) {
-  const find = useAsync(
-    async (minPauseSec: number) => {
-      const data = await api.post<PausesResponse>(`/api/clips/${clipId}/pauses`, { minPauseSec, start, end });
-      onChange({ enabled: true, minPauseSec, ranges: data.ranges });
-      if (!data.ranges.length) toast.info('No pauses that long in this clip.');
-      return data;
-    },
-  );
+  const find = useAsync(async (settings: FindSettings) => {
+    const fillers = Boolean(settings.fillers);
+    const repeats = Boolean(settings.repeats);
+    const data = await api.post<PausesResponse>(`/api/clips/${clipId}/pauses`, {
+      minPauseSec: settings.minPauseSec,
+      fillers,
+      repeats,
+      start,
+      end,
+    });
+    onChange({ enabled: true, minPauseSec: settings.minPauseSec, fillers, repeats, ranges: data.ranges });
+    if (!data.ranges.length) toast.info('Nothing to cut: no pauses that long and no hesitations in this clip.');
+    return data;
+  });
+  const current: FindSettings = { minPauseSec: pauses.minPauseSec, fillers: pauses.fillers, repeats: pauses.repeats };
 
   const removed = pauses.enabled ? clipRemovals(pauses.ranges, start, end) : [];
   const before = end - start;
@@ -63,7 +74,7 @@ export function PausePanel({ clipId, start, end, pauses, onChange }: PausePanelP
           <Switch
             id="remove-pauses"
             checked={pauses.enabled}
-            onCheckedChange={(on) => (on ? void find.run(pauses.minPauseSec) : onChange({ ...pauses, enabled: false }))}
+            onCheckedChange={(on) => (on ? void find.run(current) : onChange({ ...pauses, enabled: false }))}
           />
         )}
       </div>
@@ -85,8 +96,33 @@ export function PausePanel({ clipId, start, end, pauses, onChange }: PausePanelP
               value={[pauses.minPauseSec]}
               disabled={find.pending}
               onValueChange={([v]) => onChange({ ...pauses, minPauseSec: v })}
-              onValueCommit={([v]) => void find.run(v)}
+              onValueCommit={([v]) => void find.run({ ...current, minPauseSec: v })}
             />
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="cut-fillers" className="text-sm font-normal">
+                Also cut hesitations <span className="text-muted-foreground">(um, uh, éé, hã)</span>
+              </Label>
+              <Switch
+                id="cut-fillers"
+                checked={Boolean(pauses.fillers)}
+                disabled={find.pending}
+                onCheckedChange={(on) => void find.run({ ...current, fillers: on })}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <Label htmlFor="cut-repeats" className="text-sm font-normal">
+                Also cut stutters <span className="text-muted-foreground">(“eu eu acho”)</span>
+              </Label>
+              <Switch
+                id="cut-repeats"
+                checked={Boolean(pauses.repeats)}
+                disabled={find.pending}
+                onCheckedChange={(on) => void find.run({ ...current, repeats: on })}
+              />
+            </div>
           </div>
 
           <div className="flex items-center justify-between rounded-md bg-muted/60 px-2.5 py-2 text-xs">
@@ -99,7 +135,7 @@ export function PausePanel({ clipId, start, end, pauses, onChange }: PausePanelP
               size="sm"
               className="h-7 gap-1 px-2 text-xs"
               disabled={find.pending}
-              onClick={() => void find.run(pauses.minPauseSec)}
+              onClick={() => void find.run(current)}
             >
               <RefreshCw className="size-3" />
               Find again

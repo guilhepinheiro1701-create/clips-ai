@@ -6,7 +6,7 @@
  * its absence changes quality, never behaviour.
  */
 import 'server-only';
-import { resolveAIProvider } from '@/ai/registry';
+import { onFinalsModel, resolveAIProvider } from '@/ai/registry';
 import { ProviderError, type AnalysisSegmentOutput } from '@/ai/providers/types';
 import { buildCandidates, findSpeechPauses, snapBoundaries, type CandidateWindow } from '@/ai/segmentation';
 import { discoverClips } from '@/ai/discovery';
@@ -23,6 +23,7 @@ import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
 import { writeTitles } from '@/ai/titles';
 import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel, type ClipExamples } from '@/ai/taste';
 import { briefText, buildBrief, type ContentBrief } from '@/ai/brief';
+import { boostForRequest, instructionLines, windowInRange, type TimeRange } from '@/ai/instructions';
 import { PLAYBOOK, explainKind, guessVideoKind, isMomentKind, type MomentKind } from '@/ai/moment-kinds';
 import { buildLines } from '@/ai/discovery';
 import { factorLabel } from '@/types';
@@ -59,6 +60,8 @@ export interface AnalyzeInput {
   learned?: { taste: TasteModel | null; edges: EdgeHabit | null; examples?: ClipExamples | null } | null;
   /** The project's name, for the brief. */
   title?: string;
+  /** Only clip inside this part of the source (the project's processing timeframe). */
+  range?: TimeRange | null;
 }
 
 export interface AnalyzeResult {
@@ -209,7 +212,9 @@ export class HighlightService {
           })
         : [];
 
-    let snapped: CandidateWindow[] = mergeCandidates(snapSpeech, actionWindows, { balance: actionBalance });
+    let snapped: CandidateWindow[] = mergeCandidates(snapSpeech, actionWindows, { balance: actionBalance }).filter((w) =>
+      windowInRange(w, input.range ?? null),
+    );
 
     // --- 1c. Candidates the AI proposes ---------------------------------
     // With a model available, it reads the whole transcript and points at the
@@ -230,14 +235,16 @@ export class HighlightService {
         brief = await buildBrief(provider, buildLines(segments), {
           kind: 'video',
           title: input.title,
-          extra: niche.applied && niche.label ? [`Detected format: ${niche.label}`] : [],
+          extra: [niche.applied && niche.label ? `Detected format: ${niche.label}` : null, ...instructionLines(options)].filter(
+            (l): l is string => Boolean(l),
+          ),
           signal: input.signal,
         });
       } catch (err) {
         input.onDegraded?.(`${provider.label} could not read the whole video for context (${(err as Error).message}); clips are judged excerpt by excerpt.`);
       }
     }
-    const context = briefText(brief, [preferencePrompt(input.learned, factorLabel)]);
+    const context = briefText(brief, [preferencePrompt(input.learned, factorLabel), ...instructionLines(options)]);
 
     if (provider.id !== 'heuristic' && segments.length) {
       const found = await discoverClips(provider, segments, {
@@ -269,7 +276,7 @@ export class HighlightService {
       }
       snapped = [
         ...snapped.filter((h) => !found.windows.some((a) => timeIoU(h.start, h.end, a.start, a.end) >= 0.6)),
-        ...found.windows,
+        ...found.windows.filter((w) => windowInRange(w, input.range ?? null)),
       ];
     }
 
@@ -398,8 +405,8 @@ export class HighlightService {
     if (llmRefined) {
       const finalists = [...candidates].sort((a, b) => b.score.total - a.score.total).slice(0, RANK_LIMIT);
       try {
-        const standings = await rankWithAI(
-          provider,
+        const standings = await onFinalsModel(provider, (judge) => rankWithAI(
+          judge,
           finalists.map((c, i) => ({
             id: `c${i}`,
             title: c.title,
@@ -408,7 +415,7 @@ export class HighlightService {
             context: c.kind && isMomentKind(c.kind) ? `a ${PLAYBOOK[c.kind].label.toLowerCase()}` : null,
           })),
           { mode: 'video', signal: input.signal, context: context || undefined },
-        );
+        ), input.onDegraded);
         if (standings) {
           candidates = applyRanking(candidates, new Map(finalists.map((c, i) => [c, standings.get(`c${i}`)!])));
         }
@@ -426,8 +433,8 @@ export class HighlightService {
           // Action windows are built around a peak, not a sentence; leave them.
           if (c.origin === 'action') return c;
           const w = nudgeWindow(c, edges, segments, {
-            lo: 0,
-            hi: videoDurationSec,
+            lo: input.range?.start ?? 0,
+            hi: input.range?.end ?? videoDurationSec,
             minSec: options.minDurationSec,
             maxSec: options.maxDurationSec,
           });
@@ -443,6 +450,11 @@ export class HighlightService {
         });
       }
     }
+
+    // What the user asked for: without a model, the windows that use its
+    // words come up; with one, the request is in every prompt and this only
+    // breaks ties.
+    candidates = boostForRequest(candidates, options.instructions, llmRefined ? 4 : 12);
 
     input.onProgress?.(0.85);
 
@@ -461,15 +473,15 @@ export class HighlightService {
     // one call that sees them side by side (and so keeps them distinct).
     if (llmRefined && selected.length) {
       try {
-        const written = await writeTitles(
-          provider,
+        const written = await onFinalsModel(provider, (writer) => writeTitles(
+          writer,
           selected.map((c, i) => ({
             id: `p${i}`,
             text: c.transcript,
             kind: c.kind && isMomentKind(c.kind) ? PLAYBOOK[c.kind].label.toLowerCase() : null,
           })),
           { context: context || undefined },
-        );
+        ), input.onDegraded);
         if (written.size) {
           const titled = selected.map((c, i) => {
             const w = written.get(`p${i}`);
