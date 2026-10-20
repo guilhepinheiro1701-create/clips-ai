@@ -153,6 +153,8 @@ export const storageKeys = {
     `users/${sanitizeSegment(userId)}/projects/${sanitizeSegment(projectId)}/thumbnails/${sanitizeSegment(filename)}`,
   brandAsset: (userId: string, filename: string) =>
     `users/${sanitizeSegment(userId)}/brand/${sanitizeSegment(filename)}`,
+  music: (userId: string, filename: string) =>
+    `users/${sanitizeSegment(userId)}/music/${sanitizeSegment(filename)}`,
 };
 
 /**

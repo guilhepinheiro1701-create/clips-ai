@@ -5,6 +5,7 @@
  * anything reaching for child_process cannot be bundled for the browser.
  */
 import { clamp } from '@/lib/utils';
+import { resolveMusic, type MusicSettings } from '@/lib/music';
 
 export type DenoiseLevel = 'off' | 'light' | 'strong';
 
@@ -20,6 +21,8 @@ export interface AudioSettings {
   /** Seconds. Short fades are what stop a cut from clicking. */
   fadeInSec: number;
   fadeOutSec: number;
+  /** A track from the music library under the clip, ducked under speech. */
+  music?: MusicSettings | null;
 }
 
 export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
@@ -49,6 +52,7 @@ export function resolveAudioSettings(partial: Partial<AudioSettings> | null | un
     enhanceVoice: Boolean(merged.enhanceVoice),
     fadeInSec: clamp(Number(merged.fadeInSec) || 0, 0, 3),
     fadeOutSec: clamp(Number(merged.fadeOutSec) || 0, 0, 3),
+    music: resolveMusic(merged.music),
   };
 }
 

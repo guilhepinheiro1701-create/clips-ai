@@ -15,6 +15,8 @@ import { outputFps } from '@/video/encoder';
 import { CommandCancelledError } from '@/video/process';
 import type { AspectRatio, RenderSpec, ReframePlan } from '@/types';
 import { captionsShown, type EditorState } from '@/lib/editor-state';
+import { resolveMusic, speechRanges } from '@/lib/music';
+import { cueWords } from '@/lib/captions/build';
 import { fromJson, fromJsonOr, toJson } from '@/lib/json';
 import { captionService } from './caption';
 import { renderDedupeKey } from './jobs';
@@ -55,6 +57,25 @@ export class RenderingService {
           }
         : null;
 
+    // Music: the track must still be in this user's library.
+    const musicSettings = resolveMusic(editorState.audio?.music);
+    const track = musicSettings
+      ? await prisma.musicTrack.findFirst({ where: { id: musicSettings.trackId, userId: clip.project.userId } })
+      : null;
+    const music =
+      musicSettings && track?.storageKey
+        ? {
+            key: track.storageKey,
+            volume: musicSettings.volume,
+            duck: musicSettings.duck,
+            duckLevel: musicSettings.duckLevel,
+            offsetSec: musicSettings.offsetSec % Math.max(1, track.durationSec),
+            // From every cue, shown or not: the music ducks under speech
+            // whether or not the words are on screen.
+            speech: speechRanges(captions.flatMap((c) => cueWords(c))),
+          }
+        : null;
+
     return {
       clipId,
       sourceKey: video.storageKey,
@@ -69,6 +90,7 @@ export class RenderingService {
       zoom: editorState.zoom ?? 1,
       autoZoom: editorState.autoZoomOff ? null : (editorState.autoZoom ?? null),
       audio: editorState.audio ?? null,
+      music,
       layout: editorState.layout ?? null,
       pauses: editorState.pauses ?? null,
       sourceWidth: video.width || undefined,
@@ -153,17 +175,21 @@ export class RenderingService {
 
     const source = await storage.toLocalPath(spec.sourceKey);
     let watermark: { path: string; cleanup: () => Promise<void> } | null = null;
+    let music: { path: string; cleanup: () => Promise<void> } | null = null;
 
     try {
       if (spec.watermark) {
         watermark = await storage.toLocalPath(spec.watermark.key).catch(() => null);
       }
+      // A track deleted since the render was queued: render without music.
+      if (spec.music) music = await storage.toLocalPath(spec.music.key).catch(() => null);
 
       await renderClip({
         inputPath: source.path,
         outputPath,
         spec,
         watermarkPath: watermark?.path ?? null,
+        musicPath: music?.path ?? null,
         sourceWidth: spec.sourceWidth,
         sourceHeight: spec.sourceHeight,
         signal: options.signal,
@@ -208,6 +234,7 @@ export class RenderingService {
       await rm(workDir, { recursive: true, force: true }).catch(() => {});
       await source.cleanup();
       await watermark?.cleanup();
+      await music?.cleanup();
     }
   }
 

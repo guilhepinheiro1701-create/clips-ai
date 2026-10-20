@@ -68,6 +68,15 @@ export const audioSettingsSchema = z
     enhanceVoice: z.boolean(),
     fadeInSec: z.number().min(0).max(3),
     fadeOutSec: z.number().min(0).max(3),
+    music: z
+      .object({
+        trackId: z.string().min(1).max(40),
+        volume: z.number().min(0).max(1),
+        duck: z.boolean(),
+        duckLevel: z.number().min(0).max(1),
+        offsetSec: z.number().min(0).max(24 * 3600),
+      })
+      .nullable(),
   })
   .partial();
 

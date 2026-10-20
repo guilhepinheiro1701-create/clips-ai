@@ -59,6 +59,9 @@ import { ReframePanel } from './reframe-panel';
 import { ScorePanel } from './score-panel';
 import { useEditorState, type EditorState } from './use-editor-state';
 import { AudioPanel } from './audio-panel';
+import { useMusicLibrary } from './use-music-library';
+import { speechRanges } from '@/lib/music';
+import { cueWords } from '@/lib/captions/build';
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -152,6 +155,27 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   });
 
   const { state, commit, reset, undo, redo, canUndo, canRedo, dirty, markSaved } = editor;
+
+  // Music: the library for the picker, and what the preview plays — the same
+  // speech ranges the render ducks under (src/services/rendering.ts).
+  const musicLibrary = useMusicLibrary();
+  const musicTrack = state.audio.music ? musicLibrary.tracks.find((t) => t.id === state.audio.music!.trackId) : undefined;
+  const musicSpeech = useMemo(() => speechRanges(state.captions.flatMap((c) => cueWords(c))), [state.captions]);
+  const previewMusic = useMemo(
+    () =>
+      state.audio.music && musicTrack
+        ? {
+            url: musicTrack.url,
+            trackDurationSec: musicTrack.durationSec,
+            volume: state.audio.music.volume,
+            duck: state.audio.music.duck,
+            duckLevel: state.audio.music.duckLevel,
+            offsetSec: state.audio.music.offsetSec,
+            speech: musicSpeech,
+          }
+        : null,
+    [state.audio.music, musicTrack, musicSpeech],
+  );
 
   // --- Loading -------------------------------------------------------------
 
@@ -610,6 +634,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 <TabsContent value="audio">
                   <AudioPanel
                     audio={state.audio}
+                    library={musicLibrary}
                     onChange={(patch, tag) =>
                       commit((prev) => ({ ...prev, audio: { ...prev.audio, ...patch } }), tag)
                     }
@@ -651,6 +676,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 sourceHeight={source.height}
                 layout={state.layout}
                 skipRanges={state.pauses.enabled ? clipRemovals(state.pauses.ranges, state.start, state.end) : undefined}
+                music={previewMusic}
                 currentTime={currentTime}
                 onTimeChange={setCurrentTime}
                 playing={playing}

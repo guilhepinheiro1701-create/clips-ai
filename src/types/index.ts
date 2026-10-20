@@ -545,6 +545,19 @@ export interface RenderSpec {
   /** Full frame, or the webcam and the game stacked. Optional for older specs. */
   layout?: import('@/lib/layout').ClipLayout | null;
   /**
+   * Music under the clip: the track's storage key and how it is mixed.
+   * `speech` is where words are, in clip seconds (before pauses are cut);
+   * the music dips there (src/lib/music.ts).
+   */
+  music?: {
+    key: string;
+    volume: number;
+    duck: boolean;
+    duckLevel: number;
+    offsetSec: number;
+    speech: Array<{ start: number; end: number }>;
+  } | null;
+  /**
    * The source's dimensions. The animated zoom and the split layout both need
    * them, and without a reframe plan to borrow them from, the zoom used to fall
    * back to a constant crop without saying so.

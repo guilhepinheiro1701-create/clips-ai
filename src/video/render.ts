@@ -34,7 +34,8 @@ import { buildAssSubtitles } from '@/lib/captions/ass';
 import { clamp, round } from '@/lib/utils';
 import { OVERLAY_FONT_BOX, overlayFontFile, overlayLineTop, overlayLines, overlayPadding } from '@/lib/overlay-text';
 import { windowAt } from './reframe';
-import { drawtextFeatures, runFfmpeg, type FfmpegProgress } from './ffmpeg';
+import { drawtextFeatures, probeMedia, runFfmpeg, type FfmpegProgress } from './ffmpeg';
+import { musicGainExpression, musicSpeechRanges } from '@/lib/music';
 import { encoderArgs, markHardwareFailed, pickEncoder, type VideoEncoder } from './encoder';
 import { CommandCancelledError } from './process';
 
@@ -135,6 +136,8 @@ export interface RenderOptions {
   spec: RenderSpec;
   /** Local path to the watermark image, if any. */
   watermarkPath?: string | null;
+  /** Local path to the music track of `spec.music`, if any. */
+  musicPath?: string | null;
   onProgress?: (p: FfmpegProgress) => void;
   signal?: AbortSignal;
   /** ffmpeg preset — faster for previews, slower for exports. */
@@ -456,13 +459,38 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
         ].join(',')
       : chain;
 
+    // --- 7b. Music --------------------------------------------------------
+    // Under the voice, dipping where the words are (src/lib/music.ts — the
+    // editor plays the same curve). The voice chain above runs first, so the
+    // clip's loudness is set by the voice and the music sits under it.
+    let audioMap = ['-map', '0:a?', ...(audioFilter ? ['-af', audioFilter] : [])];
+    if (spec.music && options.musicPath) {
+      const hasVoice = (await probeMedia(inputPath, { signal }).catch(() => null))?.hasAudio ?? false;
+      const musicInput = inputs.filter((a) => a === '-i').length;
+      inputs.push('-stream_loop', '-1', '-ss', String(round(spec.music.offsetSec, 3)), '-i', options.musicPath);
+      const speech = musicSpeechRanges(spec.music.speech, removed);
+      const gain = musicGainExpression(spec.music, speech, outDuration);
+      filters.push(
+        `[${musicInput}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${round(outDuration, 3)},asetpts=N/SR/TB,` +
+          `volume=eval=frame:volume='${gain}'[music]`,
+      );
+      if (hasVoice) {
+        filters.push(`[0:a]${audioFilter ?? 'anull'},aresample=48000,aformat=channel_layouts=stereo[voice]`);
+        // normalize=0: amix would otherwise halve both; the limiter catches
+        // the rare peak where a loud word meets a loud beat.
+        filters.push('[voice][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=0[aout]');
+      } else {
+        filters.push('[music]anull[aout]');
+      }
+      audioMap = ['-map', '[aout]'];
+    }
+
     const argsFor = (encoder: VideoEncoder) => [
       ...inputs,
       '-filter_complex', filters.join(';'),
       '-map', '[vout]',
       // The source may have no audio track; `?` makes the mapping optional.
-      '-map', '0:a?',
-      ...(audioFilter ? ['-af', audioFilter] : []),
+      ...audioMap,
       ...encoderArgs(encoder, { quality: 'final', crf, preset }),
       '-movflags', '+faststart',
       '-c:a', 'aac',
@@ -582,4 +610,5 @@ export function captionFontsDir(): string | null {
   for (const dir of candidates) if (existsSync(path.join(dir, 'Inter-Regular.ttf'))) return dir;
   return null;
 }
+
 

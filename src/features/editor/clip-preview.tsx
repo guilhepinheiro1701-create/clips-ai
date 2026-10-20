@@ -11,17 +11,26 @@
  * `start`, and reaching `end` pauses and rewinds rather than running on into
  * the rest of the source.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Maximize2, Pause, Play, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
 import { zoomAt } from '@/lib/zoom-curve';
 import { CaptionOverlay } from './caption-overlay';
+import { musicGain, musicSpeechRanges, type MusicSettings } from '@/lib/music';
+import { outputDuration, toOutputTime } from '@/lib/pauses';
 import { OVERLAY_FONT_BOX, OVERLAY_LINE_PITCH, overlayLines, overlayPadding } from '@/lib/overlay-text';
 import { windowAt } from '@/video/reframe';
 import { gameCrop, splitPanels, type ClipLayout } from '@/lib/layout';
 import { ASPECT_DIMENSIONS, type AspectRatio, type CaptionCue, type CaptionStyleConfig, type ReframePlan, type TextOverlay } from '@/types';
 import { cn, clamp, formatTimecode } from '@/lib/utils';
+
+export interface PreviewMusic extends Pick<MusicSettings, 'volume' | 'duck' | 'duckLevel' | 'offsetSec'> {
+  url: string;
+  trackDurationSec: number;
+  /** Where words are, clip seconds (before cuts). */
+  speech: Array<{ start: number; end: number }>;
+}
 
 export interface ClipPreviewProps {
   src: string;
@@ -42,6 +51,8 @@ export interface ClipPreviewProps {
   layout?: ClipLayout;
   /** Clip-relative ranges the render cuts out; playback jumps over them. */
   skipRanges?: Array<{ start: number; end: number }>;
+  /** Music under the clip, played with the same dips the render applies. */
+  music?: PreviewMusic | null;
   /** Clip-relative seconds, controlled by the timeline. */
   currentTime: number;
   onTimeChange: (time: number) => void;
@@ -71,6 +82,7 @@ export function ClipPreview({
   sourceHeight,
   layout,
   skipRanges,
+  music,
   currentTime,
   onTimeChange,
   playing,
@@ -174,6 +186,28 @@ export function ClipPreview({
       video.muted = muted;
     }
   }, [volume, muted]);
+
+  // --- Music: a second element, slaved to the video's clock ---------------
+  // It follows the output timeline (pauses cut), loops over the track, and
+  // its volume is the render's curve (src/lib/music.ts) times the player's.
+  const musicRef = useRef<HTMLAudioElement>(null);
+  const musicRanges = useMemo(
+    () => (music ? musicSpeechRanges(music.speech, skipRanges ?? []) : []),
+    [music, skipRanges],
+  );
+  const outDuration = useMemo(() => outputDuration(duration, skipRanges ?? []), [duration, skipRanges]);
+  useEffect(() => {
+    const el = musicRef.current;
+    if (!el || !music) return;
+    const tOut = toOutputTime(clamp(currentTime, 0, duration), skipRanges ?? []);
+    const length = el.duration > 0 && Number.isFinite(el.duration) ? el.duration : music.trackDurationSec;
+    const want = length > 0 ? (music.offsetSec + tOut) % length : music.offsetSec + tOut;
+    if (Math.abs(el.currentTime - want) > 0.25) el.currentTime = want;
+    el.volume = clamp(musicGain(tOut, music, musicRanges, outDuration) * volume, 0, 1);
+    el.muted = muted;
+    if (playing && el.paused) void el.play().catch(() => {});
+    if (!playing && !el.paused) el.pause();
+  }, [music, currentTime, duration, skipRanges, musicRanges, outDuration, volume, muted, playing]);
 
   const onLoadedMetadata = useCallback(() => {
     const video = videoRef.current;
@@ -302,6 +336,7 @@ export function ClipPreview({
           className="absolute inset-x-0 overflow-hidden"
           style={split ? { top: camOnTop ? frameSize.height * camFraction : 0, height: gameBox.height } : { top: 0, bottom: 0 }}
         >
+        {music && <audio ref={musicRef} src={music.url} preload="auto" loop className="hidden" />}
         <video
           ref={videoRef}
           src={src}
