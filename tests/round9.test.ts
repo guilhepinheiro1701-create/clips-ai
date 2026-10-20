@@ -172,3 +172,114 @@ describe('timeline XML for Premiere / Resolve', () => {
     expect(xml.match(/<clipitem /g)).toHaveLength(6); // 2 video + 2×2 audio
   });
 });
+
+describe('the streamer reacting on the facecam', () => {
+  it('ignores a whole-image brightness shift and sees a head move', async () => {
+    const { camChange } = await import('@/vod/scan');
+    const a = Array.from({ length: 576 }, (_, i) => (i * 37) % 200);
+    expect(camChange(a, a.map((v) => v + 40))).toBe(0); // auto-exposure, a lamp
+    const moved = [...a.slice(48), ...a.slice(0, 48)]; // the picture shifted two rows
+    expect(camChange(a, moved)).toBeGreaterThan(0.1);
+  });
+
+  it('turns a spike of cam movement into voice-channel hype, more with a raised voice', async () => {
+    const { hypeCurve } = await import('@/vod/moments');
+    const n = 1200;
+    const base = () => Array.from({ length: n }, (_, i) => 0.02 + 0.005 * Math.sin(i));
+    const cam = base();
+    for (let i = 600; i < 604; i++) cam[i] = 0.3;
+    const loud = Array.from({ length: n }, () => -30);
+    const timeline = { binSec: 1, durationSec: n, chat: null, chatters: null, reactions: null, consensus: null, noise: null, excited: null, viewerClips: null, loudness: loud, motion: null, signature: null, cam };
+    const quiet = hypeCurve(timeline as never, 0);
+    expect(quiet.sources.cam).toBe(true);
+    expect(quiet.channels.voice[601]).toBeGreaterThan(0);
+    const louder = loud.map((v, i) => (i >= 598 && i < 606 ? -12 : v));
+    const shouting = hypeCurve({ ...timeline, loudness: louder } as never, 0);
+    expect(shouting.channels.voice[601]).toBeGreaterThan(quiet.channels.voice[601] * 2);
+    expect(hypeCurve({ ...timeline, cam: null } as never, 0).sources.cam).toBe(false);
+  });
+
+  it.runIf(hasFfmpeg)('measures the cam region only, peaking when the streamer moves', async () => {
+    const { mkdtempSync } = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { measureCamMotion } = await import('@/vod/scan');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'cam-test-'));
+    const out = path.join(dir, 's.mp4');
+    // Busy game everywhere; a cam box at (440,200) 160x120 whose "face" jumps at 10-12 s.
+    spawnSync(FFMPEG, [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=20',
+      '-filter_complex',
+      "color=c=0x303030:s=160x120:r=25:d=20,drawbox=x=30:y=40:w=40:h=50:color=white@1:t=fill:enable='not(between(t,9.5,12.5))',drawbox=x=90:y=10:w=40:h=50:color=white@1:t=fill:enable='between(t,9.5,12.5)'[cam];[0:v][cam]overlay=x=440:y=200:shortest=1",
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '50', '-keyint_min', '50', '-sc_threshold', '0', '-pix_fmt', 'yuv420p', out,
+    ]);
+    const { stepSec, values } = await measureCamMotion(out, { x: 440, y: 200, w: 160, h: 120 });
+    expect(stepSec).toBe(2);
+    const peak = values.indexOf(Math.max(...values));
+    expect([5, 7]).toContain(peak); // into the move at 10 s, or out of it at 14 s
+    const calm = values.filter((_, i) => i < 4 || i > 8);
+    expect(Math.max(...calm)).toBeLessThan(values[peak] / 4);
+  }, 60_000);
+});
+
+describe('transcribing sections while the rest download', () => {
+  const result = (text: string, start: number, end: number, provider = 'local') => ({
+    language: 'pt', provider, model: 'm', confidence: 0.8, durationSec: end, fullText: text,
+    segments: [{ index: 0, start, end, text, confidence: 0.8, speaker: 'S1', words: [{ w: text, s: start, e: end }] }],
+    speakers: [],
+  });
+
+  it('lays each section on the joined clock and renumbers the segments', async () => {
+    const { joinSectionTranscripts } = await import('@/vod/section-transcripts');
+    const joined = joinSectionTranscripts(
+      new Map([
+        [1, result('depois', 2, 4)],
+        [0, result('antes', 1, 3)],
+      ]),
+      [0, 300],
+    )!;
+    expect(joined.segments.map((s) => [s.index, s.start, s.end, s.text, s.speaker])).toEqual([
+      [0, 1, 3, 'antes', null],
+      [1, 302, 304, 'depois', null],
+    ]);
+    expect(joined.segments[1].words![0]).toMatchObject({ s: 302, e: 304 });
+    expect(joined.fullText).toBe('antes depois');
+    expect(joinSectionTranscripts(new Map(), [])).toBeNull();
+  });
+
+  it.runIf(hasFfmpeg)('transcribes one at a time as sections arrive, and gives up on a fallback', async () => {
+    const { mkdtempSync } = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { sectionTranscriber } = await import('@/vod/section-transcripts');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'sec-test-'));
+    const file = (n: number) => {
+      const out = path.join(dir, `s${n}.mp4`);
+      spawnSync(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'sine=f=300:d=1', '-c:a', 'aac', out]);
+      return out;
+    };
+    let running = 0;
+    let most = 0;
+    let before = 0;
+    const t = sectionTranscriber({
+      before: async () => void before++,
+      transcribe: async () => {
+        most = Math.max(most, ++running);
+        await new Promise((r) => setTimeout(r, 30));
+        running--;
+        return { result: result('x', 0, 1) as never, fellBack: false };
+      },
+    });
+    t.add(1, file(1));
+    t.add(0, file(0));
+    const got = await t.finish();
+    expect([...got!.keys()]).toEqual([1, 0]);
+    expect(most).toBe(1);
+    expect(before).toBe(1);
+
+    const bad = sectionTranscriber({ transcribe: async () => ({ result: result('x', 0, 1) as never, fellBack: true }) });
+    bad.add(0, file(2));
+    expect(await bad.finish()).toBeNull();
+  }, 30_000);
+});

@@ -289,6 +289,9 @@ describe.runIf(dbUp && hasTools)('a Twitch VOD, end to end', () => {
     const logs = (await prisma.jobLog.findMany({ where: { jobId: job.id }, orderBy: { createdAt: 'asc' } })).map((l) => l.message);
     expect(logs.join('\n')).toMatch(/Read [\d,]+ chat messages/);
     expect(logs.join('\n')).toMatch(/Chat trails the stream by about \d+s on this channel \(measured\)/);
+    // The sections were transcribed while they downloaded, and the transcription step reused that.
+    expect(logs.join('\n')).toMatch(/Transcribed all \d+ sections? while they downloaded/);
+    expect(logs.join('\n')).toMatch(/Reusing the existing transcript/);
 
     const video = await prisma.video.findUniqueOrThrow({ where: { projectId: project.id } });
     const state = readVodState(video.vod)!;

@@ -158,7 +158,14 @@ export async function downloadVodSections(
   info: VodInfo,
   sections: PlannedSection[],
   dir: string,
-  options: { selector: string; height?: number | null; signal?: AbortSignal; onProgress?: (fraction: number) => void },
+  options: {
+    selector: string;
+    height?: number | null;
+    signal?: AbortSignal;
+    onProgress?: (fraction: number) => void;
+    /** Called as each section lands (see downloadSections). */
+    onSection?: (index: number, file: string) => void;
+  },
 ): Promise<{ files: string[]; planned: PlannedSection[] }> {
   if (info.backend !== 'kick-api') {
     return { files: await downloadSections(info.url, sections, dir, options), planned: sections };
@@ -178,6 +185,7 @@ export async function downloadVodSections(
         files[i] = out;
         planned[i] = { ...s, vodStart: real.start, vodEnd: real.end };
         options.onProgress?.(++done / sections.length);
+        options.onSection?.(i, out);
       }
     }),
   );

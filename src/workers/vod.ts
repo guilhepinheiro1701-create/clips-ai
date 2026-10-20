@@ -29,10 +29,16 @@ import type { ProcessingOptions } from '@/types';
 import { fetchVodChat, loadChat, saveChat } from '@/vod/chat';
 import { isNoiseMessage, withoutBots } from '@/vod/reactions';
 import { fetchViewerClips } from '@/vod/clips';
-import { measureAudio, measureVisual } from '@/vod/scan';
+import { measureAudio, measureCamMotion, measureVisual } from '@/vod/scan';
+import { detectFacecam } from '@/video/facecam';
+import { probeMedia } from '@/video/ffmpeg';
 import { watchSeries, watchStream } from '@/vod/watch';
 import { earsFor } from '@/vod/ears';
-import { resolveAIProvider } from '@/ai/registry';
+import { resolveAIProvider, resolveTranscriptionProvider } from '@/ai/registry';
+import { unloadOllamaModel } from '@/ai/providers/ollama';
+import { whisperPrompt } from '@/ai/instructions';
+import { inferSpeakerTurns, transcriptionService } from '@/services/transcription';
+import { joinSectionTranscripts, sectionTranscriber } from '@/vod/section-transcripts';
 import { downloadVodScan, downloadVodSections, vodFormats } from '@/vod/source';
 import { buildTimeline, estimateChatLag, robustZ, smooth } from '@/vod/timeline';
 import { autoShortsCount, findShortsMoments, hypeCurve } from '@/vod/moments';
@@ -102,6 +108,8 @@ interface ScanRead {
   scan: { path: string; sizeBytes: number; hasVideo: boolean };
   audio: Awaited<ReturnType<typeof measureAudio>>;
   pictures: Awaited<ReturnType<typeof measureVisual>> | null;
+  /** The facecam's movement, when the stream has one. */
+  cam: { stepSec: number; values: number[] } | null;
   fetchMs: number;
   measureMs: number;
 }
@@ -112,6 +120,15 @@ interface ScanPrefetch {
   result: Promise<ScanRead>;
   /** Where progress goes: nowhere until the scan step is running. */
   sink: { report: (fraction: number) => void };
+}
+
+/** Find the facecam on the scan copy and measure how it moves; null without one. */
+async function measureCam(scanPath: string, durationSec: number, signal: AbortSignal) {
+  const probe = await probeMedia(scanPath, { signal });
+  if (!probe.width || !probe.height) return null;
+  const region = await detectFacecam({ filePath: scanPath, durationSec, sourceWidth: probe.width, sourceHeight: probe.height, signal });
+  if (!region || region.w < 12 || region.h < 12) return null;
+  return measureCamMotion(scanPath, region, { signal });
 }
 
 function prefetchScan(state: VodState, signal: AbortSignal): ScanPrefetch {
@@ -125,13 +142,15 @@ function prefetchScan(state: VodState, signal: AbortSignal): ScanPrefetch {
     // Sound and picture are read at the same time: two ffmpeg passes over
     // the same file, each on its own core, instead of one after the other.
     const measuredAt = Date.now();
-    const [audio, pictures] = await Promise.all([
+    const [audio, pictures, cam] = await Promise.all([
       measureAudio(scan.path, { signal, durationSec: state.info.durationSec, onProgress: (f) => sink.report(0.5 + f * 0.15) }),
       // The picture is a supporting signal: a scan without a video track
       // (an audio-only rendition) still works.
       scan.hasVideo ? measureVisual(scan.path, { signal }).catch(() => null) : Promise.resolve(null),
+      // The facecam, if there is one: found on the scan copy, then watched.
+      scan.hasVideo ? measureCam(scan.path, state.info.durationSec, signal).catch(() => null) : Promise.resolve(null),
     ]);
-    return { scan, audio, pictures, fetchMs, measureMs: Date.now() - measuredAt };
+    return { scan, audio, pictures, cam, fetchMs, measureMs: Date.now() - measuredAt };
   })();
   // Handled by whoever awaits it; this only keeps an early failure from
   // surfacing as an unhandled rejection while the chat is still being read.
@@ -212,6 +231,7 @@ async function runChatAndScan(input: VodStepsInput, prefetch: ScanPrefetch | nul
       let loudness: number[] | null = null;
       let voice: { bright: number[]; bursts: number[]; voiced: number[] } | null = null;
       let visual: Awaited<ReturnType<typeof measureVisual>> | null = null;
+      let cam: { stepSec: number; values: number[] } | null = null;
       const messages: ChatMessage[] | null = state.chat?.available && state.chat.key ? await loadChat(state.chat.key) : null;
       const timelineOf = (watch: number[] | null) =>
         buildTimeline({
@@ -222,10 +242,12 @@ async function runChatAndScan(input: VodStepsInput, prefetch: ScanPrefetch | nul
           viewerClips: state.viewerClips ?? null,
           audio: voice,
           watch,
+          cam,
         });
       try {
         pending.sink.report = (f) => void report(f);
-        const { scan, audio, pictures, fetchMs, measureMs } = await pending.result;
+        const { scan, audio, pictures, cam: camRead, fetchMs, measureMs } = await pending.result;
+        cam = camRead;
         await logJob(ctx.jobId, 'info', `Fetched the low-quality scan copy (${Math.round(scan.sizeBytes / 1024 / 1024)} MB) in ${Math.max(1, Math.round(fetchMs / 60000))} min, alongside the chat.`, 'vod_scan');
         loudness = audio.loudness;
         voice = { bright: audio.bright, bursts: audio.bursts, voiced: audio.voiced };
@@ -234,7 +256,7 @@ async function runChatAndScan(input: VodStepsInput, prefetch: ScanPrefetch | nul
         await logJob(
           ctx.jobId,
           'info',
-          `Read the voice (loudness, screams, laughter-like bursts, speech)${visual ? ' and the picture' : ''} of ${Math.round(state.info.durationSec / 60)} min of stream in ${Math.max(1, Math.round(measureMs / 1000))}s.`,
+          `Read the voice (loudness, screams, laughter-like bursts, speech)${visual ? ' and the picture' : ''}${cam ? ', and the streamer on their facecam' : ''} of ${Math.round(state.info.durationSec / 60)} min of stream in ${Math.max(1, Math.round(measureMs / 1000))}s.`,
           'vod_scan',
         );
 
@@ -423,6 +445,34 @@ async function runDownload(input: VodStepsInput): Promise<void> {
       'vod_download',
     );
 
+    // Each section is transcribed as soon as it lands, while the others
+    // download (src/vod/section-transcripts.ts) — unless there already is a
+    // transcript to reuse.
+    const hasTranscript = Boolean(await prisma.transcript.findUnique({ where: { videoId }, select: { id: true } }));
+    const transcriber = hasTranscript
+      ? null
+      : sectionTranscriber({
+          signal: ctx.signal,
+          before: async () => {
+            if (resolveAIProvider().provider.id === 'ollama' && resolveTranscriptionProvider().provider.id === 'local') {
+              await unloadOllamaModel();
+            }
+          },
+          transcribe: async (audioPath, i) => {
+            let fellBack = false;
+            const result = await transcriptionService.transcribeFile(audioPath, planned[i].vodEnd - planned[i].vodStart, {
+              language: input.options.language,
+              signal: ctx.signal,
+              prompt: whisperPrompt(input.options.vocabulary),
+              onFallback: () => {
+                fellBack = true;
+              },
+            });
+            return { result, fellBack };
+          },
+          onDone: (_i, done) => void logJob(ctx.jobId, 'info', `Transcribed section ${done} of ${planned.length} while the others download.`, 'vod_download').catch(() => {}),
+        });
+
     const dir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-vodsections-'));
     try {
       const got = await downloadVodSections(state.info, planned, dir, {
@@ -430,6 +480,7 @@ async function runDownload(input: VodStepsInput): Promise<void> {
         height: quality.height,
         signal: ctx.signal,
         onProgress: (f) => void report(f * 0.85),
+        onSection: (i, file) => transcriber?.add(i, file),
       });
       const joined = path.join(dir, 'source.mp4');
       const sections = await stitchSections(got.files, got.planned, joined, { signal: ctx.signal });
@@ -453,8 +504,32 @@ async function runDownload(input: VodStepsInput): Promise<void> {
           vod: state as unknown as object,
         },
       });
+
+      // The sections' transcripts, laid on the joined file's clock.
+      const pieces = transcriber ? await transcriber.finish() : null;
+      const transcript = pieces && pieces.size === sections.length ? joinSectionTranscripts(pieces, sections.map((s) => s.start)) : null;
+      if (transcript?.segments.length) {
+        await transcriptionService.save(videoId, { ...transcript, segments: inferSpeakerTurns(transcript.segments) });
+        await logJob(
+          ctx.jobId,
+          'info',
+          `Transcribed all ${sections.length} section${sections.length === 1 ? '' : 's'} while they downloaded (${transcript.segments.length} segments, ${transcript.provider}); the transcription step reuses it.`,
+          'vod_download',
+        );
+      } else if (transcriber) {
+        await logJob(
+          ctx.jobId,
+          'info',
+          transcript
+            ? 'No speech was heard in the sections while downloading; the whole file is transcribed next to be sure.'
+            : 'Some sections could not be transcribed while downloading; the whole file is transcribed next instead.',
+          'vod_download',
+        );
+      }
       await report(1);
     } finally {
+      transcriber?.cancel();
+      await transcriber?.finish().catch(() => null);
       await rm(dir, { recursive: true, force: true }).catch(() => {});
     }
   });

@@ -108,7 +108,14 @@ export async function downloadSections(
   url: string,
   sections: PlannedSection[],
   dir: string,
-  options: { selector: string; signal?: AbortSignal; onProgress?: (fraction: number) => void; concurrency?: number },
+  options: {
+    selector: string;
+    signal?: AbortSignal;
+    onProgress?: (fraction: number) => void;
+    concurrency?: number;
+    /** Called as each section lands, so work on it can start before the rest arrive. */
+    onSection?: (index: number, file: string) => void;
+  },
 ): Promise<string[]> {
   const files: string[] = new Array(sections.length);
   const progress = new Array<number>(sections.length).fill(0);
@@ -152,6 +159,7 @@ export async function downloadSections(
         files[i] = path.join(dir, produced[0]);
         progress[i] = 1;
         report();
+        options.onSection?.(i, files[i]);
       }
     }),
   );
