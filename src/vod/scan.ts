@@ -244,3 +244,72 @@ export function signatureDistance(a: ArrayLike<number>, b: ArrayLike<number>): n
   for (let i = 0; i < n; i++) sum += Math.abs(a[i] - b[i]);
   return n ? sum / n / 255 : 0;
 }
+
+/** The facecam crop's signature: small enough to be cheap, big enough to see a head move. */
+export const CAM_SIG = 24;
+
+/**
+ * How much the facecam changes, keyframe to keyframe: the streamer's body
+ * reacting. Same keyframe-only decode as `measureVisual`, cropped to the cam
+ * (`region` in the scan file's own pixels) before it is shrunk, so the game
+ * around it does not count.
+ */
+export async function measureCamMotion(
+  filePath: string,
+  region: { x: number; y: number; w: number; h: number },
+  options: { stepSec?: number; signal?: AbortSignal } = {},
+): Promise<{ stepSec: number; values: number[] }> {
+  const stepSec = options.stepSec ?? 2;
+  const frameBytes = CAM_SIG * CAM_SIG;
+  const values: number[] = [];
+  let previous: Uint8Array | null = null;
+  let pending: Buffer = Buffer.alloc(0);
+  const even = (v: number) => Math.max(2, Math.round(v / 2) * 2);
+  const crop = `crop=${even(region.w)}:${even(region.h)}:${Math.max(0, Math.round(region.x))}:${Math.max(0, Math.round(region.y))}`;
+
+  await runCommandBinary(
+    env_.FFMPEG_PATH,
+    [
+      '-hide_banner', '-nostdin', '-loglevel', 'error',
+      '-skip_frame', 'nokey',
+      '-i', filePath,
+      '-an',
+      '-vf', `fps=1/${stepSec},${crop},scale=${CAM_SIG}:${CAM_SIG}:flags=area,format=gray`,
+      '-f', 'rawvideo', '-',
+    ],
+    {
+      signal: options.signal,
+      timeoutMs: 2 * 60 * 60 * 1000,
+      onStdoutData: (chunk) => {
+        pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+        while (pending.length >= frameBytes) {
+          const frame = new Uint8Array(pending.subarray(0, frameBytes));
+          pending = pending.subarray(frameBytes);
+          values.push(previous ? camChange(previous, frame) : 0);
+          previous = frame;
+        }
+      },
+    },
+  );
+  return { stepSec, values };
+}
+
+/**
+ * Change between two cam frames, 0-1, with the overall brightness taken out
+ * first: a lamp, a screen flash or the camera's auto-exposure shifting the
+ * whole image is not the streamer moving.
+ */
+export function camChange(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  const n = Math.min(a.length, b.length);
+  if (!n) return 0;
+  let ma = 0;
+  let mb = 0;
+  for (let i = 0; i < n; i++) {
+    ma += a[i];
+    mb += b[i];
+  }
+  const shift = (mb - ma) / n;
+  let sum = 0;
+  for (let i = 0; i < n; i++) sum += Math.abs(b[i] - a[i] - shift);
+  return Math.round((sum / n / 255) * 10000) / 10000;
+}

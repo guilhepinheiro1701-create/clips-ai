@@ -716,7 +716,7 @@ export function streamScore(
     streamerCall: round(streamerCall, 4),
     screenAction: round(sat(sig.motionZ ?? 0, 3), 4),
     sustained: round(sat(sig.sustainSec ?? 0, 15), 4),
-    voiceTone: round(sat(Math.max(sig.brightZ ?? 0, sig.burstZ ?? 0), 2.5), 4),
+    voiceTone: round(sat(Math.max(sig.brightZ ?? 0, sig.burstZ ?? 0, 0.8 * (sig.camZ ?? 0)), 2.5), 4),
     ...(typeof sig.watchInterest === 'number' ? { aiWatch: round(sig.watchInterest, 4) } : {}),
     ...(verdict ? { aiVerdict: round(verdict.score, 4) } : {}),
   };
@@ -806,6 +806,7 @@ function streamReason(m: VodMoment, mode: VodMode): string {
   if (m.signals.audioZ >= 2 || (m.signals.onsetZ ?? 0) >= 2.5) parts.push('the streamer got loud');
   if (m.signals.viewerClips) parts.push(`${m.signals.viewerClips} viewer clip${m.signals.viewerClips === 1 ? '' : 's'} of it`);
   if ((m.signals.motionZ ?? 0) >= 2.5) parts.push('a burst of action on screen');
+  if ((m.signals.camZ ?? 0) >= 2.5) parts.push('the streamer reacting on camera');
   return parts.length ? `Picked from the stream: ${parts.join(', ')}.` : 'Picked from the stream’s activity.';
 }
 

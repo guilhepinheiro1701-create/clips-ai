@@ -70,13 +70,15 @@ export interface HypeCurve {
   burstZ: number[] | null;
   /** The AI watching the stream: how much a clipper would stop here, 0-1. */
   watch: number[] | null;
+  /** The streamer moving on their facecam, against their normal. */
+  camZ?: number[] | null;
   /**
    * What each thermometer contributed to the verdict per bin, before the
    * agreement bonus — the "why" behind every point of the line.
    */
   channels: Record<Channel, number[]>;
   /** Which signals there were. */
-  sources: { chat: boolean; audio: boolean; motion: boolean; viewerClips: boolean; voice: boolean; ai: boolean };
+  sources: { chat: boolean; audio: boolean; motion: boolean; viewerClips: boolean; voice: boolean; ai: boolean; cam?: boolean };
 }
 
 export const CHANNELS = ['crowd', 'voice', 'screen', 'ai', 'viewers'] as const;
@@ -182,6 +184,9 @@ export function hypeCurve(timeline: VodTimeline, lagSec: number, chapters: VodCh
   if (timeline.bright?.length && timeline.loudness) brightZ = robustZ(smooth(timeline.bright, 1), radius, 1.5);
   if (timeline.bursts?.length && timeline.loudness) burstZ = robustZ(smooth(timeline.bursts, 1), radius, 0.05);
   const watch = timeline.watch?.some((v) => v > 0) ? timeline.watch : null;
+  // The facecam: the streamer jumping up, leaning into the camera, hands on
+  // the head. Their body reacts before chat does and when they say nothing.
+  const camZ = timeline.cam?.some((v) => v > 0) ? robustZ(smooth(timeline.cam, 1), radius, 0.01) : null;
 
   const viewerClips = timeline.viewerClips;
   const talkAt = chapterKinds(chapters, n, bin);
@@ -231,6 +236,10 @@ export function hypeCurve(timeline: VodTimeline, lagSec: number, chapters: VodCh
     const extra = chatZ ? 1 : 1.6;
     if (brightZ) voice += raised * extra * 0.12 * clamp(brightZ[i], 0, 6);
     if (burstZ) voice += raised * extra * 0.16 * clamp(burstZ[i], 0, 6);
+    // Moving on camera counts in full with a raised voice; alone (someone
+    // walking around an IRL stream) at a third.
+    const cam = camZ ? clamp(camZ[i], 0, 6) : 0;
+    if (camZ) voice += (raised ? 1 : 0.35) * extra * 0.12 * cam;
     // The AI's eye: its 0-10 rating is calibrated by its instructions, so it
     // is read absolutely — 5 is "maybe", 8 is "stop here".
     const ai = watch ? (chatZ ? 0.45 : 0.8) * clamp((watch[i] - 0.45) / 0.12, 0, 4.5) : 0;
@@ -239,7 +248,7 @@ export function hypeCurve(timeline: VodTimeline, lagSec: number, chapters: VodCh
 
     const agreeing =
       (Math.max(c, r) >= 2 ? 1 : 0) +
-      (Math.max(a, o, brightZ ? brightZ[i] : 0, burstZ ? burstZ[i] : 0) >= 2 ? 1 : 0) +
+      (Math.max(a, o, brightZ ? brightZ[i] : 0, burstZ ? burstZ[i] : 0, raised ? cam : 0) >= 2 ? 1 : 0) +
       (m >= 2.5 ? 1 : 0) +
       (watch && watch[i] >= 0.7 ? 1 : 0) +
       (viewers > 0 ? 1 : 0);
@@ -269,6 +278,7 @@ export function hypeCurve(timeline: VodTimeline, lagSec: number, chapters: VodCh
     brightZ,
     burstZ,
     watch,
+    camZ,
     channels,
     sources: {
       chat: Boolean(chatZ),
@@ -277,6 +287,7 @@ export function hypeCurve(timeline: VodTimeline, lagSec: number, chapters: VodCh
       viewerClips: Boolean(viewerClips),
       voice: Boolean(brightZ || burstZ),
       ai: Boolean(watch),
+      cam: Boolean(camZ),
     },
   };
 }
@@ -378,6 +389,7 @@ export function findShortsMoments(timeline: VodTimeline, options: ShortsOptions)
         sustainSec: round(sustainAfter(hype, top, threshold * 0.6, bin), 1),
         brightZ: round(peakAround(curve.brightZ, p, Math.round(4 / bin)), 2),
         burstZ: round(peakAround(curve.burstZ, p, Math.round(4 / bin)), 2),
+        ...(curve.camZ ? { camZ: round(peakAround(curve.camZ, p, Math.round(4 / bin)), 2) } : {}),
         ...watchSignals(options.watch ?? null, peakSec, curve, p, bin),
         channels: channelShares(curve, p, Math.round(4 / bin)),
       },

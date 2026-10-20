@@ -66,6 +66,7 @@ export function momentReasons(m: VodState['moments'][number]): string[] {
   if ((s.excitedShare ?? 0) >= 0.25) out.push([3, 'chat shouting']);
   if (Math.max(s.audioZ, s.onsetZ ?? 0) >= 2) out.push([Math.max(s.audioZ, s.onsetZ ?? 0), 'streamer got loud']);
   if ((s.motionZ ?? 0) >= 2.5) out.push([s.motionZ ?? 0, 'action on screen']);
+  if ((s.camZ ?? 0) >= 2.5) out.push([s.camZ ?? 0, 'reacting on cam']);
   if ((s.sustainSec ?? 0) >= 20) out.push([2.5, `chat kept going for ${Math.round(s.sustainSec ?? 0)}s`]);
   if ((s.watchInterest ?? 0) >= 0.6) out.push([(s.watchInterest ?? 0) * 8, s.watchTag ? `AI saw: ${s.watchTag}` : 'AI flagged it']);
   if ((s.burstZ ?? 0) >= 2) out.push([s.burstZ ?? 0, 'laughing / cheering']);

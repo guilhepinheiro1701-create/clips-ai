@@ -27,6 +27,8 @@ export interface TimelineInput {
   audio?: { bright: number[]; bursts: number[]; voiced: number[] } | null;
   /** The AI watch, per bin (0-1), from `watchSeries`. */
   watch?: number[] | null;
+  /** Facecam movement from `measureCamMotion`, one value per step. */
+  cam?: { stepSec: number; values: number[] } | null;
 }
 
 export function buildTimeline(input: TimelineInput): VodTimeline {
@@ -119,6 +121,9 @@ export function buildTimeline(input: TimelineInput): VodTimeline {
     bursts: fit(input.audio?.bursts, 0),
     voiced: fit(input.audio?.voiced, 0),
     watch: fit(input.watch, 0),
+    cam: input.cam?.values.length
+      ? Array.from({ length: n }, (_, i) => input.cam!.values[Math.min(input.cam!.values.length - 1, Math.floor((i * binSec) / input.cam!.stepSec))] ?? 0)
+      : null,
   };
 }
 

@@ -114,6 +114,11 @@ export interface VodTimeline {
   voiced?: number[] | null;
   /** The AI watching: how much a clipper would stop here (0-1), held between frames. */
   watch?: number[] | null;
+  /**
+   * How much the streamer's facecam changes per bin (0-1): jumping up,
+   * leaning in, hands on the head. Null without a facecam.
+   */
+  cam?: number[] | null;
 }
 
 export interface VodMoment {
@@ -146,6 +151,8 @@ export interface VodMoment {
     channels?: Partial<Record<'crowd' | 'voice' | 'screen' | 'ai' | 'viewers', number>>;
     /** z of picture change and of sudden loudness (a shout out of quiet). */
     motionZ?: number;
+    /** The streamer moving on their facecam, against their normal. */
+    camZ?: number;
     onsetZ?: number;
     /** Share of chat that was alerts, bits, raids or commands (0-1). */
     noiseShare?: number;
