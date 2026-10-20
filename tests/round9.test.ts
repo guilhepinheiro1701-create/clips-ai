@@ -136,3 +136,39 @@ describe('montage', () => {
     expect(probe.width).toBe(360);
   }, 60_000);
 });
+
+describe('timeline XML for Premiere / Resolve', () => {
+  it('lays the kept stretches back to back, pointing at the source, at the source rate', async () => {
+    const { buildXmeml, fileUrl, xmemlRate } = await import('@/lib/xmeml');
+    expect(xmemlRate(29.97)).toMatchObject({ timebase: 30, ntsc: true });
+    expect(xmemlRate(30)).toMatchObject({ timebase: 30, ntsc: false });
+    expect(xmemlRate(23.976)).toMatchObject({ timebase: 24, ntsc: true });
+    expect(fileUrl('C:\\Users\\Gui\\Clip Forge\\storage\\a b.mp4')).toBe('file://localhost/C:/Users/Gui/Clip%20Forge/storage/a%20b.mp4');
+    expect(fileUrl('/home/u/v.mp4')).toBe('file://localhost/home/u/v.mp4');
+    const xml = buildXmeml({
+      name: 'Faltou um pixel & mais',
+      sourcePath: 'C:\\clips\\stream.mp4',
+      sourceDurationSec: 3600,
+      sourceWidth: 1920,
+      sourceHeight: 1080,
+      sourceFps: 30,
+      hasAudio: true,
+      start: 100,
+      end: 130,
+      removed: [{ start: 10, end: 12 }],
+      width: 1080,
+      height: 1920,
+    });
+    expect(xml).toContain('<name>Faltou um pixel &amp; mais</name>');
+    expect(xml).toContain('<pathurl>file://localhost/C:/clips/stream.mp4</pathurl>');
+    // 30 s with 2 s cut: 0-10 s and 12-30 s of the clip, back to back.
+    expect(xml).toContain('<start>0</start><end>300</end><in>3000</in><out>3300</out>');
+    expect(xml).toContain('<start>300</start><end>840</end><in>3360</in><out>3900</out>');
+    expect(xml).toContain('<sequence id="sequence-1"><name>Faltou um pixel &amp; mais</name><duration>840</duration>');
+    // Fill a 9:16 frame from 16:9: scaled by height.
+    expect(xml).toContain('<value>177.778</value>');
+    // The file is described once and referenced after.
+    expect(xml.match(/<file id="file-1">/g)).toHaveLength(1);
+    expect(xml.match(/<clipitem /g)).toHaveLength(6); // 2 video + 2×2 audio
+  });
+});

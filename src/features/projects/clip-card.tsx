@@ -16,6 +16,8 @@ import {
   Play,
   Sparkles,
   Trash2,
+  FileCode2,
+  Captions,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -247,6 +249,18 @@ export function ClipCard({
                     Export MP4
                   </DropdownMenuItem>
                 )}
+                <DropdownMenuItem asChild>
+                  <a href={`/api/clips/${clip.id}/timeline?format=xml`} download>
+                    <FileCode2 />
+                    Timeline for Premiere / Resolve (XML)
+                  </a>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <a href={`/api/clips/${clip.id}/timeline?format=srt`} download>
+                    <Captions />
+                    Captions for that timeline (SRT)
+                  </a>
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   destructive
