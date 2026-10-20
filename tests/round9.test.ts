@@ -92,3 +92,47 @@ describe('music ducking', () => {
     }
   });
 });
+
+describe('montage', () => {
+  it('joins with crossfades that start where the joined-so-far video ends', async () => {
+    const { montageFilter, montageDuration, MONTAGE_FADE_SEC } = await import('@/video/montage');
+    const inputs = [
+      { path: 'a', durationSec: 10, hasAudio: true },
+      { path: 'b', durationSec: 8, hasAudio: false },
+      { path: 'c', durationSec: 12, hasAudio: true },
+    ];
+    const f = montageFilter(inputs, { width: 1080, height: 1920, fps: 30, transition: 'fade' });
+    expect(f).toContain(`[v0][v1]xfade=transition=fade:duration=${MONTAGE_FADE_SEC}:offset=9.6[vx1]`);
+    expect(f).toContain(`[vx1][v2]xfade=transition=fade:duration=${MONTAGE_FADE_SEC}:offset=17.2[vout]`);
+    expect(f).toContain('aevalsrc=0:c=stereo:s=48000:d=8'); // the silent clip still has sound
+    expect(f).toContain('[ax1][a2]acrossfade');
+    expect(montageDuration(inputs, 'fade')).toBeCloseTo(29.2, 6);
+    expect(montageFilter(inputs, { width: 1080, height: 1920, fps: 30, transition: 'cut' })).toContain('[v0][a0][v1][a1][v2][a2]concat=n=3:v=1:a=1[vout][aout]');
+    expect(montageDuration(inputs, 'cut')).toBe(30);
+  });
+
+  it.runIf(hasFfmpeg)('renders a real montage of the expected length', async () => {
+    const { mkdtempSync } = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const { buildMontage } = await import('@/video/montage');
+    const { probeMedia } = await import('@/video/ffmpeg');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'montage-test-'));
+    const make = (name: string, color: string, d: number, audio: boolean) => {
+      const out = path.join(dir, name);
+      const args = ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `color=c=${color}:s=360x640:r=30:d=${d}`];
+      if (audio) args.push('-f', 'lavfi', '-i', `sine=f=440:d=${d}`);
+      args.push('-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', ...(audio ? ['-c:a', 'aac'] : []), '-shortest', out);
+      spawnSync(FFMPEG, args);
+      return out;
+    };
+    const paths = [make('a.mp4', 'red', 2, true), make('b.mp4', 'blue', 2, false), make('c.mp4', 'green', 2, true)];
+    const out = path.join(dir, 'm.mp4');
+    const { durationSec } = await buildMontage({ paths, outputPath: out, width: 360, height: 640, transition: 'fade' });
+    const probe = await probeMedia(out);
+    expect(durationSec).toBeCloseTo(5.2, 3);
+    expect(probe.durationSec).toBeCloseTo(5.2, 0);
+    expect(probe.hasAudio).toBe(true);
+    expect(probe.width).toBe(360);
+  }, 60_000);
+});

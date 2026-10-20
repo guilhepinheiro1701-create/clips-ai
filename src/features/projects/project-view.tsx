@@ -42,6 +42,7 @@ import {
 } from '@/components/ui/breadcrumb';
 import { BlurFade } from '@/components/magicui/blur-fade';
 import { ClipCard } from './clip-card';
+import { MontagePanel } from './montage-panel';
 import { clipKinds, orderClips, type ClipSort } from '@/lib/clip-order';
 import { PLAYBOOK, isMomentKind } from '@/ai/moment-kinds';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -361,13 +362,16 @@ export function ProjectView({ projectId }: { projectId: string }) {
               />
             ) : (
               <div className="space-y-3">
-              <ClipToolbar
-                clips={clips}
-                sort={clipSort}
-                onSort={setClipSort}
-                kind={kindFilter}
-                onKind={setKindFilter}
-              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <ClipToolbar
+                  clips={clips}
+                  sort={clipSort}
+                  onSort={setClipSort}
+                  kind={kindFilter}
+                  onKind={setKindFilter}
+                />
+                <MontagePanel projectId={projectId} clips={clips} />
+              </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {orderClips(clips, clipSort, kindFilter && clips.some((c) => (c.momentKind ?? 'other') === kindFilter) ? kindFilter : null).map((clip, i) => (
                   <BlurFade key={clip.id} delay={Math.min(i, 8) * 0.05}>

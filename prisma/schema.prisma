@@ -122,6 +122,7 @@ model User {
   settings      UserSettings?
   clipFeedback  ClipFeedback[]
   musicTracks   MusicTrack[]
+  montages      Montage[]
 
   @@index([email])
 }
@@ -177,9 +178,10 @@ model Project {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  video Video?
-  clips Clip[]
-  jobs  Job[]
+  video    Video?
+  clips    Clip[]
+  jobs     Job[]
+  montages Montage[]
 
   @@index([userId, createdAt])
   @@index([status])
@@ -603,4 +605,29 @@ model MusicTrack {
   createdAt   DateTime @default(now())
 
   @@index([userId, createdAt])
+}
+
+/// Several rendered clips joined into one video (a highlight reel).
+model Montage {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId    String
+  project      Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name         String
+  status       JobStatus @default(PENDING)
+  progress     Float     @default(0)
+  /// The clips, in order.
+  clipIds      Json
+  aspectRatio  String    @default("9:16")
+  /// "cut" or "fade".
+  transition   String    @default("fade")
+  outputKey    String?
+  durationSec  Float     @default(0)
+  sizeBytes    BigInt    @default(0)
+  errorMessage String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([projectId, createdAt])
 }
