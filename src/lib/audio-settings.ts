@@ -34,6 +34,7 @@ export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
   // hears a fade on the first word.
   fadeInSec: 0.05,
   fadeOutSec: 0.25,
+  music: null,
 };
 
 /** Loudness targets people actually pick between. */

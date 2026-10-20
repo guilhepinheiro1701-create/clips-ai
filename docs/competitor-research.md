@@ -122,11 +122,13 @@ These features already existed, under ClipForge's own names:
 | 6 | Sort by score or time, filter by kind | OpusClip, Eklipse | **Built**: clip grid toolbar |
 | 7 | Strong model only for the last word | (our plan; Vizard's v1/v2 split is similar) | **Built**: `OLLAMA_FINAL_MODEL` |
 | 8 | Taste per streamer | Eklipse per-category models | **Built**: per-channel feedback weight |
-| 9 | Montage / compilation of the best clips | StreamLadder, Eklipse, Streamlabs | Not yet |
-| 10 | HUD / kill-feed OCR for shooters | Eklipse, Streamlabs, Athenascope | Not yet: needs per-game regions |
-| 11 | Music bed with ducking, auto SFX | OpusClip, Submagic | Not yet |
-| 12 | XML/FCPXML export for Resolve/Premiere | OpusClip | Not yet |
+| 9 | Montage / compilation of the best clips | StreamLadder, Eklipse, Streamlabs | **Built**: "Montage" above the clip grid |
+| 10 | HUD / kill-feed OCR for shooters | Eklipse, Streamlabs, Athenascope | Not yet: needs OCR and per-game regions; a generic kill-feed motion signal would count everyone's kills. The AI watch already reads victory/death screens |
+| 11 | Music bed with ducking, auto SFX | OpusClip, Submagic | **Music built** (library, ducked under the words, same in preview and export); auto SFX not yet |
+| 12 | XML/FCPXML export for Resolve/Premiere | OpusClip | **Built**: FCP7 XML timeline + matching SRT |
 | 13 | B-roll from a local folder | Submagic, OpusClip | Not yet |
+| 14 | The streamer's body as a signal | (our plan) | **Built**: facecam movement joins the voice channel |
+| 15 | Less waiting on long VODs | (our plan) | **Built**: sections transcribed while the rest download |
 
 Not planned:
 

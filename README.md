@@ -43,6 +43,16 @@ Also, per project and per clip:
   words that carry meaning ("tipo", "então", "like") are never cut by rule.
 - **Sort and filter** — the clip grid sorts best-first, by score or in video
   order, and narrows to one kind of moment.
+- **Music** — upload tracks to your library and put one under a clip (editor →
+  Audio). It dips while words are spoken and comes back between them; the
+  dips come from the word timings, so the preview plays exactly what the
+  export mixes. Use music you have the rights to.
+- **Montage** — join rendered clips into one video (crossfades or straight
+  cuts), in the order you pick: a highlight reel or a "best of the stream".
+- **Timeline for Premiere / Resolve** — each clip's menu downloads an FCP7
+  XML timeline that points at the source file on your disk (pull either edge
+  out as far as you like; cut pauses arrive as cuts) and an SRT that lines up
+  with it.
 
 `docs/competitor-research.md` compares ClipForge with OpusClip and other
 clipping apps, from their public pages.
@@ -554,6 +564,12 @@ With a model configured, the AI does more than grade clips one at a time:
 - **Per streamer.** On a stream, once a channel has eight verdicts of its own
   (kept or deleted clips), they count double next to everything else you
   decided — clipping several streamers, each gets their own lean.
+
+- **The streamer's body.** When the stream has a facecam, how much it moves
+  (jumping up, leaning in, hands on the head) is one more thermometer beside
+  chat, voice and picture — full weight when the voice rises with it.
+- **Less waiting on VODs.** Each downloaded section is transcribed while the
+  others are still downloading.
 
 Chat reactions also include **wholesome** (aww, <3, "que fofo") and
 **rage** (malding, "surtou"), and a moment carries how long chat kept going
