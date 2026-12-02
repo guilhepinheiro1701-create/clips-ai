@@ -1,0 +1,259 @@
+# ClipForge: handoff for the next agent
+
+This file is for any agent (or person) who picks up ClipForge without the
+conversation it was built in. It holds what the code cannot tell you: the
+owner's constraints, the decisions behind the design, the rules that keep
+things working, and what is still open. Read it once before changing
+anything, then read `README.md` for the user-facing detail.
+
+## The project and its owner
+
+ClipForge is a **personal** OpusClip alternative. It turns long videos and
+Twitch or Kick VODs into vertical clips, with captions, reframing, zoom,
+music, montages and an editor. Nothing is sold, and plans and plan limits
+were removed on purpose.
+
+**The owner**
+- Writes in Portuguese (Brazil).
+- Runs everything locally: Windows PC with an RTX 4060 (8 GB VRAM), Ollama
+  and whisper.cpp.
+- Has now also ported the app to an **UmbrelOS** home server (Docker).
+
+**Chat replies use caveman style** (see `CLAUDE.md` and
+`.claude/skills/caveman`):
+- Portuguese, answer first, no ceremony, every technical fact kept.
+- Code, comments, commits and docs stay in normal, complete English.
+
+**Standing rules from the owner (non-negotiable)**
+- Secrets live only on the backend. Never put an API key in client code;
+  `src/lib/env.ts` is `server-only`.
+- No plans, quotas or upsells. Limits exist only as host safety valves
+  (`UPLOAD_LIMIT_BYTES`, `SOURCE_LIMIT_SEC`; 0 = no limit).
+- Competitor research uses public pages only.
+  - No login, and no bypassing of bot protection (Turnstile, CAPTCHAs), DRM
+    or auth.
+  - No copying code or assets.
+  - No spoofing certificates or editing hosts files.
+  - Method: `.claude/skills/competitor-research`. Findings:
+    `docs/competitor-research.md`.
+
+**What the owner keeps asking for**
+- Better clip choice: fewer missed good moments, fewer bad clips.
+- Less waiting.
+- The editor preview identical to the exported file.
+- A UI that never hangs or breaks.
+
+## Stack
+
+- Next.js 15 (App Router), React 19, TypeScript, Tailwind + shadcn/ui
+  (black and white design).
+- Prisma 6 + PostgreSQL. The schema is applied with `prisma db push`, and
+  there are no migration files. `update.bat`/`update.sh` push the schema
+  when `prisma/` changes, never with `--accept-data-loss`.
+- ffmpeg + ffprobe (libass for captions, drawtext with the bundled Inter for
+  overlays), yt-dlp for VODs and URLs.
+- AI providers sit behind one interface (`src/ai/providers/`):
+  - Anthropic (official SDK, structured outputs).
+  - OpenAI.
+  - Ollama (local; streamed, with a stall timeout and sticky `num_ctx`).
+  - A heuristic fallback.
+- Transcription: local whisper.cpp (VAD, flash attention, `--prompt` for
+  vocabulary), OpenAI, Deepgram, or demo.
+- Worker: in-process (`WORKER_MODE=inline`, started from
+  `src/instrumentation.ts`) or standalone (`npm run worker`). Jobs are
+  claimed with `FOR UPDATE SKIP LOCKED` and kept alive by a heartbeat.
+- Tests: Vitest. Real ffmpeg is used where it matters. The database
+  integration tests run only when Postgres is up.
+
+## Map of the code
+
+| Area | Where |
+|---|---|
+| Upload/URL pipeline (validate → audio → transcribe ∥ preview ∥ scenes → analyze → clips → reframe → captions → thumbnails) | `src/workers/pipeline.ts`, `src/workers/clip-finish.ts` |
+| VOD steps (chat ∥ scan → moments → download sections, transcribing each as it lands) | `src/workers/vod.ts`, `src/vod/*` |
+| Stream algorithm: thermometers → hype curve → moments, judged and scored | `src/vod/timeline.ts`, `src/vod/moments.ts`, `src/vod/periods.ts`, `src/vod/analyze.ts`, `src/ai/stream-judge.ts` |
+| Video analysis (candidates, discovery, judge, listwise ranking, taste, selection, titles) | `src/services/highlight.ts`, `src/ai/*` |
+| Prompts, schemas | `src/ai/providers/prompts.ts`, `src/ai/providers/schema.ts` |
+| User request, vocabulary, timeframe | `src/ai/instructions.ts` |
+| Learning from the user (kept, deleted, trimmed; per family and per channel) | `src/services/feedback.ts`, `src/ai/taste.ts`, `src/ai/scoreboard.ts` |
+| Render (crop/reframe, zoom, layout, captions, overlays, audio chain, music mix) | `src/video/render.ts`, `src/video/audio-chain.ts` |
+| Shared preview/export rules (client-safe) | `src/lib/captions/*`, `src/lib/overlay-text.ts`, `src/lib/music.ts`, `src/lib/zoom-curve.ts`, `src/lib/pauses.ts`, `src/lib/layout.ts` |
+| Editor | `src/features/editor/*` |
+| Project page (clip grid, sort/filter, montages) | `src/features/projects/*` |
+| Montage, timeline XML | `src/video/montage.ts`, `src/services/montage.ts`, `src/lib/xmeml.ts` |
+| Setup and update scripts (Windows `.bat` + `.mjs`) | `scripts/`, `setup*.bat`, `update.*` |
+
+## Rules that keep it working
+
+1. **The preview equals the export.** Every visual or audible effect has one
+   rule in a client-safe module, used by both the editor and the render.
+   Never re-implement one side.
+   - **Caption size:** `fontSize / emRatio` per bundled font, because libass
+     sizes differently from the browser.
+   - **Karaoke:** `activeWord` and `cueWords`; ASS `\k` uses the gaps between
+     words.
+   - **Overlays:** Inter at the overlay's weight, (x, y) is the centre, one
+     drawtext per line. Uses `y_align=font` on ffmpeg ≥ 6.1, with a fallback.
+   - **Zoom:** `zoom-curve.ts`.
+   - **Pauses:** removed ranges in source seconds.
+   - **Music:** ducking from the word timings. The same curve is played by
+     an `<audio>` in the editor and compiled to an ffmpeg `volume`
+     expression in the render; a test compares them.
+   - If you change one side, change the shared module and keep the parity
+     tests green.
+2. **No server code in client components.** Anything that imports `env`,
+   `prisma` or `child_process` must not reach a `'use client'` file. Put
+   the pure maths in `src/lib/*`.
+3. **`editorState` is a JSON column with several writers:**
+   - the editor (zoom, overlays, audio, layout, pauses, captions off, auto
+     zoom off);
+   - the pipeline (the auto-zoom plan, the headline overlay).
+   Always merge into it (`mergeEditorState`, spread the existing value);
+   never replace it.
+4. **Keep the event loop free.**
+   - Face detection is time-sliced (`detectFacesAsync`).
+   - Child processes run at lower priority.
+   - File streaming uses `webStreamFrom`.
+   - A request that blocks for seconds makes the whole UI feel broken,
+     which the owner reported before.
+5. **Selection quality guards.**
+   - Never pad the clip count with moments the AI rejected.
+   - Keep `MIN_JUDGE_SCORE` and `RELATIVE_FLOOR`, and always keep at least
+     one clip.
+   - Channel champions let each thermometer nominate moments.
+6. **The AI is cheap where it can be.**
+   - The judge returns scores only; titles are written once, for the picks.
+   - A brief (one read of the whole video) travels as shared context.
+   - Optional two-level judge: `OLLAMA_FINAL_MODEL` ranks the finalists
+     and writes their titles, and falls back to `OLLAMA_MODEL` if it fails.
+   - The AI meter records calls, tokens and time per job.
+7. **Local GPU (8 GB).**
+   - Unload the Ollama model before whisper runs.
+   - `OLLAMA_MAX_CTX` defaults to 16k, because 32k spills a 7B model onto
+     the CPU.
+   - `setup-ai.bat --auto` picks `qwen2.5vl:3b`, plus `qwen2.5:7b` for the
+     finals.
+8. **Schema changes stay nullable or additive**, so `db push` on the
+   owner's machine never needs data loss. After `prisma generate`, a
+   running dev server keeps the old client: restart it.
+
+## How the stream algorithm thinks (short)
+
+**Per-second thermometers, each a robust z-score against the stream's own
+recent normal:**
+- **Chat:** volume, unique chatters, reaction kinds (laugh, hype, shock,
+  fail, clip requests…), consensus, shouting. Alerts, bits and raids are
+  counted apart as noise.
+- **Voice:** loudness, onsets, brightness for screams, bursts for laughter.
+- **Picture:** keyframe change.
+- **Facecam movement.**
+- **The AI watching contact sheets.**
+- **Viewer clips.**
+
+**From thermometers to moments**
+1. Chat is shifted back by the measured chat lag.
+2. The channels are fused, with a bonus when several agree. That gives the
+   hype curve.
+3. Peaks become moments.
+4. Only the moments' sections are downloaded at full quality.
+
+**From moments to clips**
+- Each moment is placed on speech and judged by the AI, with frames when
+  the model has vision.
+- It is scored by `streamScore` (the audience leads), then ranked
+  listwise.
+- Edges are settled on breaths: `src/ai/edges.ts` (`settleEdges`,
+  `skipLeadIn`).
+
+## Running and testing
+
+```bash
+npm install
+service postgresql start           # in a cloud sandbox; locally use your Postgres or docker compose
+npx prisma db push
+npm run dev                        # http://localhost:3000 (worker runs inline)
+npm test                           # ~650 tests; real-ffmpeg and DB tests skip when the tool is missing
+npx tsc --noEmit -p . && npx next lint && npx next build
+```
+
+**QA tips that saved time**
+- **Ollama without a GPU:** use a tiny stub HTTP server answering
+  `/api/chat` and `/api/tags`, with `OLLAMA_MODEL=stub-model`.
+- **Headless Chromium has no H.264:** set `PREVIEW_CODEC=vp9` for UI checks.
+- **Clip list API:** `/api/clips?projectId=…` returns `{ items, pagination }`.
+- **Verify behaviour end to end:**
+  - Check the job log lines (`jobLog`) for what actually ran.
+  - Compare an export frame with an editor screenshot.
+  - Measure audio with `astats`.
+- **Assert the code path ran, not only the outcome:** a passing outcome
+  once hid that the pipelined transcription never ran.
+
+## Deploying (Docker, UmbrelOS)
+
+**What `docker-compose.yml` brings up**
+- Postgres 16 plus the app image, with ffmpeg included.
+- Uploads and renders persist on the `storage-data` volume.
+- The worker runs inline.
+
+**What to set**
+- **`AUTH_SECRET`:** set a real value; the fallback is only for local use.
+- **Local AI from inside the container:** point `OLLAMA_BASE_URL` at
+  wherever Ollama runs, such as the host or another Umbrel app, not
+  `127.0.0.1`. Do the same for a mounted whisper.cpp with
+  `LOCAL_WHISPER_PATH` and `LOCAL_WHISPER_MODEL`.
+- **Code updates:** rebuild the image, then run `prisma db push` (the
+  entrypoint already does `db push` on start).
+
+## History (what each round added)
+
+1. VOD foundation (URL, metadata, chat, scan) and the stream algorithm for
+   Shorts and long videos, with its UI.
+2. More signals; clips beyond the downloaded sections; a clip from any
+   point of the stream.
+3. Provider fixes, vision in the stream judge, listwise ranking, learning
+   from feedback, scoring features, a shadcn redesign.
+4. Plans removed; speed (chat ∥ scan, GPU encoder, watch budget); source
+   and render quality.
+5. Measurement: time breakdown per job, quality scoreboard, whisper VAD,
+   judge-only scoring, titles for the picks.
+6. Personal judge (few-shot kept/deleted examples), rubric anchors, hook
+   score, lead-in trim.
+7. Karaoke fix, captions identical on export, a UI that stays responsive,
+   per-clip captions/auto-zoom switches, selection floors, channel
+   champions.
+8. From the competitor research:
+   - "What to look for" request and vocabulary.
+   - Timeframe.
+   - Speech cleanup (hesitations, stutters).
+   - Headline overlay.
+   - Sort and filter.
+   - Two-level judge.
+   - Taste per streamer.
+   - REA skill vendored.
+9. Music with ducking, montages, timeline XML + SRT for Premiere/Resolve,
+   facecam reaction signal, VOD sections transcribed while downloading.
+
+## Open items (in rough order of value)
+
+- **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.
+  A generic kill-feed motion signal would count everyone's kills, so it was
+  deliberately not built.
+- **Auto SFX, B-roll from a local folder, caption translation.**
+- **Animated framing in the timeline XML.** Today it carries only the
+  scale; tracking is in the rendered MP4.
+- **Durable montages.** They run in-process. A restart marks them failed;
+  move them to the job queue if that becomes a problem.
+- **Facecam signal at scale.** Verified on fixtures, not yet on many real
+  streams. Watch the job log ("…and the streamer on their facecam").
+
+## Gotchas already paid for
+
+- `pkill -f <pattern>` can kill your own shell when the pattern matches the
+  command line. Kill by pid or `fuser -k <port>/tcp`.
+- In a sandbox behind a TLS-intercepting proxy, Chromium needs the proxy CA
+  in its NSS store. Never disable TLS verification.
+- ffmpeg `drawbox` does not animate `x`/`y` by expression. Use
+  `enable='between(t,a,b)'` with two boxes.
+- `drawtext` box height follows each line's glyphs unless `y_align=font`.
+- Older tests may encode old behaviour on purpose. Update them only when
+  the behaviour change is intended, and say so in the commit.
