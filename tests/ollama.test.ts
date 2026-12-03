@@ -225,6 +225,71 @@ describe('Ollama provider', () => {
     });
   });
 
+  describe('thinking', () => {
+    const thinkSentWith = async (value: string) => {
+      process.env.OLLAMA_THINK = value;
+      resetEnvCache();
+      received = [];
+      respond = () => reply({ ok: true });
+      try {
+        await new OllamaProvider().completeJson({ system: 's', user: 'u', maxTokens: 100 });
+      } finally {
+        delete process.env.OLLAMA_THINK;
+        resetEnvCache();
+      }
+      return received[0].body.think;
+    };
+
+    it('says nothing by default, turns it off as a boolean, and passes a level through', async () => {
+      expect(await thinkSentWith('')).toBeUndefined();
+      expect(await thinkSentWith('false')).toBe(false);
+      expect(await thinkSentWith('low')).toBe('low');
+    });
+  });
+
+  describe('layers on the graphics card', () => {
+    const numGpuSentWith = async (value: string) => {
+      process.env.OLLAMA_NUM_GPU = value;
+      resetEnvCache();
+      received = [];
+      respond = () => reply({ ok: true });
+      try {
+        await new OllamaProvider().completeJson({ system: 's', user: 'u', maxTokens: 100 });
+      } finally {
+        delete process.env.OLLAMA_NUM_GPU;
+        resetEnvCache();
+      }
+      return received[0].body.options;
+    };
+
+    it('leaves it to Ollama by default and sends a measured number', async () => {
+      expect(await numGpuSentWith('')).not.toHaveProperty('num_gpu');
+      expect((await numGpuSentWith('24')).num_gpu).toBe(24);
+    });
+
+    it('asks again without it when the card has no room, and not for other errors', async () => {
+      process.env.OLLAMA_NUM_GPU = '99';
+      resetEnvCache();
+      try {
+        received = [];
+        respond = ({ body }) =>
+          body.options.num_gpu === 99
+            ? { status: 500, body: { error: 'llama-server process has terminated: exit status 1: cudaMalloc failed: out of memory' } }
+            : reply({ ok: true });
+        expect(await new OllamaProvider().completeJson({ system: 's', user: 'u', maxTokens: 100 })).toBe('{"ok":true}');
+        expect(received.map((r) => r.body.options.num_gpu)).toEqual([99, undefined]);
+
+        received = [];
+        respond = () => ({ status: 500, body: { error: 'something else broke' } });
+        await expect(new OllamaProvider().completeJson({ system: 's', user: 'u', maxTokens: 100 })).rejects.toThrow(/something else/);
+        expect(received).toHaveLength(1);
+      } finally {
+        delete process.env.OLLAMA_NUM_GPU;
+        resetEnvCache();
+      }
+    });
+  });
+
   describe('vision', () => {
     const frame = { data: Buffer.from('fake-jpeg'), mediaType: 'image/jpeg' as const };
 

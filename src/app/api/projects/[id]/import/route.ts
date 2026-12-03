@@ -418,6 +418,11 @@ function asAppError(err: unknown, platform: string): AppError {
   }
   if (err instanceof YtDlpError) {
     switch (err.code) {
+      case 'blocked':
+        return new AppError('upload_failed', err.message, {
+          action:
+            'YouTube wants a signed-in browser. In Settings > YouTube cookies, add a cookies.txt exported from a browser signed in to YouTube, then paste the link again. Uploading the file directly always works.',
+        });
       case 'private':
         return new AppError('validation_error', err.message, {
           action: 'Only public videos can be imported. Upload the file directly instead.',

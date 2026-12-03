@@ -24,6 +24,7 @@ import os from 'node:os';
 import { env } from '@/lib/env';
 import { runCommand, CommandError } from './process';
 import { ffmpegLocationFor, ytDlpCandidates, type Invocation } from './locate';
+import { cookieArgs } from './cookies';
 
 /** Platforms yt-dlp may be pointed at. */
 const SUPPORTED_HOSTS = [
@@ -47,6 +48,17 @@ export function platformFor(rawUrl: string): string | null {
 
 export const isSupportedPlatform = (url: string): boolean => platformFor(url) !== null;
 
+/**
+ * `--proxy` for a YouTube link when YTDLP_YOUTUBE_PROXY is set: on the owner's
+ * Umbrel that is scripts/youtube-ipv6-proxy.mjs, because YouTube refuses the
+ * home's IPv4 address and app containers have no IPv6. Other sites go direct.
+ */
+export function youtubeProxyArgs(url: string): string[] {
+  const platform = platformFor(url);
+  const youtube = platform === 'youtube.com' || platform === 'youtu.be' || platform === 'youtube-nocookie.com';
+  return youtube && env.YTDLP_YOUTUBE_PROXY ? ['--proxy', env.YTDLP_YOUTUBE_PROXY] : [];
+}
+
 export interface RemoteVideoInfo {
   title: string;
   durationSec: number;
@@ -62,7 +74,7 @@ export interface RemoteVideoInfo {
 export class YtDlpError extends Error {
   constructor(
     message: string,
-    readonly code: 'unavailable' | 'unsupported' | 'unavailable_video' | 'private' | 'failed',
+    readonly code: 'unavailable' | 'unsupported' | 'unavailable_video' | 'private' | 'blocked' | 'failed',
     readonly detail?: string,
   ) {
     super(message);
@@ -221,10 +233,27 @@ export function describeTried(tried: YtDlpStatus['tried']): string {
   return tried.map((t) => `${t.via}: ${t.command} — ${t.error}`).join('\n');
 }
 
-function explain(err: unknown, url: string): YtDlpError {
+export function explain(err: unknown, url: string): YtDlpError {
   const text = err instanceof CommandError ? `${err.stderr}` : `${(err as Error)?.message ?? err}`;
-  const lower = text.toLowerCase();
+  // Only yt-dlp's ERROR lines say why it failed; its warnings mention
+  // signing in and missing formats on runs that go on to work.
+  const errorLines = text
+    .split(/\r?\n/)
+    .filter((l) => /ERROR:/.test(l))
+    .join('\n');
+  const lower = (errorLines || text).toLowerCase();
 
+  // YouTube refusing this connection, not the video being private: it says
+  // "Sign in to confirm you're not a bot" about public videos too.
+  if (/not a bot|too many requests|http error 429/.test(lower)) {
+    return new YtDlpError(
+      cookieArgs().length
+        ? 'YouTube is refusing this server ("confirm you\'re not a bot"), even with the cookies in Settings.'
+        : 'YouTube is refusing this server ("confirm you\'re not a bot"). The video itself may be public.',
+      'blocked',
+      text,
+    );
+  }
   if (lower.includes('private video') || lower.includes('members-only') || lower.includes('sign in')) {
     return new YtDlpError('That video is private or needs an account to watch.', 'private', text);
   }
@@ -262,7 +291,7 @@ export async function fetchRemoteMetadata(
   try {
     ({ stdout } = await runCommand(
       ytdlp.command,
-      [...ytdlp.prefix, ...BASE_ARGS, ...(await pluginArgs(url)), '--dump-single-json', '--skip-download', url],
+      [...ytdlp.prefix, ...BASE_ARGS, ...cookieArgs(), ...youtubeProxyArgs(url), ...(await pluginArgs(url)), '--dump-single-json', '--skip-download', url],
       { signal: options.signal, timeoutMs: 90_000 },
     ));
   } catch (err) {
@@ -292,6 +321,8 @@ export async function runYtDlp(
   const ytdlp = await invocation();
   const full = [
     ...BASE_ARGS.filter((a) => a !== '--no-progress'),
+    ...cookieArgs(),
+    ...youtubeProxyArgs(url),
     ...(await pluginArgs(url)),
     '--newline',
     '--progress',
@@ -377,6 +408,8 @@ export async function downloadRemoteVideo(
 
   const args = [
     ...BASE_ARGS.filter((a) => a !== '--no-progress'),
+    ...cookieArgs(),
+    ...youtubeProxyArgs(url),
     '--newline',
     '--progress',
     // Only a real path: see ffmpegLocationFor for what a bare name does.

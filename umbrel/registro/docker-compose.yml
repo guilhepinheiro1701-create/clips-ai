@@ -1,0 +1,24 @@
+# Image registry inside the Umbrel itself, as a Portainer stack named
+# "registro". It holds the ClipForge image, so the code never leaves the house.
+#
+# Portainer's Docker uses the host network. This registry listens only on the
+# Umbrel's 127.0.0.1:5000, where the Docker that installs apps pulls from (plain
+# HTTP is allowed on 127.0.0.0/8). It is not reachable from the home network.
+# Pushing from the PC goes through an SSH tunnel (see ../README.md).
+
+services:
+  registry:
+    image: registry:3.1.2@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+    network_mode: host
+    restart: always
+    environment:
+      REGISTRY_HTTP_ADDR: 127.0.0.1:5000
+      # So old versions can be deleted and their space reclaimed.
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+      # No tracing to send anywhere.
+      OTEL_TRACES_EXPORTER: none
+    volumes:
+      - registry-data:/var/lib/registry
+
+volumes:
+  registry-data:

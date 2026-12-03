@@ -631,3 +631,11 @@ model Montage {
 
   @@index([projectId, createdAt])
 }
+
+/// Server-wide choices made in the app rather than in the environment, one
+/// row per key (today only "aiEngine", see src/ai/engine.ts).
+model AppSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

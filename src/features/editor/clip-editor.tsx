@@ -80,6 +80,7 @@ import { DEFAULT_AUDIO_SETTINGS, resolveAudioSettings } from '@/lib/audio-settin
 import { useKeyboardShortcuts, SHORTCUTS } from './use-keyboard-shortcuts';
 import { useAsync } from '@/hooks/use-async';
 import { api, describeError } from '@/lib/client/api';
+import { copyText } from '@/lib/client/clipboard';
 import { downloadUrl, localFileUrl } from '@/lib/client/media';
 import {
   cueIndexAt,
@@ -996,7 +997,7 @@ function CopyField({ text, label }: { text: string; label: string }) {
         duration={1500}
         disabled={!text.trim()}
         onCopy={async () => {
-          await navigator.clipboard.writeText(text);
+          await copyText(text);
           toast.success(`${label} copied`);
         }}
       />

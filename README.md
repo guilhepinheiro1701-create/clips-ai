@@ -143,6 +143,12 @@ DEEPGRAM_API_KEY=...
 > Compose falls back to a well-known development value so a bare checkout still
 > boots, and sessions signed with a known secret are forgeable.
 
+### Umbrel
+
+[`umbrel/`](umbrel/README.md) has the Umbrel package (instructions in Portuguese):
+the app, the database, transcription and the language model all run on the
+Umbrel. Its image lives in a registry on the Umbrel itself, not online.
+
 ### What the installer needs
 
 Only Node.js 20+. It handles the rest.

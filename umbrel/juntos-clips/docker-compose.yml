@@ -1,0 +1,127 @@
+version: "3.7"
+
+services:
+  # Umbrel's login is on (the default) and is the only one: ClipForge runs
+  # with SINGLE_USER, without accounts of its own.
+  app_proxy:
+    environment:
+      APP_HOST: juntos-clips_web_1
+      APP_PORT: 3000
+
+  web:
+    # From the registry on this Umbrel (the Portainer stack "registro", only on
+    # 127.0.0.1). It has to be running when the app is installed or updated.
+    image: localhost:5000/clipforge:1.4.0@sha256:729a7302a6b00fc8d987a132f982769ce57146dbd99c26cc32a39f86b4cf506f
+    user: "1000:1000"
+    init: true
+    restart: on-failure
+    # Lets a render in progress finish. Anything longer is picked up again
+    # on the next start.
+    stop_grace_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Leaves room for juntos: at most half of the 12 threads, and a smaller
+    # share than the other apps when the CPU is busy.
+    cpus: 6
+    cpu_shares: 256
+    mem_limit: 6g
+    environment:
+      DATABASE_URL: postgresql://clipforge:${APP_JUNTOS_CLIPS_DB_PASSWORD}@postgres:5432/clipforge?schema=public
+      AUTH_SECRET: ${APP_JUNTOS_CLIPS_AUTH_SECRET}
+      # Umbrel serves apps over HTTP on the home network.
+      COOKIE_SECURE: "false"
+      # No ClipForge sign-in: Umbrel's own login already guards the app.
+      SINGLE_USER: "true"
+      DB_ACCEPT_DATA_LOSS: "false"
+      STORAGE_DRIVER: local
+      STORAGE_LOCAL_DIR: /appdata/files
+
+      # One thing at a time. The graphics card (umbrel-app.yml asks for it)
+      # does whisper and the clip encode (NVENC); without it, both use the CPU.
+      WORKER_MODE: inline
+      WORKER_CONCURRENCY: "1"
+      RENDER_CONCURRENCY: "1"
+      WORKER_EXCLUSIVE: "true"
+      RENDER_ENCODER: auto
+      LOCAL_WHISPER_THREADS: "6"
+      # The cookies.txt added in Settings, for when YouTube asks this home
+      # connection to prove it is not a bot. Only the app can read it.
+      YTDLP_COOKIES_FILE: /appdata/youtube-cookies.txt
+      # YouTube refuses this home's IPv4 ("not a bot") and app containers have
+      # no IPv6, so YouTube links go through youtube-ipv6 below.
+      YTDLP_YOUTUBE_PROXY: http://10.21.0.1:8796
+
+      # Local only. The image already sets these; they are here to be visible.
+      AI_PROVIDER: ollama
+      TRANSCRIPTION_PROVIDER: local
+      # If whisper fails, the job fails: no clips from a made-up transcript.
+      TRANSCRIPTION_FALLBACK: "false"
+
+      # Umbrel's Ollama app, shared with other apps. The card has 4 GB: the
+      # model is unloaded while whisper runs, so whisper gets the card, and is
+      # let go 5 minutes after the last call. Ollama's own estimate puts only
+      # 2.2 GB of this model on the card; all of it (3.1 GB with a 16k context)
+      # fits and writes about 3 times faster. Measured in umbrel/README.md.
+      OLLAMA_BASE_URL: ${APP_OLLAMA_URL}
+      OLLAMA_MODEL: qwen3.5:4b-q4_K_M
+      OLLAMA_THINK: "false"
+      OLLAMA_NUM_CTX: "8192"
+      OLLAMA_MAX_CTX: "16384"
+      OLLAMA_NUM_GPU: "99"
+      OLLAMA_KEEP_ALIVE: 5m
+      OLLAMA_UNLOAD_FOR_WHISPER: "true"
+      # If another app holds the card, Ollama gets its own split instead of
+      # failing, and whisper retries on the CPU.
+
+      # The other choice in Settings > AI server: the juntosVRAM app, a bigger
+      # model split over this card and the PC's. Only while the PC is on; its
+      # window is fixed when the model is loaded in its panel.
+      OLLAMA_ALT_BASE_URL: http://juntos-vram_server_1:7850
+      OLLAMA_ALT_MODEL: Qwen3-14B-Q4_K_M
+      OLLAMA_ALT_LABEL: juntosVRAM (Qwen3 14B, PC + Umbrel)
+      OLLAMA_ALT_MAX_CTX: "8192"
+    # The whole data folder, and the app makes files/ in it. A mount named
+    # data/storage is rewritten by umbrelOS to a root-owned home/ folder.
+    volumes:
+      - ${APP_DATA_DIR}/data:/appdata
+
+  # A CONNECT-only proxy on the host's network, so yt-dlp reaches YouTube
+  # over the Umbrel's IPv6. It listens only on the apps' internal bridge
+  # (10.21.0.1, umbrelOS's app network), answers only that network, and
+  # tunnels only HTTPS to YouTube's domains (scripts/youtube-ipv6-proxy.mjs).
+  youtube-ipv6:
+    image: localhost:5000/clipforge:1.4.0@sha256:729a7302a6b00fc8d987a132f982769ce57146dbd99c26cc32a39f86b4cf506f
+    network_mode: host
+    user: "1000:1000"
+    init: true
+    restart: on-failure
+    cpus: 1
+    mem_limit: 128m
+    entrypoint: ["node", "/app/scripts/youtube-ipv6-proxy.mjs"]
+    command: []
+    environment:
+      PROXY_BIND: 10.21.0.1
+      PROXY_PORT: "8796"
+      PROXY_CLIENTS: 10.21.0.0/16
+
+  postgres:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    user: "1000:1000"
+    restart: on-failure
+    stop_grace_period: 1m
+    cpus: 1
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: clipforge
+      POSTGRES_PASSWORD: ${APP_JUNTOS_CLIPS_DB_PASSWORD}
+      POSTGRES_DB: clipforge
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - ${APP_DATA_DIR}/data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clipforge -d clipforge"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s

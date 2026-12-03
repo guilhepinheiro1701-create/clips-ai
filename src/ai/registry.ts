@@ -21,6 +21,7 @@ import { DeepgramTranscriptionProvider } from './providers/transcription-deepgra
 import { LocalWhisperProvider } from './providers/transcription-local';
 import type { AIProvider, TranscriptionProvider } from './providers/types';
 import { meteredProvider } from './meter';
+import { currentEngine, ollamaTarget, refreshEngine } from './engine';
 
 export const heuristicProvider = new HeuristicProvider();
 
@@ -38,7 +39,8 @@ export function resolveAIProvider(): { provider: AIProvider; fallback: AIProvide
  * provider, which is already the strong model — it is the main provider.
  */
 export function resolveFinalsProvider(primary: AIProvider = resolveAIProvider().provider): AIProvider {
-  if (primary.id !== 'ollama' || !env.OLLAMA_FINAL_MODEL || env.OLLAMA_FINAL_MODEL === env.OLLAMA_MODEL) return primary;
+  // The finalists' model lives on the main server; the second engine is already the stronger model.
+  if (primary.id !== 'ollama' || currentEngine() !== 'main' || !env.OLLAMA_FINAL_MODEL || env.OLLAMA_FINAL_MODEL === env.OLLAMA_MODEL) return primary;
   return meteredProvider(new OllamaProvider(env.OLLAMA_FINAL_MODEL));
 }
 
@@ -129,7 +131,7 @@ export async function getCapabilities(force = false): Promise<Capabilities> {
     return capabilitiesCache.value;
   }
 
-  const [ffmpegVersion, ytdlp, impersonate] = await Promise.all([getFfmpegVersion(), ytDlpStatus(), ytDlpImpersonation()]);
+  const [ffmpegVersion, ytdlp, impersonate] = await Promise.all([getFfmpegVersion(), ytDlpStatus(), ytDlpImpersonation(), refreshEngine()]);
   const videoEncoder = ffmpegVersion ? await pickEncoder() : null;
   const { provider: ai } = resolveAIProvider();
   const { provider: transcription } = resolveTranscriptionProvider();
@@ -142,13 +144,18 @@ export async function getCapabilities(force = false): Promise<Capabilities> {
   // exists to prevent, so ask Ollama before claiming anything.
   let localModelReady = true;
   if (ai.id === 'ollama') {
-    const installed = await listOllamaModels();
+    const target = ollamaTarget();
+    const installed = await listOllamaModels(target.baseUrl);
     if (installed === null) {
       localModelReady = false;
-      reasons.push(`Ollama is configured but is not answering at ${env.OLLAMA_BASE_URL} — analysis uses the built-in engine until it is running.`);
-    } else if (!installed.includes(env.OLLAMA_MODEL)) {
+      reasons.push(`${target.label} is configured but is not answering at ${target.baseUrl} — analysis uses the built-in engine until it is running.`);
+    } else if (!installed.includes(target.model)) {
       localModelReady = false;
-      reasons.push(`Ollama is running but the model "${env.OLLAMA_MODEL}" is not installed — pull it with: ollama pull ${env.OLLAMA_MODEL}`);
+      reasons.push(
+        target.engine === 'alt'
+          ? `${target.label} is running but does not offer the model "${target.model}".`
+          : `Ollama is running but the model "${target.model}" is not installed — pull it with: ollama pull ${target.model}`,
+      );
     }
   }
 

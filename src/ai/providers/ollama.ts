@@ -15,6 +15,7 @@
  */
 import { env } from '@/lib/env';
 import { meterTokens } from '@/ai/meter';
+import { ollamaTarget, refreshEngine } from '@/ai/engine';
 import {
   ProviderError,
   type AIProvider,
@@ -45,6 +46,9 @@ interface OllamaChatResponse {
   eval_count?: number;
   eval_duration?: number;
 }
+
+/** How Ollama and llama.cpp say a model did not fit in the card's memory. */
+const OUT_OF_MEMORY = /out of memory|cudaMalloc|failed to allocate|insufficient memory|unable to allocate|requires more system memory|exit status|unable to load model/i;
 
 /** No new word for this long, once a reply has started, means Ollama is stuck. */
 const STALL_MS = 120_000;
@@ -92,7 +96,7 @@ export function contextFor(system: string, user: string, maxTokens: number, floo
 
 /** The window for the next call: what it needs, but never smaller than the last one. */
 export function stickyContextFor(system: string, user: string, maxTokens: number): number {
-  const max = Math.max(4096, Math.min(32_768, env.OLLAMA_MAX_CTX || 16_384));
+  const max = ollamaTarget().maxCtx;
   stickyContext = Math.min(max, Math.max(stickyContext, contextFor(system, user, maxTokens, env.OLLAMA_NUM_CTX)));
   return stickyContext;
 }
@@ -104,13 +108,26 @@ export function resetStickyContext() {
 
 export class OllamaProvider implements AIProvider {
   readonly id = 'ollama';
-  readonly label: string;
-  /** The model this instance talks to: OLLAMA_MODEL, or OLLAMA_FINAL_MODEL for the finalists. */
-  readonly model: string;
+  /** Set only for the finalists' model (OLLAMA_FINAL_MODEL), on the main server. */
+  private readonly fixedModel: string | undefined;
 
-  constructor(model: string = env.OLLAMA_MODEL) {
-    this.model = model;
-    this.label = model && model !== env.OLLAMA_MODEL ? `Local model (Ollama, ${model})` : 'Local model (Ollama)';
+  constructor(model?: string) {
+    this.fixedModel = model && model !== env.OLLAMA_MODEL ? model : undefined;
+  }
+
+  /** The model this instance talks to: the chosen engine's (src/ai/engine.ts), or the finalists'. */
+  get model(): string {
+    return this.fixedModel ?? ollamaTarget().model;
+  }
+
+  private get baseUrl(): string {
+    return (this.fixedModel ? env.OLLAMA_BASE_URL : ollamaTarget().baseUrl).replace(/\/$/, '');
+  }
+
+  get label(): string {
+    if (this.fixedModel) return `Local model (Ollama, ${this.fixedModel})`;
+    const target = ollamaTarget();
+    return target.engine === 'alt' ? `Local model (${target.label}, ${target.model})` : 'Local model (Ollama)';
   }
 
   /**
@@ -124,11 +141,11 @@ export class OllamaProvider implements AIProvider {
     return Boolean(this.model);
   }
 
-  private vision: { model: string; can: Promise<boolean> } | null = null;
+  private vision: { key: string; can: Promise<boolean> } | null = null;
 
-  /** What `contextFor` will ask Ollama for at most (OLLAMA_MAX_CTX). */
+  /** What `contextFor` will ask for at most: OLLAMA_MAX_CTX, or the second server's window. */
   contextTokens(): number {
-    return Math.max(4096, Math.min(32_768, env.OLLAMA_MAX_CTX || 16_384));
+    return this.fixedModel ? Math.max(4096, Math.min(32_768, env.OLLAMA_MAX_CTX || 16_384)) : ollamaTarget().maxCtx;
   }
 
   /**
@@ -141,8 +158,9 @@ export class OllamaProvider implements AIProvider {
   supportsVision(): Promise<boolean> {
     const model = this.model;
     if (!model) return Promise.resolve(false);
-    if (this.vision?.model !== model) {
-      const can = fetch(`${env.OLLAMA_BASE_URL.replace(/\/$/, '')}/api/show`, {
+    const key = `${this.baseUrl} ${model}`;
+    if (this.vision?.key !== key) {
+      const can = fetch(`${this.baseUrl}/api/show`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ model }),
@@ -151,12 +169,35 @@ export class OllamaProvider implements AIProvider {
         .then(async (res) => (res.ok ? ((await res.json()) as { capabilities?: string[] }) : {}))
         .then((json: { capabilities?: string[] }) => Boolean(json.capabilities?.includes('vision')))
         .catch(() => false);
-      this.vision = { model, can };
+      this.vision = { key, can };
     }
     return this.vision.can;
   }
 
   private async chat(system: string, user: string, schema: unknown, temperature: number, maxTokens = 2048, images: RequestImage[] = []): Promise<string> {
+    await refreshEngine();
+    const numGpu = this.fixedModel ? (env.OLLAMA_NUM_GPU > 0 ? env.OLLAMA_NUM_GPU : undefined) : ollamaTarget().numGpu;
+    try {
+      return await this.chatOnce(system, user, schema, temperature, maxTokens, images, numGpu);
+    } catch (err) {
+      // OLLAMA_NUM_GPU asks for more of the card than Ollama would take on its
+      // own. When another app holds part of it, that load fails; Ollama's own
+      // split (the rest on the CPU) is slower but still an answer.
+      if (numGpu === undefined || !(err instanceof ProviderError) || !OUT_OF_MEMORY.test(err.message)) throw err;
+      console.warn(`[ollama] ${numGpu} layers on the GPU did not fit (${err.message.slice(0, 160)}); letting Ollama choose`);
+      return this.chatOnce(system, user, schema, temperature, maxTokens, images, undefined);
+    }
+  }
+
+  private async chatOnce(
+    system: string,
+    user: string,
+    schema: unknown,
+    temperature: number,
+    maxTokens: number,
+    images: RequestImage[],
+    numGpu: number | undefined,
+  ): Promise<string> {
     if (!this.isConfigured()) {
       throw new ProviderError(
         'OLLAMA_MODEL is not set — run `npm run setup:ai` to configure a local model',
@@ -166,7 +207,7 @@ export class OllamaProvider implements AIProvider {
       );
     }
 
-    const url = `${env.OLLAMA_BASE_URL.replace(/\/$/, '')}/api/chat`;
+    const url = `${this.baseUrl}/api/chat`;
     // No shared retry helper here: a local generation can run for minutes, and
     // retrying it three times on a slow machine wastes far more time than it
     // ever recovers. One attempt, one clear error.
@@ -213,13 +254,19 @@ export class OllamaProvider implements AIProvider {
                 ? { role: 'user', content: user, images: images.map((i) => i.data.toString('base64')) }
                 : { role: 'user', content: user },
             ],
+            think: env.OLLAMA_THINK === '' ? undefined : env.OLLAMA_THINK === 'false' ? false : env.OLLAMA_THINK,
             keep_alive: env.OLLAMA_KEEP_ALIVE || undefined,
-            options: { temperature, num_ctx: stickyContextFor(system, user, maxTokens), num_predict: maxTokens },
+            options: {
+              temperature,
+              num_ctx: stickyContextFor(system, user, maxTokens),
+              num_predict: maxTokens,
+              num_gpu: numGpu,
+            },
           }),
         });
       } catch (err) {
         if ((err as Error).name === 'AbortError') throw timeoutError();
-        throw new ProviderError(`Could not reach Ollama at ${env.OLLAMA_BASE_URL} — is it running?`, this.id, 'unreachable');
+        throw new ProviderError(`Could not reach ${this.label} at ${this.baseUrl} — is it running?`, this.id, 'unreachable');
       }
 
       if (!res.ok) {
@@ -340,14 +387,17 @@ export class OllamaProvider implements AIProvider {
  * video memory; anything less than all of it means layers run on the CPU,
  * which is several times slower. Null when Ollama or the model is not loaded.
  */
-export async function ollamaHealth(baseUrl = env.OLLAMA_BASE_URL): Promise<{ text: string; slow: boolean; advice: string | null } | null> {
+export async function ollamaHealth(): Promise<{ text: string; slow: boolean; advice: string | null } | null> {
+  await refreshEngine();
+  const target = ollamaTarget();
+  const modelName = target.model;
   let gpuShare: number | null = null;
   try {
-    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/api/ps`, { signal: AbortSignal.timeout(3000) });
+    const res = await fetch(`${target.baseUrl.replace(/\/$/, '')}/api/ps`, { signal: AbortSignal.timeout(3000) });
     if (res.ok) {
       const json = (await res.json()) as { models?: Array<{ name?: string; model?: string; size?: number; size_vram?: number }> };
-      const want = env.OLLAMA_MODEL.includes(':') ? env.OLLAMA_MODEL : `${env.OLLAMA_MODEL}:latest`;
-      const m = (json.models ?? []).find((x) => x.name === want || x.model === want || x.name === env.OLLAMA_MODEL);
+      const want = modelName.includes(':') ? modelName : `${modelName}:latest`;
+      const m = (json.models ?? []).find((x) => x.name === want || x.model === want || x.name === modelName);
       if (m?.size) gpuShare = Math.max(0, Math.min(1, (m.size_vram ?? 0) / m.size));
     }
   } catch {
@@ -361,14 +411,14 @@ export async function ollamaHealth(baseUrl = env.OLLAMA_BASE_URL): Promise<{ tex
   const rates = speed?.writePerSec
     ? `writes ${speed.writePerSec} tokens/s${speed.readPerSec ? `, reads ${Math.round(speed.readPerSec)} tokens/s` : ''}`
     : null;
-  const text = `Local model ${env.OLLAMA_MODEL}: ${[where, rates].filter(Boolean).join('; ')}.`;
+  const text = `Local model ${modelName}: ${[where, rates].filter(Boolean).join('; ')}.`;
   const slow = (gpuShare !== null && gpuShare < 0.95) || (speed?.writePerSec != null && speed.writePerSec < 10);
   const advice = !slow
     ? null
     : gpuShare !== null && gpuShare < 0.95
-      ? `${env.OLLAMA_MODEL} does not fit in video memory, so part of it runs on the CPU and every AI step is several times slower. ` +
+      ? `${modelName} does not fit in video memory, so part of it runs on the CPU and every AI step is several times slower. ` +
         'Try a smaller model (e.g. qwen2.5vl:3b or gemma3:4b), lower OLLAMA_MAX_CTX to 8192, or close other programs using the GPU.'
-      : `${env.OLLAMA_MODEL} writes under 10 tokens/s on this machine, so AI steps take minutes each. ` +
+      : `${modelName} writes under 10 tokens/s on this machine, so AI steps take minutes each. ` +
         'A smaller model (e.g. qwen2.5vl:3b or gemma3:4b) is much faster; check that Ollama sees your GPU.';
   return { text, slow, advice };
 }
@@ -380,7 +430,7 @@ export async function ollamaHealth(baseUrl = env.OLLAMA_BASE_URL): Promise<{ tex
  * seconds. Best-effort; never throws.
  */
 export async function unloadOllamaModel(baseUrl = env.OLLAMA_BASE_URL): Promise<boolean> {
-  if (!env.OLLAMA_MODEL) return false;
+  if (!env.OLLAMA_MODEL || !env.OLLAMA_UNLOAD_FOR_WHISPER) return false;
   // The finalists' model too, when one is set: both may be warm.
   const models = [...new Set([env.OLLAMA_MODEL, env.OLLAMA_FINAL_MODEL].filter(Boolean))];
   const results = await Promise.all(

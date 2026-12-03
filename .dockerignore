@@ -43,6 +43,9 @@ playwright-report
 blob-report
 .playwright
 
+# The Umbrel package points at the image; it is not part of it.
+umbrel
+
 # Docs and local scripts.
 README.md
 docs

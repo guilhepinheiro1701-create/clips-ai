@@ -37,6 +37,13 @@ const schema = z.object({
     .string()
     .min(32, 'AUTH_SECRET must be at least 32 characters — generate one with `openssl rand -base64 48`'),
   APP_URL: str('http://localhost:3000'),
+  // Whether the session cookie needs HTTPS. Browsers drop a Secure cookie set
+  // over plain HTTP anywhere but localhost, so signing in at
+  // http://umbrel.local only works with this off.
+  COOKIE_SECURE: bool(process.env.NODE_ENV === 'production'),
+  // One owner and no sign-in: every visitor is that owner. Only for a host that
+  // already guards the door, such as Umbrel's own login.
+  SINGLE_USER: bool(false),
 
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   STORAGE_LOCAL_DIR: str('./storage'),
@@ -66,6 +73,9 @@ const schema = z.object({
   WORKER_MODE: z.enum(['inline', 'external', 'off']).default('inline'),
   WORKER_POLL_MS: num(1000),
   WORKER_CONCURRENCY: num(2),
+  // One job at a time across both queues: no render while a video is being
+  // processed, and the other way round. For a machine shared with other apps.
+  WORKER_EXCLUSIVE: bool(false),
   JOB_STALE_MS: num(120_000),
 
   AI_PROVIDER: z.enum(['auto', 'openai', 'anthropic', 'ollama', 'heuristic']).default('auto'),
@@ -99,14 +109,43 @@ const schema = z.object({
   // How long Ollama keeps the model loaded between calls. A run spends
   // minutes transcribing between AI steps; the 5-minute default unloads it.
   OLLAMA_KEEP_ALIVE: str('30m'),
+  // Reasoning models (qwen3.5, gpt-oss) think before they answer, and the
+  // thinking spends the reply's token budget. "false" turns it off; gpt-oss
+  // takes low | medium | high instead. Empty = the model's own default.
+  OLLAMA_THINK: z.enum(['', 'false', 'low', 'medium', 'high']).default(''),
+  // Unload the model before whisper runs, to free video memory. Turn it off
+  // when whisper runs on the CPU and other apps share this Ollama.
+  OLLAMA_UNLOAD_FOR_WHISPER: bool(true),
+  // Model layers to put on the graphics card. 0 = Ollama decides, and on a
+  // small card it often leaves VRAM unused; a measured number can double the
+  // speed. Too many and the model fails to load, so measure first.
+  OLLAMA_NUM_GPU: num(0),
+  // A second Ollama-style server the owner can switch to in Settings, e.g. a
+  // bigger model on another machine. Both URL and model must be set to offer
+  // it; OLLAMA_ALT_LABEL is the name shown for it.
+  OLLAMA_ALT_BASE_URL: str(),
+  OLLAMA_ALT_MODEL: str(),
+  OLLAMA_ALT_LABEL: str(),
+  // Its prompt window. A server that ignores num_ctx cuts longer prompts.
+  OLLAMA_ALT_MAX_CTX: num(8192),
 
   TRANSCRIPTION_PROVIDER: z.enum(['auto', 'openai', 'deepgram', 'local', 'demo']).default('auto'),
+  // When transcription fails. true: carry on with the demo script, marked as
+  // degraded. false: the job fails, so no clip is made from invented words.
+  TRANSCRIPTION_FALLBACK: bool(true),
   OPENAI_TRANSCRIBE_MODEL: str('whisper-1'),
   DEEPGRAM_API_KEY: str(),
   DEEPGRAM_MODEL: str('nova-2'),
   // Importing from YouTube and friends. Absent yt-dlp, platform links are
   // refused with an explanation instead of failing obscurely.
   YTDLP_PATH: str('yt-dlp'),
+  // Where the cookies.txt added in Settings is kept (src/video/cookies.ts).
+  // YouTube sometimes asks a home connection to prove it is not a bot; a
+  // signed-in browser's cookies get past that. Empty = the option is hidden.
+  YTDLP_COOKIES_FILE: str(),
+  // Proxy for YouTube links only, e.g. http://10.21.0.1:8796 on Umbrel
+  // (scripts/youtube-ipv6-proxy.mjs, which leaves over IPv6). Empty = direct.
+  YTDLP_YOUTUBE_PROXY: str(),
 
   // Find faces rather than guessing the subject from detail and motion.
   FACE_DETECTION: bool(true),

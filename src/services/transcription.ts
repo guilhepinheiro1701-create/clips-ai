@@ -4,6 +4,7 @@
 import 'server-only';
 import { prisma } from '@/lib/db';
 import { AppError } from '@/lib/errors';
+import { env } from '@/lib/env';
 import { getStorage } from '@/storage';
 import { resolveTranscriptionProvider } from '@/ai/registry';
 import { ProviderError } from '@/ai/providers/types';
@@ -48,7 +49,8 @@ export class TranscriptionService {
    *
    * If the configured provider fails, we fall back to the demo provider rather
    * than failing the whole pipeline — but the caller is told, and the UI shows
-   * which provider actually produced the transcript.
+   * which provider actually produced the transcript. TRANSCRIPTION_FALLBACK=false
+   * turns that off, and the failure is reported instead.
    */
   async transcribeVideo(videoId: string, options: TranscribeOptions): Promise<TranscriptResult> {
     const video = await prisma.video.findUnique({ where: { id: videoId } });
@@ -88,6 +90,10 @@ export class TranscriptionService {
    */
   async transcribeFile(audioPath: string, durationSec: number, options: TranscribeOptions): Promise<TranscriptResult> {
     const { provider, fallback } = resolveTranscriptionProvider();
+    const demoChosen = env.FORCE_DEMO_MODE || env.TRANSCRIPTION_PROVIDER === 'demo';
+    if (!env.TRANSCRIPTION_FALLBACK && !demoChosen && provider.id === fallback.id) {
+      throw new AppError('transcription_failed', 'No transcription provider is set up.', { retryable: false });
+    }
     const request = {
       audioPath,
       language: options.language,
@@ -107,6 +113,24 @@ export class TranscriptionService {
         err instanceof ProviderError
           ? `${provider.label} failed (${err.code}): ${err.message}`
           : `${provider.label} failed: ${(err as Error).message}`;
+
+      if (!env.TRANSCRIPTION_FALLBACK) {
+        // No speech is an answer, not a failure. The pipeline decides what it
+        // means: a silent stream still has moments, a video has no clips.
+        if (err instanceof ProviderError && err.code === 'empty_response') {
+          return {
+            language: options.language === 'auto' ? 'en' : options.language,
+            provider: provider.id,
+            model: null,
+            confidence: 0,
+            durationSec,
+            fullText: '',
+            segments: [],
+            speakers: [],
+          };
+        }
+        throw new AppError('transcription_failed', reason, { retryable: false, cause: err });
+      }
       options.onFallback?.(reason);
 
       return await fallback.transcribe(request);

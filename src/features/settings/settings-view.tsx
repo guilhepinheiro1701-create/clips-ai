@@ -39,6 +39,8 @@ import { api, describeError } from '@/lib/client/api';
 import { useAsync } from '@/hooks/use-async';
 import { cn } from '@/lib/utils';
 import { LearningCard } from './learning-card';
+import { EngineCard } from './engine-card';
+import { CookiesCard } from './cookies-card';
 import type { Capabilities } from '@/types';
 
 interface SettingsData {
@@ -65,7 +67,7 @@ interface CapabilitiesData {
   limits: { maxUploadBytes: number | null; maxVideoDurationSec: number | null };
 }
 
-export function SettingsView() {
+export function SettingsView({ canSignOut }: { canSignOut: boolean }) {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
 
@@ -318,6 +320,10 @@ export function SettingsView() {
         </CardContent>
       </Card>
 
+      <EngineCard />
+
+      <CookiesCard />
+
       <LearningCard />
 
       {/* Capabilities */}
@@ -414,18 +420,20 @@ export function SettingsView() {
         </Card>
       )}
 
-      {/* Danger zone */}
-      <Card className="border-destructive/25">
-        <CardHeader className="pb-4">
-          <CardTitle>Session</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <Button variant="outline" loading={signOut.pending} onClick={() => void signOut.run()}>
-            <LogOut className="size-4" />
-            Sign out
-          </Button>
-        </CardContent>
-      </Card>
+      {/* Danger zone. With SINGLE_USER there is no session to leave. */}
+      {canSignOut && (
+        <Card className="border-destructive/25">
+          <CardHeader className="pb-4">
+            <CardTitle>Session</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <Button variant="outline" loading={signOut.pending} onClick={() => void signOut.run()}>
+              <LogOut className="size-4" />
+              Sign out
+            </Button>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

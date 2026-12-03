@@ -90,7 +90,7 @@ export async function createSession(userId: string): Promise<{ token: string; ex
   const store = await cookies();
   store.set(SESSION_COOKIE, jwt, {
     httpOnly: true,
-    secure: env.NODE_ENV === 'production',
+    secure: env.COOKIE_SECURE,
     sameSite: 'lax',
     path: '/',
     expires: expiresAt,
@@ -112,8 +112,36 @@ async function readTokenFromCookie(): Promise<string | null> {
   }
 }
 
+const OWNER_EMAIL = 'owner@clipforge.local';
+let ownerId: string | null = null;
+
+/**
+ * SINGLE_USER: the one local owner, created on first use. Its password hash is
+ * not a bcrypt hash, so nobody can sign in as it with a password either.
+ */
+async function localOwner(): Promise<SessionUser> {
+  if (!ownerId) {
+    const owner = await prisma.user.upsert({
+      where: { email: OWNER_EMAIL },
+      update: {},
+      create: { email: OWNER_EMAIL, name: 'Owner', passwordHash: '!' },
+      select: { id: true },
+    });
+    ownerId = owner.id;
+  }
+  const user = await prisma.user.findUnique({ where: { id: ownerId } });
+  if (!user) {
+    // Deleted underneath us: make it again.
+    ownerId = null;
+    return localOwner();
+  }
+  return { id: user.id, email: user.email, name: user.name, role: user.role, avatarColor: user.avatarColor };
+}
+
 /** The signed-in user, or null. Cached per request by React's `cache`. */
 export async function getCurrentUser(): Promise<SessionUser | null> {
+  if (env.SINGLE_USER) return localOwner();
+
   const token = await readTokenFromCookie();
   if (!token) return null;
 

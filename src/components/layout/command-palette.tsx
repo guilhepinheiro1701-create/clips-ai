@@ -51,7 +51,8 @@ export function CommandPalette({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSignOut: () => void;
+  /** Left out when there is no session to leave. */
+  onSignOut?: () => void;
 }) {
   const router = useRouter();
   const { resolvedTheme, setTheme } = useTheme();
@@ -161,16 +162,18 @@ export function CommandPalette({
             {resolvedTheme === 'dark' ? <Sun /> : <Moon />}
             Switch to {resolvedTheme === 'dark' ? 'light' : 'dark'} theme
           </CommandItem>
-          <CommandItem
-            value="action sign out log out"
-            onSelect={() => {
-              onOpenChange(false);
-              onSignOut();
-            }}
-          >
-            <LogOut />
-            Sign out
-          </CommandItem>
+          {onSignOut && (
+            <CommandItem
+              value="action sign out log out"
+              onSelect={() => {
+                onOpenChange(false);
+                onSignOut();
+              }}
+            >
+              <LogOut />
+              Sign out
+            </CommandItem>
+          )}
         </CommandGroup>
       </CommandList>
     </CommandDialog>

@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { env } from '@/lib/env';
-import { runCommand } from '@/video/process';
+import { CommandError, runCommand } from '@/video/process';
 import type { TranscriptResult, TranscriptSegmentData, TranscriptWord } from '@/types';
 import { round } from '@/lib/utils';
 import { ProviderError, type TranscribeRequest, type TranscriptionProvider } from './types';
@@ -70,6 +70,20 @@ function whisperFeatures(binary: string): Promise<WhisperFeatures> {
     features.set(binary, known);
   }
   return known;
+}
+
+/** whisper.cpp's own words when the graphics card, not the input, made it fail. */
+const GPU_FAILURE = /CUDA error|out of memory|cudaMalloc|failed to allocate|ggml_cuda|ggml_backend_cuda|vk::|Vulkan/i;
+
+export function isGpuFailure(err: unknown): boolean {
+  // "no GPU found": it ran on the CPU already, so the CPU would fail the same way.
+  return err instanceof CommandError && GPU_FAILURE.test(err.stderr) && !/no GPU found/i.test(err.stderr);
+}
+
+function gpuFailureLine(err: unknown): string {
+  const stderr = err instanceof CommandError ? err.stderr : '';
+  const line = stderr.split('\n').find((l) => GPU_FAILURE.test(l));
+  return (line ?? 'unknown error').trim().slice(0, 200);
 }
 
 export class LocalWhisperProvider implements TranscriptionProvider {
@@ -154,8 +168,8 @@ export class LocalWhisperProvider implements TranscriptionProvider {
     const reportProgress = (fraction: number) => req.onProgress?.(Math.min(0.95, Math.max(0, fraction)));
     let lastPercent = -1;
 
-    try {
-      await runCommand(env.LOCAL_WHISPER_PATH, args, {
+    const run = (runArgs: string[]) =>
+      runCommand(env.LOCAL_WHISPER_PATH, runArgs, {
         signal: killer.signal,
         // Backstop only. The stall detector is what actually catches a wedge.
         timeoutMs: env.LOCAL_WHISPER_TIMEOUT_MS,
@@ -170,6 +184,20 @@ export class LocalWhisperProvider implements TranscriptionProvider {
           }
         },
       });
+
+    try {
+      try {
+        await run(args);
+      } catch (err) {
+        // A GPU build on a card that is busy (another app holding its memory)
+        // or broken (CUDA after a suspend) fails outright. The CPU is slower
+        // but always there, so a long video still gets transcribed.
+        if (stalled || killer.signal.aborted || !isGpuFailure(err)) throw err;
+        console.warn(`[whisper] the GPU failed (${gpuFailureLine(err)}); transcribing on the CPU instead`);
+        lastPercent = -1;
+        resetStall();
+        await run([...args, '-ng']);
+      }
       req.onProgress?.(0.95);
 
       const raw = await readFile(`${outPrefix}.json`, 'utf8');

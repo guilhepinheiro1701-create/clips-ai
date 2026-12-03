@@ -361,27 +361,17 @@ export function startWorker(): WorkerHandle {
     promise.finally(() => inFlight.delete(promise));
   };
 
+  const free = (active: number, limit: number) =>
+    active < limit && !(env.WORKER_EXCLUSIVE && activePipelines + activeRenders > 0);
+
   const loop = async () => {
     while (!stopped) {
       let didWork = false;
 
       try {
-        if (activePipelines < env.WORKER_CONCURRENCY) {
-          const jobId = await claimNextJob(id);
-          if (jobId) {
-            didWork = true;
-            activePipelines++;
-            track(
-              runProcessingJob(jobId)
-                .catch((err) => console.error('[worker] pipeline crashed', err))
-                .finally(() => {
-                  activePipelines--;
-                }),
-            );
-          }
-        }
-
-        if (activeRenders < env.RENDER_CONCURRENCY) {
+        // Renders first: when only one job may run, a clip someone asked for
+        // must not wait behind every video still in the queue.
+        if (free(activeRenders, env.RENDER_CONCURRENCY)) {
           const renderId = await claimNextRenderJob(id);
           if (renderId) {
             didWork = true;
@@ -391,6 +381,21 @@ export function startWorker(): WorkerHandle {
                 .catch((err) => console.error('[worker] render crashed', err))
                 .finally(() => {
                   activeRenders--;
+                }),
+            );
+          }
+        }
+
+        if (free(activePipelines, env.WORKER_CONCURRENCY)) {
+          const jobId = await claimNextJob(id);
+          if (jobId) {
+            didWork = true;
+            activePipelines++;
+            track(
+              runProcessingJob(jobId)
+                .catch((err) => console.error('[worker] pipeline crashed', err))
+                .finally(() => {
+                  activePipelines--;
                 }),
             );
           }

@@ -152,7 +152,7 @@ describe('Ollama on a slow machine', () => {
       expect(err.code).toBe('timeout');
       expect(err.message).toMatch(/stopped answering/);
 
-      const health = (await ollamaHealth(base))!;
+      const health = (await ollamaHealth())!;
       expect(health.text).toContain('50% on the GPU');
       expect(health.text).toContain('writes 5 tokens/s');
       expect(health.slow).toBe(true);

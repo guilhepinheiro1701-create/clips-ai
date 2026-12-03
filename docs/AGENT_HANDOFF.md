@@ -204,6 +204,58 @@ npx tsc --noEmit -p . && npx next lint && npx next build
 - **Code updates:** rebuild the image, then run `prisma db push` (the
   entrypoint already does `db push` on start).
 
+**The owner's Umbrel (app `juntos-clips`, package in `umbrel/`)**
+Everything runs on the Umbrel: site, database, files, whisper and Ollama.
+`umbrel/README.md` (Portuguese, for the owner) has the commands and the
+measurements; this is what an agent needs on top of it.
+- **Image:** `docker build --target umbrel` adds whisper.cpp (CUDA, compute
+  8.6, `GGML_CUDA_NO_VMM` so it falls back to the CPU without a card), the
+  whisper models and yt-dlp. It is pushed through an SSH tunnel to a registry
+  on the Umbrel (`127.0.0.1:5000`, Portainer stack `registro`), and the
+  compose file pins it by digest. The store is the separate repo
+  `juntos-umbrel-store`; copy `umbrel/juntos-clips` there to publish.
+- **No sign-in:** `SINGLE_USER=true`. Every request is one owner
+  (`owner@clipforge.local`, created on first use, no usable password) and the
+  sign-out controls are hidden. Umbrel's own login is the only door; never
+  turn this on for a host without one.
+- **GPU:** `permissions: [GPU]` in `umbrel-app.yml` makes umbrelOS pass the
+  NVIDIA card in. One RTX 3050 with 4 GB is shared by whisper, NVENC
+  (`RENDER_ENCODER=auto`), Ollama, Murmur and juntosVRAM.
+  `OLLAMA_UNLOAD_FOR_WHISPER` frees the card before whisper.
+  `OLLAMA_NUM_GPU=99` puts the whole `qwen3.5:4b-q4_K_M` on the card: Ollama's
+  own estimate leaves a third on the CPU and writes 3 times slower. A 16k
+  context still fits (3.1 GB); a bigger `OLLAMA_MAX_CTX` would not.
+- **When the card is full:** whisper retries with `-ng` (CPU) when its
+  stderr shows a GPU failure, and Ollama retries without `num_gpu` when the
+  forced layers do not fit. Both were seen while juntosVRAM held the card.
+- **Second AI server:** `OLLAMA_ALT_*` names another Ollama-style server
+  (juntosVRAM: Qwen3-14B over the Umbrel's and the PC's cards). Settings >
+  AI server switches to it; the choice is the `AppSetting` row `aiEngine`,
+  read by `src/ai/engine.ts`. It ignores `num_ctx`, so prompts are sized to
+  `OLLAMA_ALT_MAX_CTX`, and it takes no images.
+- **YouTube bot check:** from the owner's home IP YouTube answers
+  "Sign in to confirm you're not a bot" (often with HTTP 429) for public
+  videos. `explain()` in `src/video/ytdlp.ts` reads only yt-dlp's ERROR lines
+  and calls this `blocked`, not `private`. The fix is cookies: Settings >
+  YouTube cookies saves a cookies.txt at `YTDLP_COOKIES_FILE` (mode 600,
+  never sent back to the browser) and every yt-dlp run gets `--cookies`.
+  The real cause on the Umbrel is IPv4: YouTube blocks the home's IPv4 but
+  not its IPv6, and app containers have no IPv6. The `youtube-ipv6` service
+  (`scripts/youtube-ipv6-proxy.mjs`, `network_mode: host`, bound to the
+  apps' bridge 10.21.0.1) is a CONNECT-only proxy for YouTube's domains;
+  `YTDLP_YOUTUBE_PROXY` makes yt-dlp use it for YouTube links only.
+- **CUDA after suspend:** after the Umbrel sleeps, CUDA fails until
+  `nvidia_uvm` is reloaded (stop the GPU apps,
+  `sudo rmmod nvidia_uvm && sudo modprobe nvidia_uvm`). Ollama then logs
+  "GPU discovery watchdog timed out" and runs on the CPU, quietly.
+- **Big lives:** one job at a time (`WORKER_EXCLUSIVE`), 6 CPU threads at a
+  low share and 6 GB of memory, so juntos on the same box stays responsive.
+- **Umbrel gotchas:** a volume mounted as `data/storage` is rewritten by
+  umbrelOS to a root-owned folder, so the app mounts all of `data/`.
+  `COPY --chmod=644` into a folder that COPY creates makes the folder
+  unreadable; create it first. The `umbrel` SSH user has no Docker and sudo
+  needs the owner's password.
+
 ## History (what each round added)
 
 1. VOD foundation (URL, metadata, chat, scan) and the stream algorithm for
@@ -232,6 +284,8 @@ npx tsc --noEmit -p . && npx next lint && npx next build
    - REA skill vendored.
 9. Music with ducking, montages, timeline XML + SRT for Premiere/Resolve,
    facecam reaction signal, VOD sections transcribed while downloading.
+10. UmbrelOS package with everything local (whisper.cpp, Ollama), single
+    user behind Umbrel's login, and the GPU for whisper, NVENC and Ollama.
 
 ## Open items (in rough order of value)
 

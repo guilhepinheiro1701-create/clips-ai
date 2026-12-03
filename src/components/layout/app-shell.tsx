@@ -43,10 +43,13 @@ export interface ShellUser {
 export function AppShell({
   user,
   capabilities,
+  canSignOut,
   children,
 }: {
   user: ShellUser;
   capabilities: Capabilities;
+  /** False with SINGLE_USER: there is no session to leave. */
+  canSignOut: boolean;
   children: React.ReactNode;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -172,16 +175,20 @@ export function AppShell({
                   Settings
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem destructive onSelect={() => void signOut()}>
-                <LogOut />
-                Sign out
-              </DropdownMenuItem>
+              {canSignOut && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem destructive onSelect={() => void signOut()}>
+                    <LogOut />
+                    Sign out
+                  </DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </header>
 
-        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onSignOut={() => void signOut()} />
+        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onSignOut={canSignOut ? () => void signOut() : undefined} />
 
         {/* One container for every page, so content lines up from screen to
             screen instead of each page choosing its own width and gutter. */}

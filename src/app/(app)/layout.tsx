@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth';
+import { env } from '@/lib/env';
 import { getCapabilities } from '@/ai/registry';
 import { AppShell } from '@/components/layout/app-shell';
 
@@ -19,6 +20,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         avatarColor: user.avatarColor,
       }}
       capabilities={capabilities}
+      canSignOut={!env.SINGLE_USER}
     >
       {children}
     </AppShell>
