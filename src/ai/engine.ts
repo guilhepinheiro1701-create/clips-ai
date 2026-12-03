@@ -14,9 +14,12 @@ import { prisma } from '@/lib/db';
 export type AiEngine = 'main' | 'alt';
 
 const KEY = 'aiEngine';
+const MODEL_KEY = 'ollamaModel';
 const TTL_MS = 5_000;
 
 let chosen: AiEngine = 'main';
+/** The main server's model picked in Settings; empty = OLLAMA_MODEL. */
+let chosenModel = '';
 let readAt = 0;
 let reading: Promise<void> | null = null;
 
@@ -55,11 +58,13 @@ export function ollamaTarget(): OllamaTarget {
       label: env.OLLAMA_ALT_LABEL || 'Second AI server',
     };
   }
+  const model = chosenModel || env.OLLAMA_MODEL;
   return {
     engine: 'main',
     baseUrl: env.OLLAMA_BASE_URL,
-    model: env.OLLAMA_MODEL,
-    numGpu: env.OLLAMA_NUM_GPU > 0 ? env.OLLAMA_NUM_GPU : undefined,
+    model,
+    // Measured for OLLAMA_MODEL only: another model may not fit the card.
+    numGpu: env.OLLAMA_NUM_GPU > 0 && model === env.OLLAMA_MODEL ? env.OLLAMA_NUM_GPU : undefined,
     maxCtx: clampCtx(env.OLLAMA_MAX_CTX || 16_384),
     label: 'Ollama',
   };
@@ -71,13 +76,14 @@ export function ollamaTarget(): OllamaTarget {
  * last known choice.
  */
 export function refreshEngine(): Promise<void> {
-  if (!altEngineConfigured()) return Promise.resolve();
   if (Date.now() - readAt < TTL_MS) return Promise.resolve();
   if (!reading) {
     reading = prisma.appSetting
-      .findUnique({ where: { key: KEY } })
-      .then((row) => {
-        chosen = row?.value === 'alt' ? 'alt' : 'main';
+      .findMany({ where: { key: { in: [KEY, MODEL_KEY] } } })
+      .then((rows) => {
+        const get = (k: string) => rows.find((r) => r.key === k)?.value ?? '';
+        chosen = get(KEY) === 'alt' ? 'alt' : 'main';
+        chosenModel = get(MODEL_KEY);
         readAt = Date.now();
       })
       .catch(() => {})
@@ -86,6 +92,18 @@ export function refreshEngine(): Promise<void> {
       });
   }
   return reading;
+}
+
+/** The main server's model; '' goes back to OLLAMA_MODEL. */
+export async function setMainModel(model: string): Promise<void> {
+  if (model) await prisma.appSetting.upsert({ where: { key: MODEL_KEY }, create: { key: MODEL_KEY, value: model }, update: { value: model } });
+  else await prisma.appSetting.deleteMany({ where: { key: MODEL_KEY } });
+  chosenModel = model;
+  readAt = Date.now();
+}
+
+export function mainModel(): string {
+  return chosenModel || env.OLLAMA_MODEL;
 }
 
 export async function setEngine(engine: AiEngine): Promise<void> {
@@ -97,6 +115,7 @@ export async function setEngine(engine: AiEngine): Promise<void> {
 /** Tests only. */
 export function resetEngineCache() {
   chosen = 'main';
+  chosenModel = '';
   readAt = 0;
   reading = null;
 }

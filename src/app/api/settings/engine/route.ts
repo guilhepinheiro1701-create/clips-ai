@@ -6,21 +6,29 @@ import { z } from 'zod';
 import { env } from '@/lib/env';
 import { errors } from '@/lib/errors';
 import { json, parseBody, route } from '@/lib/api';
-import { altEngineConfigured, currentEngine, refreshEngine, setEngine } from '@/ai/engine';
+import { altEngineConfigured, currentEngine, mainModel, refreshEngine, setEngine, setMainModel } from '@/ai/engine';
+import { listOllamaModels } from '@/ai/providers/ollama';
 import { resetCapabilitiesCache } from '@/ai/registry';
 import type { SessionUser } from '@/lib/auth';
 
 export const runtime = 'nodejs';
 
-const bodySchema = z.object({ engine: z.enum(['main', 'alt']) });
+const bodySchema = z.object({
+  engine: z.enum(['main', 'alt']).optional(),
+  /** The main server's model, from those it has; '' = the configured default. */
+  model: z.string().trim().max(200).optional(),
+});
 
 function canChange(user: SessionUser): boolean {
   return env.SINGLE_USER || user.role === 'ADMIN';
 }
 
-function view(user: SessionUser) {
+async function view(user: SessionUser) {
   return {
     available: altEngineConfigured(),
+    model: mainModel(),
+    defaultModel: env.OLLAMA_MODEL,
+    models: (await listOllamaModels()) ?? [],
     canChange: canChange(user),
     engine: currentEngine(),
     options: [
@@ -32,14 +40,19 @@ function view(user: SessionUser) {
 
 export const GET = route(async ({ user }) => {
   await refreshEngine();
-  return json(view(user));
+  return json(await view(user));
 });
 
 export const PATCH = route(async ({ req, user }) => {
   if (!canChange(user)) throw errors.forbidden('Only the owner can choose the AI server.');
-  const { engine } = await parseBody(req, bodySchema);
+  const { engine, model } = await parseBody(req, bodySchema);
   if (engine === 'alt' && !altEngineConfigured()) throw errors.validation('No second AI server is configured.');
-  await setEngine(engine);
+  if (model !== undefined && model !== '') {
+    const installed = await listOllamaModels();
+    if (installed && !installed.includes(model)) throw errors.validation(`Ollama has no model "${model}".`);
+  }
+  if (engine) await setEngine(engine);
+  if (model !== undefined) await setMainModel(model === env.OLLAMA_MODEL ? '' : model);
   resetCapabilitiesCache();
-  return json(view(user));
+  return json(await view(user));
 });

@@ -16,6 +16,7 @@ import {
   Play,
   Sparkles,
   Trash2,
+  FileArchive,
   FileCode2,
   Captions,
 } from 'lucide-react';
@@ -250,9 +251,15 @@ export function ClipCard({
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuItem asChild>
+                  <a href={`/api/clips/${clip.id}/timeline?format=package`} download>
+                    <FileArchive />
+                    Premiere / Resolve package (ZIP)
+                  </a>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
                   <a href={`/api/clips/${clip.id}/timeline?format=xml`} download>
                     <FileCode2 />
-                    Timeline for Premiere / Resolve (XML)
+                    Timeline only (XML)
                   </a>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>

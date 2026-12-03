@@ -12,6 +12,10 @@ const store = vi.hoisted(() => {
         findUnique: vi.fn(async ({ where }: { where: { key: string } }) =>
           rows.has(where.key) ? { key: where.key, value: rows.get(where.key)! } : null,
         ),
+        findMany: vi.fn(async ({ where }: { where: { key: { in: string[] } } }) =>
+          where.key.in.filter((k) => rows.has(k)).map((k) => ({ key: k, value: rows.get(k)! })),
+        ),
+        deleteMany: vi.fn(async ({ where }: { where: { key: string } }) => rows.delete(where.key)),
         upsert: vi.fn(async ({ where, create }: { where: { key: string }; create: { value: string } }) => {
           rows.set(where.key, create.value);
           return { key: where.key, value: create.value };
@@ -22,8 +26,8 @@ const store = vi.hoisted(() => {
 });
 vi.mock('@/lib/db', () => ({ prisma: store.prisma }));
 
-import { currentEngine, ollamaTarget, refreshEngine, resetEngineCache, setEngine } from '@/ai/engine';
-import { OllamaProvider } from '@/ai/providers/ollama';
+import { currentEngine, ollamaTarget, refreshEngine, resetEngineCache, setEngine, setMainModel } from '@/ai/engine';
+import { OllamaProvider, thinkFor } from '@/ai/providers/ollama';
 import { isGpuFailure } from '@/ai/providers/transcription-local';
 import { CommandError } from '@/video/process';
 
@@ -108,6 +112,26 @@ describe('AI server choice', () => {
     await refreshEngine();
     expect(currentEngine()).toBe('main');
     expect(await ask()).toBe('{"from":"main"}');
+  });
+});
+
+describe('choosing the main model', () => {
+  it('sends the chosen model, without the layer count measured for the default', async () => {
+    await setMainModel('gpt-oss:20b');
+    expect(ollamaTarget()).toMatchObject({ model: 'gpt-oss:20b', numGpu: undefined });
+    expect(await ask()).toBe('{"from":"main"}');
+    expect(hits.main).toEqual(['gpt-oss:20b']);
+    await setMainModel('');
+    expect(ollamaTarget()).toMatchObject({ model: 'small', numGpu: 99 });
+  });
+
+  it('lets gpt-oss think a little, since it cannot stop thinking', () => {
+    process.env.OLLAMA_THINK = 'false';
+    resetEnvCache();
+    expect(thinkFor('gpt-oss:20b')).toBe('low');
+    expect(thinkFor('qwen3.5:4b')).toBe(false);
+    delete process.env.OLLAMA_THINK;
+    resetEnvCache();
   });
 });
 

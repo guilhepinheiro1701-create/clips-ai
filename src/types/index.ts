@@ -378,6 +378,8 @@ export interface ProcessingOptions {
    * moments, whatever they are".
    */
   instructions?: string;
+  /** A learning preset (services/learning.ts): its neurons and examples shape the scoring. */
+  learningPreset?: string | null;
   /** Names and terms to spell right: guides transcription and titles. */
   vocabulary?: string;
   /** Only this part of the source is transcribed and clipped (seconds; null = from the start / to the end). */

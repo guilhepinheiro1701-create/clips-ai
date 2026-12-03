@@ -8,7 +8,7 @@
  * disclosure because they are genuinely advanced, but they are real controls:
  * they go straight into the scorer.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChevronDown, RotateCcw, Sliders } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -24,6 +24,7 @@ import { CAPTION_PRESETS } from '@/lib/captions/presets';
 import { Input } from '@/components/ui/input';
 import { formatClock, parseClock } from '@/ai/instructions';
 import { cn } from '@/lib/utils';
+import { api } from '@/lib/client/api';
 import {
   DEFAULT_SCORE_WEIGHTS,
   DURATION_PRESETS,
@@ -79,6 +80,13 @@ export function ProcessingOptionsForm({
   vodMode?: 'shorts' | 'long' | null;
 }) {
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [presets, setPresets] = useState<Array<{ id: string; name: string; kind: string }>>([]);
+  useEffect(() => {
+    api
+      .get<{ profiles: Array<{ id: string; name: string; kind: string }> }>('/api/learning')
+      .then((r) => setPresets(r.profiles))
+      .catch(() => setPresets([]));
+  }, []);
 
   const set = <K extends keyof ProcessingOptions>(key: K, next: ProcessingOptions[K]) => {
     const updated = { ...value, [key]: next };
@@ -99,6 +107,32 @@ export function ProcessingOptionsForm({
       </CardHeader>
 
       <CardContent className="space-y-6">
+        {presets.length > 0 && (
+          <div className="space-y-2">
+            <Label htmlFor="opt-preset">Learning preset</Label>
+            <Select
+              value={value.learningPreset ?? 'none'}
+              onValueChange={(v) => set('learningPreset', v === 'none' ? null : v)}
+              disabled={disabled}
+            >
+              <SelectTrigger id="opt-preset">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">None</SelectItem>
+                {presets.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              The clips you taught it under Aprendizado: its neurons weigh the scoring and its examples guide the AI.
+            </p>
+          </div>
+        )}
+
         <div className="space-y-2">
           <Label htmlFor="opt-instructions">What to look for</Label>
           <textarea

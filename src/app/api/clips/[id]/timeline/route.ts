@@ -1,8 +1,12 @@
 /**
  * A clip for a desktop editor: the timeline as Final Cut Pro 7 XML (imports
- * into Premiere Pro and DaVinci Resolve), or its captions as an SRT laid on
- * that same timeline (pauses cut, so the captions line up).
+ * into Premiere Pro and DaVinci Resolve), its captions as an SRT laid on that
+ * same timeline (pauses cut, so the captions line up), or `package`: both plus
+ * the media in one ZIP that opens on another computer (services/editor-package).
  */
+import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
 import { route } from '@/lib/api';
@@ -14,13 +18,13 @@ import { buildSrt } from '@/lib/captions/ass';
 import { buildXmeml } from '@/lib/xmeml';
 import { requireOwnedClip } from '@/services/projects';
 import { captionService } from '@/services/caption';
+import { buildEditorPackage, safeName } from '@/services/editor-package';
 import { getStorage } from '@/storage';
 import { ASPECT_DIMENSIONS, type AspectRatio } from '@/types';
 import type { EditorState } from '@/lib/editor-state';
 
 export const runtime = 'nodejs';
 
-const safeName = (s: string) => s.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'clip';
 
 export const GET = route<{ id: string }>(async ({ req, user, params }) => {
   await requireOwnedClip(params.id, user.id);
@@ -30,8 +34,22 @@ export const GET = route<{ id: string }>(async ({ req, user, params }) => {
 
   const state = fromJsonOr<EditorState>(clip.editorState, {});
   const removed = state.pauses?.enabled ? clipRemovals(state.pauses.ranges ?? [], clip.start, clip.end) : [];
-  const format = new URL(req.url).searchParams.get('format') === 'srt' ? 'srt' : 'xml';
+  const asked = new URL(req.url).searchParams.get('format');
+  const format = asked === 'srt' ? 'srt' : asked === 'package' ? 'package' : 'xml';
   const name = safeName(clip.title);
+
+  if (format === 'package') {
+    const pkg = await buildEditorPackage(clip.id, req.signal);
+    const info = await stat(pkg.path);
+    const body = Readable.toWeb(createReadStream(pkg.path).on('close', () => void pkg.cleanup())) as ReadableStream;
+    return new NextResponse(body, {
+      headers: {
+        'content-type': 'application/zip',
+        'content-length': String(info.size),
+        'content-disposition': `attachment; filename="${encodeURIComponent(pkg.filename)}"`,
+      },
+    });
+  }
 
   if (format === 'srt') {
     const [cues, style] = await Promise.all([captionService.resolveCues(clip.id), captionService.resolveStyle(clip.id)]);

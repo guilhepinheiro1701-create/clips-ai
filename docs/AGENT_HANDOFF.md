@@ -244,6 +244,40 @@ measurements; this is what an agent needs on top of it.
   (`scripts/youtube-ipv6-proxy.mjs`, `network_mode: host`, bound to the
   apps' bridge 10.21.0.1) is a CONNECT-only proxy for YouTube's domains;
   `YTDLP_YOUTUBE_PROXY` makes yt-dlp use it for YouTube links only.
+- **NVENC on a 4 GB card:** with Ollama's model loaded (3 GB) the NVENC
+  probe failed and `pickEncoder` kept libx264 for the whole process. Renders
+  now unload Ollama first (`services/rendering.ts`), probe failures are logged
+  as `[encoder] ... is not usable here`, and a CPU answer or a failed encode
+  is retried after 10 minutes.
+- **Learning presets (Aprendizado, 1.7.0):** `LearningProfile` and
+  `LearningExample` tables; `services/learning.ts` downloads a link's audio
+  (first 20 min), transcribes it, has the AI rate it 0-1 on the score
+  factors, and turns want/avoid ratings into per-factor multipliers
+  ("neurons", 0.25-2.5, hand overrides win). `options.learningPreset` makes
+  the pipeline apply them and show the examples and summary to the judge.
+  It is a linear model drawn as a network (`features/learning/network-view`,
+  a canvas with its own projection, no 3D library). Examples are analysed in
+  an in-process queue; `resumeLearning()` at start picks up leftovers.
+- **MCP (1.7.0):** `/api/mcp`, stateless Streamable HTTP with JSON answers,
+  bearer token from Settings (sha256 in `AppSetting` `mcpTokenHash`). Tools
+  call the app's own API on 127.0.0.1, so it needs SINGLE_USER. Umbrel's
+  app_proxy lets `/api/mcp` past its login (`PROXY_AUTH_WHITELIST`).
+  `create_clip` duplicates the project's first clip and moves its edges.
+- **Editor package:** `timeline?format=package` (services/editor-package.ts)
+  is a ZIP with the XML, SRT, the clip's stretch of source re-encoded with
+  2 s handles (a stream copy would start on a keyframe and shift every time)
+  and the latest render. The XML's pathurl is relative (`media/...`);
+  absolute paths still become file URLs. `lib/zip.ts` stores without
+  compression and refuses packages over 4 GB.
+- **whisper language:** whisper.cpp defaults to English, not detection;
+  "auto" must be passed as `-l auto` (fixed in 1.5.0; before, Portuguese
+  came out as an English transcript).
+- **CUDA after suspend (host fix, 03/12):** Energia suspends with rtcwake,
+  bypassing systemd, so NVIDIA's suspend services never ran.
+  `/etc/modprobe.d/nvidia-suspend.conf` sets
+  `NVreg_PreserveVideoMemoryAllocations=1 NVreg_TemporaryFilePath=/var/tmp`
+  and Energia 1.0.3 writes suspend/resume to `/proc/driver/nvidia/suspend`.
+  Old symptom and manual fix, kept for reference:
 - **CUDA after suspend:** after the Umbrel sleeps, CUDA fails until
   `nvidia_uvm` is reloaded (stop the GPU apps,
   `sudo rmmod nvidia_uvm && sudo modprobe nvidia_uvm`). Ollama then logs

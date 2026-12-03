@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   BarChart3,
+  Brain,
   FolderKanban,
   Home,
   Image as ImageIcon,
@@ -31,6 +32,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/templates', label: 'Templates', icon: LayoutTemplate, section: 'Library' },
   { href: '/thumbnails', label: 'Thumbnails', icon: ImageIcon, section: 'Library' },
   { href: '/brand-kit', label: 'Brand Kit', icon: Palette, section: 'Workspace' },
+  { href: '/learning', label: 'Aprendizado', icon: Brain, section: 'Workspace' },
   { href: '/analytics', label: 'Analytics', icon: BarChart3, section: 'Workspace' },
   { href: '/settings', label: 'Settings', icon: Settings, section: 'Workspace' },
 ];

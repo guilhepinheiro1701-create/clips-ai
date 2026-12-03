@@ -16,7 +16,7 @@
  * | videotoolbox.
  */
 import { env } from '@/lib/env';
-import { runCommand } from './process';
+import { CommandError, runCommand } from './process';
 
 export type VideoEncoder = 'libx264' | 'h264_nvenc' | 'h264_amf' | 'h264_qsv' | 'h264_videotoolbox';
 
@@ -108,13 +108,25 @@ async function works(encoder: VideoEncoder): Promise<boolean> {
       { timeoutMs: 20_000 },
     );
     return true;
-  } catch {
+  } catch (err) {
+    // Said once per probe, so "why is it on the CPU?" has an answer in the log.
+    const detail = err instanceof CommandError ? err.stderr.trim().split(/\r?\n/).slice(-2).join(' ') : (err as Error).message;
+    console.warn(`[encoder] ${encoder} is not usable here: ${detail.slice(0, 300)}`);
     return false;
   }
 }
 
+/**
+ * How long a CPU-only answer is trusted. A graphics card can be briefly
+ * unusable (asleep, or its driver being reloaded) when the first probe runs;
+ * keeping that answer for the life of the process left every render on the
+ * CPU until a restart.
+ */
+const RETRY_HARDWARE_MS = 10 * 60 * 1000;
+
 let chosen: Promise<VideoEncoder> | null = null;
-let hardwareFailed = false;
+let chosenAt = 0;
+let hardwareFailedAt = 0;
 
 function candidates(): VideoEncoder[] {
   const wanted = (env.RENDER_ENCODER || 'auto').toLowerCase();
@@ -127,23 +139,40 @@ function candidates(): VideoEncoder[] {
 
 /** The encoder renders should use. Never rejects: libx264 is the floor. */
 export function pickEncoder(): Promise<VideoEncoder> {
-  if (hardwareFailed) return Promise.resolve('libx264');
-  chosen ??= (async () => {
-    for (const encoder of candidates()) if (await works(encoder)) return encoder;
-    return 'libx264' as const;
-  })();
+  if (hardwareFailedAt) {
+    if (Date.now() - hardwareFailedAt < RETRY_HARDWARE_MS) return Promise.resolve('libx264');
+    // Long enough for a busy card to have been freed: look again.
+    hardwareFailedAt = 0;
+    chosen = null;
+  }
+  if (chosen && Date.now() - chosenAt > RETRY_HARDWARE_MS && candidates().length) {
+    // Only a CPU answer is looked at again; a working card stays chosen.
+    const previous = chosen;
+    chosen = previous.then((encoder) => (encoder === 'libx264' ? probe() : encoder));
+    chosenAt = Date.now();
+  }
+  if (!chosen) {
+    chosen = probe();
+    chosenAt = Date.now();
+  }
   return chosen;
 }
 
-/** A hardware encode failed for real: use the CPU from now on. */
+async function probe(): Promise<VideoEncoder> {
+  for (const encoder of candidates()) if (await works(encoder)) return encoder;
+  return 'libx264';
+}
+
+/** A hardware encode failed for real: use the CPU for the next RETRY_HARDWARE_MS. */
 export function markHardwareFailed() {
-  hardwareFailed = true;
+  hardwareFailedAt = Date.now();
 }
 
 /** Tests only. */
 export function resetEncoderChoice() {
   chosen = null;
-  hardwareFailed = false;
+  chosenAt = 0;
+  hardwareFailedAt = 0;
 }
 
 /** 60 fps out for a 60 fps source (gameplay looks wrong at half its rate), else 30. RENDER_FPS overrides. */

@@ -9,6 +9,7 @@ import { BrainCircuit } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/lib/client/api';
 import { useAsync } from '@/hooks/use-async';
 
@@ -16,6 +17,9 @@ type Engine = 'main' | 'alt';
 
 interface EngineData {
   available: boolean;
+  model: string;
+  defaultModel: string;
+  models: string[];
   canChange: boolean;
   engine: Engine;
   options: Array<{ id: Engine; label: string; model: string }>;
@@ -36,12 +40,17 @@ export function EngineCard() {
     void load();
   }, [load]);
 
+  const pickModel = useAsync((model: string) => api.patch<EngineData>('/api/settings/engine', { model }), {
+    successMessage: 'Model changed. The next video uses it.',
+    onSuccess: (result) => setData(result as EngineData),
+  });
+
   const choose = useAsync((engine: Engine) => api.patch<EngineData>('/api/settings/engine', { engine }), {
     successMessage: 'AI server changed. The next video uses it.',
     onSuccess: (result) => setData(result as EngineData),
   });
 
-  if (!data?.available) return null;
+  if (!data) return null;
 
   return (
     <Card>
@@ -55,7 +64,29 @@ export function EngineCard() {
           the one it started with until its next AI step.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="space-y-4">
+        {data.models.length > 0 && (
+          <div className="space-y-2">
+            <Label htmlFor="ollama-model">Ollama model</Label>
+            <Select value={data.model} onValueChange={(v) => void pickModel.run(v)} disabled={!data.canChange || pickModel.pending}>
+              <SelectTrigger id="ollama-model">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {[...new Set([data.defaultModel, ...data.models])].filter(Boolean).map((m) => (
+                  <SelectItem key={m} value={m}>
+                    {m}
+                    {m === data.defaultModel ? ' (default, measured for this card)' : ''}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Bigger models judge better and run slower; one that does not fit the graphics card runs partly on the CPU.
+            </p>
+          </div>
+        )}
+        {data.available && (
         <RadioGroup
           value={data.engine}
           onValueChange={(value) => void choose.run(value as Engine)}
@@ -72,6 +103,7 @@ export function EngineCard() {
             </div>
           ))}
         </RadioGroup>
+        )}
         {!data.canChange && <p className="text-muted-foreground mt-3 text-xs">Only an admin can change this.</p>}
       </CardContent>
     </Card>

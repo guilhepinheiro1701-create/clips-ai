@@ -1,0 +1,311 @@
+'use client';
+
+/**
+ * Aprendizado: learning presets. Each preset collects examples of the clips
+ * the owner wants (or wants to avoid) — links to shorts or long videos, or
+ * text — and the AI turns them into "neurons": one multiplier per score
+ * factor, used when a project picks the preset. See services/learning.ts.
+ */
+import { useCallback, useEffect, useState } from 'react';
+import { Brain, Link2, Plus, RefreshCw, Trash2, Type } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Slider } from '@/components/ui/slider';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { PageHeader } from '@/components/common/page-header';
+import { api } from '@/lib/client/api';
+import { useAsync } from '@/hooks/use-async';
+import { cn } from '@/lib/utils';
+import { NetworkView, type NetExample, type NetFactor } from './network-view';
+
+interface PresetSummary {
+  id: string;
+  name: string;
+  kind: string;
+  summary: string | null;
+  counts: { want: number; avoid: number; pending: number };
+}
+
+interface Preset {
+  id: string;
+  name: string;
+  kind: string;
+  summary: string | null;
+  factors: NetFactor[];
+  examples: Array<
+    NetExample & { type: string; sourceUrl: string | null; excerpt: string | null; error: string | null; createdAt: string }
+  >;
+}
+
+const KINDS = [
+  { value: 'shorts', label: 'Shorts' },
+  { value: 'long', label: 'Long videos' },
+  { value: 'any', label: 'Any' },
+];
+
+export function LearningView() {
+  const [presets, setPresets] = useState<PresetSummary[] | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [newName, setNewName] = useState('');
+  const [newKind, setNewKind] = useState('shorts');
+
+  const load = useCallback(async () => {
+    const r = await api.get<{ profiles: PresetSummary[] }>('/api/learning');
+    setPresets(r.profiles);
+    setOpenId((id) => id ?? r.profiles[0]?.id ?? null);
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const create = useAsync(() => api.post<{ profile: { id: string } }>('/api/learning', { name: newName, kind: newKind }), {
+    successMessage: 'Preset created. Add examples to teach it.',
+    onSuccess: (r) => {
+      setNewName('');
+      setOpenId((r as { profile: { id: string } }).profile.id);
+      void load();
+    },
+  });
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Aprendizado"
+        description="Teach ClipForge the clips you want. Each preset learns from your examples and can be chosen for a project."
+      />
+
+      <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
+        <div className="space-y-3">
+          <Card>
+            <CardContent className="space-y-3 pt-6">
+              <Label htmlFor="preset-name">New preset</Label>
+              <Input id="preset-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Funny moments" maxLength={80} />
+              <ToggleGroup type="single" value={newKind} onValueChange={(v) => v && setNewKind(v)} className="w-full">
+                {KINDS.map((k) => (
+                  <ToggleGroupItem key={k.value} value={k.value} className="flex-1 text-xs">
+                    {k.label}
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+              <Button className="w-full" disabled={!newName.trim() || create.pending} onClick={() => void create.run()}>
+                <Plus className="size-4" />
+                Create
+              </Button>
+            </CardContent>
+          </Card>
+          {presets?.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setOpenId(p.id)}
+              className={cn('w-full rounded-lg border p-3 text-left transition-colors hover:bg-accent', openId === p.id && 'border-primary bg-accent')}
+            >
+              <div className="flex items-center gap-2 font-medium">
+                <Brain className="size-4" />
+                {p.name}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">
+                {KINDS.find((k) => k.value === p.kind)?.label} · {p.counts.want} to follow · {p.counts.avoid} to avoid
+                {p.counts.pending > 0 && ` · ${p.counts.pending} learning…`}
+              </div>
+            </button>
+          ))}
+          {presets?.length === 0 && <p className="text-sm text-muted-foreground">No presets yet.</p>}
+        </div>
+
+        {openId ? <PresetPanel key={openId} id={openId} onChanged={load} onDeleted={() => { setOpenId(null); void load(); }} /> : null}
+      </div>
+    </div>
+  );
+}
+
+function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () => void; onDeleted: () => void }) {
+  const [preset, setPreset] = useState<Preset | null>(null);
+  const [mode, setMode] = useState<'url' | 'text'>('url');
+  const [label, setLabel] = useState<'want' | 'avoid'>('want');
+  const [url, setUrl] = useState('');
+  const [text, setText] = useState('');
+
+  const load = useCallback(async () => {
+    const r = await api.get<{ preset: Preset }>(`/api/learning/${id}`);
+    setPreset(r.preset);
+  }, [id]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // While examples are being learned, look again every few seconds.
+  const busy = preset?.examples.some((e) => e.status === 'pending' || e.status === 'analyzing');
+  useEffect(() => {
+    if (!busy) return;
+    const t = setInterval(() => void load().then(onChanged), 5000);
+    return () => clearInterval(t);
+  }, [busy, load, onChanged]);
+
+  const add = useAsync(
+    () =>
+      api.post(`/api/learning/${id}/examples`, mode === 'url' ? { type: 'url', label, url } : { type: 'text', label, text }),
+    {
+      successMessage: 'Added. It is being learned in the background.',
+      onSuccess: () => {
+        setUrl('');
+        setText('');
+        void load();
+        onChanged();
+      },
+    },
+  );
+
+  const setNeuron = useCallback(
+    async (factor: string, value: number | null) => {
+      setPreset((p) =>
+        p
+          ? {
+              ...p,
+              factors: p.factors.map((f) =>
+                f.key === factor ? { ...f, value: value ?? f.learned, manual: value !== null } : f,
+              ),
+            }
+          : p,
+      );
+      const r = await api.patch<{ preset: Preset }>(`/api/learning/${id}`, { overrides: { [factor]: value } });
+      setPreset(r.preset);
+    },
+    [id],
+  );
+
+  const remove = useAsync(() => api.delete(`/api/learning/${id}`), { successMessage: 'Preset deleted.', onSuccess: onDeleted });
+
+  if (!preset) return <Card className="h-64 animate-pulse" />;
+
+  return (
+    <div className="space-y-6">
+      <Card>
+        <CardHeader className="flex flex-row items-start justify-between gap-4 pb-4">
+          <div>
+            <CardTitle>{preset.name}</CardTitle>
+            <CardDescription className="mt-1">
+              {preset.summary ?? 'Add a few examples: the AI watches them and writes here what this preset is after.'}
+            </CardDescription>
+          </div>
+          <Button size="sm" variant="ghost" onClick={() => void remove.run()} disabled={remove.pending}>
+            <Trash2 className="size-4" />
+          </Button>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            <ToggleGroup type="single" value={mode} onValueChange={(v) => v && setMode(v as 'url' | 'text')}>
+              <ToggleGroupItem value="url" className="text-xs">
+                <Link2 className="size-3.5" /> Link
+              </ToggleGroupItem>
+              <ToggleGroupItem value="text" className="text-xs">
+                <Type className="size-3.5" /> Text
+              </ToggleGroupItem>
+            </ToggleGroup>
+            <ToggleGroup type="single" value={label} onValueChange={(v) => v && setLabel(v as 'want' | 'avoid')}>
+              <ToggleGroupItem value="want" className="text-xs">
+                I want clips like this
+              </ToggleGroupItem>
+              <ToggleGroupItem value="avoid" className="text-xs">
+                Avoid this
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+          {mode === 'url' ? (
+            <Input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="A short, a clip or a long video (YouTube, TikTok, Twitch, Kick…)"
+            />
+          ) : (
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={4}
+              placeholder="Describe the clips you want, or paste a script or a transcript."
+              className="flex w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            />
+          )}
+          <Button disabled={add.pending || (mode === 'url' ? !url.trim() : text.trim().length < 20)} onClick={() => void add.run()}>
+            <Plus className="size-4" />
+            Add example
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            A link is downloaded on this server (audio only, the first 20 minutes), transcribed, and rated by the AI on the same
+            factors clips are scored on. Keep adding over time: the preset keeps learning.
+          </p>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-4">
+          <CardTitle>Neural network</CardTitle>
+          <CardDescription>
+            Each input neuron is a score factor; its weight is how much it counts in projects that use this preset (x1 = as
+            set in the project). Learned from your examples, and yours to change.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-6">
+          <NetworkView factors={preset.factors} examples={preset.examples} onSetNeuron={(f, v) => void setNeuron(f, v)} />
+          <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+            {preset.factors.map((f) => (
+              <div key={f.key} className="space-y-1.5">
+                <div className="flex items-center justify-between text-sm">
+                  <span>
+                    {f.label}
+                    {f.manual && <Badge variant="secondary" className="ml-2 text-[10px]">manual</Badge>}
+                  </span>
+                  <span className={cn('font-mono text-xs', f.value > 1.05 ? 'text-emerald-500' : f.value < 0.95 ? 'text-rose-500' : 'text-muted-foreground')}>
+                    x{f.value.toFixed(2)}
+                  </span>
+                </div>
+                <Slider min={25} max={250} step={5} value={[Math.round(f.value * 100)]} onValueChange={([v]) => void setNeuron(f.key, v / 100)} />
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-4">
+          <CardTitle>Examples</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {preset.examples.length === 0 && <p className="text-sm text-muted-foreground">None yet.</p>}
+          {preset.examples.map((e) => (
+            <ExampleRow key={e.id} presetId={id} example={e} onChanged={() => { void load(); onChanged(); }} />
+          ))}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+function ExampleRow({ presetId, example, onChanged }: { presetId: string; example: Preset['examples'][number]; onChanged: () => void }) {
+  const remove = useAsync(() => api.delete(`/api/learning/${presetId}/examples/${example.id}`), { onSuccess: onChanged });
+  const retry = useAsync(() => api.post(`/api/learning/${presetId}/examples/${example.id}`), { onSuccess: onChanged });
+  const status =
+    example.status === 'ready' ? null : example.status === 'failed' ? 'Failed' : example.status === 'analyzing' ? 'Learning…' : 'Waiting';
+  return (
+    <div className="flex items-start gap-3 rounded-md border p-3">
+      <Badge variant={example.label === 'avoid' ? 'destructive' : 'secondary'}>{example.label === 'avoid' ? 'Avoid' : 'Want'}</Badge>
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="truncate text-sm font-medium">{example.title ?? example.sourceUrl ?? 'Text'}</div>
+        {example.excerpt && <p className="line-clamp-2 text-xs text-muted-foreground">{example.excerpt}</p>}
+        {status && <p className={cn('text-xs', example.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>{status}{example.error ? `: ${example.error}` : ''}</p>}
+        {!status && example.error && <p className="text-xs text-muted-foreground">{example.error}</p>}
+      </div>
+      {example.status === 'failed' && (
+        <Button size="icon" variant="ghost" onClick={() => void retry.run()} title="Try again">
+          <RefreshCw className="size-4" />
+        </Button>
+      )}
+      <Button size="icon" variant="ghost" onClick={() => void remove.run()} title="Remove">
+        <Trash2 className="size-4" />
+      </Button>
+    </div>
+  );
+}

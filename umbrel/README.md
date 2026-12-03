@@ -48,66 +48,14 @@ usa um texto de demonstração, que não é a fala do vídeo, e avisa no projeto
   (`OLLAMA_UNLOAD_FOR_WHISPER`), mas o Murmur pode carregar outro no meio.
   Se faltar memória na placa, o whisper refaz a transcrição na CPU (mais
   lento) e o Ollama põe na placa só o que couber.
-- **CUDA quebra depois que o Umbrel dorme.** O Ollama mostra "GPU discovery
-  watchdog timed out" e roda tudo na CPU. Para consertar sem reiniciar, pare
-  Ollama, Murmur e ClipForge e rode
-  `sudo rmmod nvidia_uvm && sudo modprobe nvidia_uvm`; depois ligue-os de
-  novo.
-
-## Desempenho medido no Umbrel (02/12)
-
-Um vídeo de 92 s, com fala em português, levou **9 min 24 s** para ser
-processado, e o clipe, mais 5 s para ser renderizado. Quase todo o tempo foi da
-IA: 8 min 04 s, contra 1 min 05 s da transcrição. O Ollama do Umbrel roda os
-modelos **só na CPU**: escreve cerca de 9 tokens/s e lê cerca de 50 tokens/s
-(medido com `qwen3.5:4b`, `qwen-vram` e `qwen3:4b-instruct`). Uma das 3
-chamadas à IA voltou incompleta, e essa avaliação ficou com o motor interno.
-Durante o teste, o Umbrel ficou em 35% de CPU em média, com pico de 52%, e o
-juntos respondeu normalmente o tempo todo.
-
-Isso foi antes da GPU. Vídeos longos vão demorar proporcionalmente mais.
-
-## GPU no Ollama (medido no Umbrel em 02/12)
-
-`qwen3.5:4b-q4_K_M`, contexto de 16k, prompt de 2 mil tokens. O Ollama, sozinho,
-põe só parte do modelo na placa; `OLLAMA_NUM_GPU=99` põe tudo:
-
-| Camadas na GPU | VRAM | Leitura | Escrita |
-|---|---|---|---|
-| padrão do Ollama | 2,19 GB | 950 tokens/s | 15 tokens/s |
-| 21 | 2,26 GB | 1.090 tokens/s | 18 tokens/s |
-| 27 | 2,71 GB | 1.320 tokens/s | 26 tokens/s |
-| todas (`99`) | 3,12 GB | 1.740 tokens/s | 48 tokens/s |
-
-Com um prompt de 14 mil tokens, o modelo inteiro na placa leu tudo em 8,3 s e
-escreveu a 41 tokens/s. O contexto do ClipForge vai até 16k
-(`OLLAMA_MAX_CTX`); acima disso, não cabe tudo na placa de 4 GB.
-
-## Links do YouTube
-
-O YouTube às vezes recusa a conexão de casa com "Sign in to confirm you're not
-a bot" (e HTTP 429), mesmo para vídeos públicos. Até a 1.2.0 o app mostrava
-isso como "vídeo privado". Agora diz que é o YouTube recusando o servidor.
-
-A causa, medida em 03/12: o YouTube bloqueia o IPv4 de casa (HTTP 302 para a
-página de checagem) e libera o IPv6. O PC funcionava porque o Windows sai por
-IPv6; os contêineres do Umbrel só têm IPv4. Desde a 1.4.0, os links do YouTube
-passam pelo serviço `youtube-ipv6` do próprio app: um proxy que roda na rede
-do host, escuta só na ponte interna dos apps (`10.21.0.1:8796`), só atende
-essa rede e só abre túneis HTTPS para domínios do YouTube e do Google.
-Twitch, Kick e outros sites continuam saindo direto.
-
-Se ainda assim o YouTube recusar, em Settings > YouTube cookies adicione um `cookies.txt` de um
-navegador logado no YouTube (extensão "Get cookies.txt LOCALLY", por exemplo).
-Prefira uma conta Google secundária. O arquivo fica em
-`data/youtube-cookies.txt`, só o app lê, e o site nunca mostra o conteúdo.
-Twitch, Kick e enviar arquivo não precisam disso.
-
-## Servidor de IA: Ollama ou juntosVRAM
-
-Em Settings > AI server dá para escolher quem lê a transcrição e escolhe os
-clipes:
-
+- **CUDA depois que o Umbrel dorme (corrigido em 03/12).** O Energia suspende
+  com `rtcwake`, sem passar pelo systemd, e o driver da NVIDIA não era
+  avisado: ao acordar, whisper e Ollama ficavam só na CPU. Agora
+  `/etc/modprobe.d/nvidia-suspend.conf` liga
+  `NVreg_PreserveVideoMemoryAllocations=1` (memória da placa salva em
+  `/var/tmp`) e o Energia 1.0.3 escreve `suspend`/`resume` em
+  `/proc/driver/nvidia/suspend`. Se voltar a acontecer, pare os apps de GPU
+  e rode `sudo rmmod nvidia_uvm && sudo modprobe nvidia_uvm`.
 - **Ollama** (padrão): `qwen3.5:4b-q4_K_M`, inteiro na RTX 3050, cerca de 48
   tokens/s escrevendo e 1.700 lendo. Roda só no Umbrel.
 - **juntosVRAM**: `Qwen3-14B-Q4_K_M`, dividido entre a RTX 3050 e a RTX 4060
@@ -115,6 +63,11 @@ clipes:
   mais devagar, e só funciona com o PC ligado. O contexto é o que foi
   carregado no painel do juntosVRAM (8192 hoje, `OLLAMA_ALT_MAX_CTX`); o
   ClipForge corta os pedidos nesse tamanho. Ele não lê imagens.
+
+Em Settings > AI server também dá para escolher o modelo do Ollama entre os
+instalados. `OLLAMA_NUM_GPU=99` vale só para o modelo padrão, que foi medido;
+os outros ficam com a divisão GPU/CPU que o próprio Ollama escolhe. O
+gpt-oss não desliga o raciocínio, então usa o nível mais baixo ("low").
 
 Enquanto o juntosVRAM está carregado, ele ocupa cerca de 2,9 GB da 3050: o
 whisper vai para a CPU e o Ollama fica quase todo na CPU. Para o ClipForge
@@ -141,7 +94,7 @@ Na raiz do projeto, para usar os modelos do whisper que já estão em
 `.local-ai/models`:
 
 ```powershell
-docker build --platform linux/amd64 --target umbrel --build-context models=.local-ai/models -t clipforge-umbrel:1.4.0 .
+docker build --platform linux/amd64 --target umbrel --build-context models=.local-ai/models -t clipforge-umbrel:1.8.0 .
 ```
 
 Sem `--build-context`, o build baixa os modelos (cerca de 575 MB) do Hugging
@@ -166,11 +119,11 @@ docker run -d --name clips-tunel --network host -v "$HOME/.ssh/umbrel_claude:/k:
 ```
 
 ```powershell
-docker tag clipforge-umbrel:1.4.0 localhost:5000/clipforge:1.4.0
+docker tag clipforge-umbrel:1.8.0 localhost:5000/clipforge:1.8.0
 ```
 
 ```powershell
-docker push localhost:5000/clipforge:1.4.0
+docker push localhost:5000/clipforge:1.8.0
 ```
 
 ```powershell

@@ -183,6 +183,13 @@ describe('local whisper.cpp transcription', () => {
       expect(args).toContain('-pp');
     });
 
+    it('asks for detection when the language is auto: whisper.cpp would assume English', async () => {
+      const auto = await argsUsedBy(() => new LocalWhisperProvider().transcribe({ ...request, language: 'auto' }));
+      expect(auto[auto.indexOf('-l') + 1]).toBe('auto');
+      const pt = await argsUsedBy(() => new LocalWhisperProvider().transcribe({ ...request, language: 'pt' }));
+      expect(pt[pt.indexOf('-l') + 1]).toBe('pt');
+    });
+
     it('uses every core but one, not whisper.cpp\'s default of four', async () => {
       const args = await argsUsedBy(() => new LocalWhisperProvider().transcribe(request));
       const threads = Number(args[args.indexOf('-t') + 1]);

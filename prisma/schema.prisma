@@ -112,17 +112,18 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  sessions      Session[]
-  projects      Project[]
-  brandKits     BrandKit[]
-  captionStyles CaptionStyle[]
-  usage         Usage[]
-  notifications Notification[]
-  exports       Export[]
-  settings      UserSettings?
-  clipFeedback  ClipFeedback[]
-  musicTracks   MusicTrack[]
-  montages      Montage[]
+  sessions         Session[]
+  projects         Project[]
+  brandKits        BrandKit[]
+  captionStyles    CaptionStyle[]
+  usage            Usage[]
+  notifications    Notification[]
+  exports          Export[]
+  settings         UserSettings?
+  clipFeedback     ClipFeedback[]
+  musicTracks      MusicTrack[]
+  montages         Montage[]
+  learningProfiles LearningProfile[]
 
   @@index([email])
 }
@@ -638,4 +639,48 @@ model AppSetting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+/// A learning preset (Settings > Learning): clips, videos and texts the owner
+/// wants results like, or unlike. Its "neurons" are per-factor multipliers on
+/// a project's score weights, learned from the examples and editable by hand.
+model LearningProfile {
+  id        String            @id @default(cuid())
+  userId    String
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  /// "shorts", "long" or "any": which projects it is meant for.
+  kind      String            @default("any")
+  /// What the AI understood the preset wants, written from its examples.
+  summary   String?
+  /// Factor -> multiplier set by hand; wins over the learned value.
+  overrides Json?
+  examples  LearningExample[]
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
+model LearningExample {
+  id        String          @id @default(cuid())
+  profileId String
+  profile   LearningProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  /// "url" (a short or a long video) or "text".
+  type      String
+  /// "want" (results like this) or "avoid".
+  label     String          @default("want")
+  sourceUrl String?
+  title     String?
+  /// The text the AI reads: the user's text, or the video's transcript excerpt.
+  text      String?
+  /// The AI's 0-1 rating of the example on each score factor.
+  factors   Json?
+  /// "pending" | "analyzing" | "ready" | "failed".
+  status    String          @default("pending")
+  error     String?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+
+  @@index([profileId, createdAt])
 }

@@ -25,6 +25,8 @@ export async function register() {
 
     if (env.WORKER_MODE === 'inline') {
       const worker = startWorker();
+      // Learning examples a restart left half-analysed (services/learning.ts).
+      void import('@/services/learning').then((m) => m.resumeLearning()).catch(() => {});
 
       const shutdown = async () => {
         await worker.stop();

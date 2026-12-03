@@ -104,6 +104,8 @@ export const processingOptionsSchema = z.object({
   rangeStartSec: z.number().min(0).max(24 * 3600).nullable().optional(),
   rangeEndSec: z.number().min(0).max(24 * 3600).nullable().optional(),
   headline: z.boolean().optional(),
+  // A learning preset (Settings > Learning) to score and judge by.
+  learningPreset: z.string().cuid().nullable().optional(),
 });
 
 export const createProjectSchema = z.object({

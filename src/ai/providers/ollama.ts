@@ -15,7 +15,7 @@
  */
 import { env } from '@/lib/env';
 import { meterTokens } from '@/ai/meter';
-import { ollamaTarget, refreshEngine } from '@/ai/engine';
+import { mainModel, ollamaTarget, refreshEngine } from '@/ai/engine';
 import {
   ProviderError,
   type AIProvider,
@@ -45,6 +45,16 @@ interface OllamaChatResponse {
   prompt_eval_duration?: number;
   eval_count?: number;
   eval_duration?: number;
+}
+
+/**
+ * OLLAMA_THINK for a model. gpt-oss cannot stop thinking, only think less:
+ * "false" (or nothing) becomes its lowest level for it.
+ */
+export function thinkFor(model: string): boolean | 'low' | 'medium' | 'high' | undefined {
+  const t = env.OLLAMA_THINK;
+  if (/^gpt-oss/i.test(model)) return t === 'medium' || t === 'high' ? t : 'low';
+  return t === '' ? undefined : t === 'false' ? false : t;
 }
 
 /** How Ollama and llama.cpp say a model did not fit in the card's memory. */
@@ -254,7 +264,7 @@ export class OllamaProvider implements AIProvider {
                 ? { role: 'user', content: user, images: images.map((i) => i.data.toString('base64')) }
                 : { role: 'user', content: user },
             ],
-            think: env.OLLAMA_THINK === '' ? undefined : env.OLLAMA_THINK === 'false' ? false : env.OLLAMA_THINK,
+            think: thinkFor(this.model),
             keep_alive: env.OLLAMA_KEEP_ALIVE || undefined,
             options: {
               temperature,
@@ -432,7 +442,7 @@ export async function ollamaHealth(): Promise<{ text: string; slow: boolean; adv
 export async function unloadOllamaModel(baseUrl = env.OLLAMA_BASE_URL): Promise<boolean> {
   if (!env.OLLAMA_MODEL || !env.OLLAMA_UNLOAD_FOR_WHISPER) return false;
   // The finalists' model too, when one is set: both may be warm.
-  const models = [...new Set([env.OLLAMA_MODEL, env.OLLAMA_FINAL_MODEL].filter(Boolean))];
+  const models = [...new Set([mainModel(), env.OLLAMA_MODEL, env.OLLAMA_FINAL_MODEL].filter(Boolean))];
   const results = await Promise.all(
     models.map(async (model) => {
       try {

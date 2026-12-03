@@ -75,7 +75,11 @@ export function buildXmeml(input: XmemlInput): string {
   const file = (first: boolean) =>
     first
       ? `<file id="file-1"><name>${esc(fileName)}</name><pathurl>${esc(
-          /[\\/]/.test(input.sourcePath) ? fileUrl(input.sourcePath) : input.sourcePath,
+          // An absolute path becomes a file URL. A relative one (a package's
+          // media/ folder) stays relative to the XML, segments encoded.
+          /^([\\/]|[A-Za-z]:)/.test(input.sourcePath)
+            ? fileUrl(input.sourcePath)
+            : input.sourcePath.split(/[\\/]/).map(encodeURIComponent).join('/'),
         )}</pathurl>${rateXml}<duration>${frames(input.sourceDurationSec)}</duration>` +
         `<media><video><samplecharacteristics><width>${input.sourceWidth}</width><height>${input.sourceHeight}</height></samplecharacteristics></video>` +
         (input.hasAudio

@@ -1,0 +1,83 @@
+/** One learning preset: read it, rename it, set neurons by hand, delete it. */
+import { z } from 'zod';
+import { prisma } from '@/lib/db';
+import { errors } from '@/lib/errors';
+import { json, parseBody, route } from '@/lib/api';
+import { toJson } from '@/lib/json';
+import { FACTORS, NEURON_MAX, NEURON_MIN, neuronsOf } from '@/services/learning';
+import { SCORE_FACTOR_LABELS } from '@/types';
+
+export const runtime = 'nodejs';
+
+const patchSchema = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+  kind: z.enum(['shorts', 'long', 'any']).optional(),
+  /** Factor -> multiplier; null for a factor goes back to the learned value. */
+  overrides: z.record(z.string(), z.number().min(NEURON_MIN).max(NEURON_MAX).nullable()).optional(),
+});
+
+async function owned(id: string, userId: string) {
+  const profile = await prisma.learningProfile.findFirst({
+    where: { id, userId },
+    include: { examples: { orderBy: { createdAt: 'desc' } } },
+  });
+  if (!profile) throw errors.notFound('Learning preset');
+  return profile;
+}
+
+function presetView(profile: Awaited<ReturnType<typeof owned>>) {
+  const neurons = neuronsOf(profile);
+  return {
+    id: profile.id,
+    name: profile.name,
+    kind: profile.kind,
+    summary: profile.summary,
+    updatedAt: profile.updatedAt,
+    factors: FACTORS.map((f) => ({
+      key: f,
+      label: SCORE_FACTOR_LABELS[f],
+      value: neurons.values[f],
+      learned: neurons.learned[f],
+      manual: neurons.overridden.includes(f),
+    })),
+    examples: profile.examples.map((e) => ({
+      id: e.id,
+      type: e.type,
+      label: e.label,
+      title: e.title,
+      sourceUrl: e.sourceUrl,
+      excerpt: e.text ? e.text.slice(0, 280) : null,
+      factors: e.factors,
+      status: e.status,
+      error: e.error,
+      createdAt: e.createdAt,
+    })),
+  };
+}
+
+export const GET = route<{ id: string }>(async ({ user, params }) => json({ preset: presetView(await owned(params.id, user.id)) }));
+
+export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
+  const profile = await owned(params.id, user.id);
+  const { overrides, ...rest } = await parseBody(req, patchSchema);
+  let nextOverrides: Record<string, number> | undefined;
+  if (overrides) {
+    nextOverrides = { ...((profile.overrides as Record<string, number> | null) ?? {}) };
+    for (const [f, v] of Object.entries(overrides)) {
+      if (!FACTORS.includes(f as (typeof FACTORS)[number])) throw errors.validation(`Unknown factor "${f}".`);
+      if (v === null) delete nextOverrides[f];
+      else nextOverrides[f] = v;
+    }
+  }
+  await prisma.learningProfile.update({
+    where: { id: profile.id },
+    data: { ...rest, ...(nextOverrides ? { overrides: toJson(nextOverrides) } : {}) },
+  });
+  return json({ preset: presetView(await owned(params.id, user.id)) });
+});
+
+export const DELETE = route<{ id: string }>(async ({ user, params }) => {
+  const profile = await owned(params.id, user.id);
+  await prisma.learningProfile.delete({ where: { id: profile.id } });
+  return json({ deleted: true });
+});

@@ -49,6 +49,7 @@ import { readVodState, vodBounds } from '@/vod/state';
 import { analyzeStream } from '@/vod/analyze';
 import { frameGrabber } from '@/vod/frames';
 import { describeLearned, feedbackService } from '@/services/feedback';
+import { applyNeurons, presetForRun } from '@/services/learning';
 import type { ContentBrief } from '@/ai/brief';
 import { autoShortsCount } from '@/vod/moments';
 import { autoLongCount } from '@/vod/periods';
@@ -313,6 +314,42 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     if (learned && (learned.taste || learned.edges || learned.examples.kept.length + learned.examples.rejected.length >= 2)) {
       await logJob(ctx.jobId, 'info', describeLearned(learned), 'analyze');
     }
+    // A learning preset (Settings > Learning) chosen for this project: its
+    // neurons scale the score weights, and its examples and summary go to the
+    // AI judge next to what the user's own edits taught.
+    const preset = await presetForRun(options.learningPreset, project.userId).catch(() => null);
+    const scoring = preset
+      ? {
+          ...applyNeurons(options, preset.neurons),
+          instructions: [options.instructions, preset.summary && `What this creator is after (preset "${preset.name}"): ${preset.summary}`]
+            .filter(Boolean)
+            .join('\n'),
+        }
+      : options;
+    const judgedLike = preset
+      ? {
+          taste: learned?.taste ?? null,
+          edges: learned?.edges ?? null,
+          examples: {
+            kept: [...preset.examples.kept, ...(learned?.examples.kept ?? [])].slice(0, 6),
+            rejected: [...preset.examples.rejected, ...(learned?.examples.rejected ?? [])].slice(0, 6),
+          },
+        }
+      : learned;
+    if (preset) {
+      const strongest = Object.entries(preset.neurons)
+        .filter(([, m]) => Math.abs(m - 1) >= 0.15)
+        .sort((a, b) => Math.abs(b[1] - 1) - Math.abs(a[1] - 1))
+        .slice(0, 4)
+        .map(([f, m]) => `${f} x${m}`);
+      await logJob(
+        ctx.jobId,
+        'info',
+        `Learning preset "${preset.name}": ${preset.examples.kept.length} example(s) to follow, ${preset.examples.rejected.length} to avoid` +
+          (strongest.length ? `; strongest neurons ${strongest.join(', ')}.` : '.'),
+        'analyze',
+      );
+    }
     if (vodState) {
       // The stream algorithm's second half: the moments found from chat and
       // audio, fitted to speech, judged by the AI and scored.
@@ -325,7 +362,8 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
         const result = await analyzeStream({
           state: vodState,
           segments,
-          options,
+          options: scoring,
+          ...(preset ? { learned: judgedLike } : {}),
           minSec: bounds.minSec,
           maxSec: bounds.maxSec,
           target:
@@ -361,10 +399,10 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       segments,
       scenes,
       videoDurationSec: durationSec,
-      options,
+      options: scoring,
       transcriptionConfidence: transcript?.confidence ?? 0.85,
       energy,
-      learned,
+      learned: judgedLike,
       title: project.name,
       range,
       signal: ctx.signal,

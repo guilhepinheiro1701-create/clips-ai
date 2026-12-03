@@ -132,7 +132,9 @@ export class LocalWhisperProvider implements TranscriptionProvider {
     if (env.LOCAL_WHISPER_BEAM_SIZE > 0) {
       args.push('-bs', String(env.LOCAL_WHISPER_BEAM_SIZE), '-bo', String(env.LOCAL_WHISPER_BEAM_SIZE));
     }
-    if (req.language && req.language !== 'auto') args.push('-l', req.language);
+    // whisper.cpp's default is English, not detection: without `-l auto` a
+    // Portuguese video came out as an English transcript.
+    args.push('-l', req.language || 'auto');
     // The user's vocabulary as whisper's initial prompt: the decoder then
     // favours those spellings ("Gaules", "CBLOL", a guest's surname).
     if (req.prompt) args.push('--prompt', req.prompt);

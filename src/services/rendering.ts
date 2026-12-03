@@ -11,6 +11,8 @@ import { AppError, errors } from '@/lib/errors';
 import { getStorage, storageKeys } from '@/storage';
 import { hasFfmpeg, probeMedia } from '@/video/ffmpeg';
 import { renderClip, renderPoster } from '@/video/render';
+import { resolveAIProvider } from '@/ai/registry';
+import { unloadOllamaModel } from '@/ai/providers/ollama';
 import { outputFps } from '@/video/encoder';
 import { CommandCancelledError } from '@/video/process';
 import type { AspectRatio, RenderSpec, ReframePlan } from '@/types';
@@ -183,6 +185,11 @@ export class RenderingService {
       }
       // A track deleted since the render was queued: render without music.
       if (spec.music) music = await storage.toLocalPath(spec.music.key).catch(() => null);
+
+      // NVENC needs video memory too, and on a 4 GB card a warm local model
+      // leaves it none: the encode then fails over to the CPU. Hand it back
+      // first, as before whisper; it reloads in seconds when next needed.
+      if (resolveAIProvider().provider.id === 'ollama') await unloadOllamaModel();
 
       await renderClip({
         inputPath: source.path,
