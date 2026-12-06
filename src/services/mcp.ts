@@ -59,6 +59,9 @@ async function call<T = unknown>(method: string, path: string, body?: unknown): 
   return json as T;
 }
 
+/** Segments per get_transcript page (the route's own maximum). */
+const TRANSCRIPT_PAGE = 500;
+
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 // --- Tools -----------------------------------------------------------------
@@ -75,6 +78,9 @@ const num = (description: string) => ({ type: 'number', description });
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
 
 type ProjectDto = { id: string; name: string; status: string; clips?: Array<Record<string, unknown>>; video?: { durationSec?: number } | null };
+/** GET /api/projects/:id answers { project, clips, ... }: the clips sit next to the project, not in it. */
+type ProjectResponse = { project?: ProjectDto; clips?: Array<Record<string, unknown>> } & ProjectDto;
+const clipsOf = (r: ProjectResponse) => r.clips ?? r.project?.clips ?? [];
 
 export const TOOLS: Tool[] = [
   {
@@ -137,14 +143,14 @@ export const TOOLS: Tool[] = [
     description: "A project's clips: id, title, start and end in seconds, score, and whether it was rendered.",
     inputSchema: obj({ project_id: str('Project id.') }, ['project_id']),
     run: async (a) => {
-      const p = await call<{ project?: ProjectDto } & ProjectDto>('GET', `/api/projects/${a.project_id}`);
+      const p = await call<ProjectResponse>('GET', `/api/projects/${a.project_id}`);
       const project = p.project ?? p;
       return {
         id: project.id,
         name: project.name,
         status: project.status,
         duration_sec: project.video?.durationSec ?? null,
-        clips: (project.clips ?? []).map((c) => ({
+        clips: clipsOf(p).map((c) => ({
           id: c.id,
           title: c.title,
           start: c.start,
@@ -157,13 +163,13 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'get_transcript',
-    description: 'The transcript of a processed project with timestamps, one page at a time (about 200 lines per page).',
+    description: 'The transcript of a processed project with timestamps, one page at a time (500 lines per page; total_segments says how many there are).',
     inputSchema: obj({ project_id: str('Project id.'), page: num('Page, from 1.') }, ['project_id']),
     run: async (a) => {
       const page = Math.max(1, Number(a.page) || 1);
       const r = await call<{ segments: Array<{ start: number; end: number; text: string }>; total?: number; page?: number; pageSize?: number }>(
         'GET',
-        `/api/projects/${a.project_id}/transcript?page=${page}&pageSize=200`,
+        `/api/projects/${a.project_id}/transcript?offset=${(page - 1) * TRANSCRIPT_PAGE}&limit=${TRANSCRIPT_PAGE}`,
       );
       return {
         page,
@@ -184,8 +190,8 @@ export const TOOLS: Tool[] = [
       const start = Number(a.start_sec);
       const end = Number(a.end_sec);
       if (!(end > start)) throw new Error('end_sec must be after start_sec.');
-      const p = await call<{ project?: ProjectDto } & ProjectDto>('GET', `/api/projects/${a.project_id}`);
-      const template = (p.project ?? p).clips?.[0];
+      const p = await call<ProjectResponse>('GET', `/api/projects/${a.project_id}`);
+      const template = clipsOf(p)[0];
       if (!template) throw new Error('The project has no clip yet to start from: process it first (create_project_from_link).');
       const copy = await call<{ clip: { id: string } }>('POST', `/api/clips/${template.id}/duplicate`, {});
       await call('PATCH', `/api/clips/${copy.clip.id}`, { start, end, ...(a.title ? { title: String(a.title).slice(0, 200) } : {}) });
@@ -197,6 +203,31 @@ export const TOOLS: Tool[] = [
     description: 'Render a clip to MP4 (captions, framing, encoding).',
     inputSchema: obj({ clip_id: str('Clip id.') }, ['clip_id']),
     run: async (a) => call('POST', `/api/clips/${a.clip_id}/render`, {}),
+  },
+  {
+    name: 'favorite_clip',
+    description:
+      'Star a clip (or unstar it with favorite false) so it shows on the Favoritos page, where the owner finds the clips picked for posting across all projects.',
+    inputSchema: obj({ clip_id: str('Clip id.'), favorite: { type: 'boolean', description: 'true to star (default), false to unstar.' } }, ['clip_id']),
+    run: async (a) => {
+      await call('PATCH', `/api/clips/${a.clip_id}`, { favorite: a.favorite !== false });
+      return { clip_id: a.clip_id, favorite: a.favorite !== false };
+    },
+  },
+  {
+    name: 'list_favorites',
+    description: 'The starred clips from every project, newest first: id, project, title, length and render status.',
+    inputSchema: obj({}),
+    run: async () => {
+      const r = await call<{ items: Array<Record<string, unknown>> }>('GET', '/api/clips?favorites=true&sort=favorited&pageSize=100');
+      return r.items.map((c) => ({
+        id: c.id,
+        project: c.projectName,
+        title: c.title,
+        duration_sec: Math.round(Number(c.durationSec)),
+        status: c.status,
+      }));
+    },
   },
   {
     name: 'list_learning_presets',

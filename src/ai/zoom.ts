@@ -54,6 +54,9 @@ export interface ZoomStyle {
   maxCoverage: number;
 }
 
+/** Seconds the level must stay above the trigger for a punch to count. */
+export const SUSTAIN_SEC = 0.5;
+
 export const NO_ZOOM: ZoomStyle = {
   maxZoom: 1,
   threshold: 1,
@@ -115,8 +118,17 @@ export function planAutoZoom(options: PlanAutoZoomOptions): ZoomPlan {
   let spent = 0;
   let lastStart = -Infinity;
 
+  // A punch needs the voice to stay up for half a second. A laugh, a cough
+  // or a hand on the table spikes the level for a moment and earned punches
+  // that landed on nothing.
+  const sustain = Math.max(1, Math.round(SUSTAIN_SEC * envelope.hz));
+  const sustained = (i: number) => {
+    for (let k = i; k < i + sustain; k++) if (k >= samples.length || samples[k] < trigger) return false;
+    return true;
+  };
+
   for (let i = 0; i < samples.length; i++) {
-    if (samples[i] < trigger) continue;
+    if (samples[i] < trigger || !sustained(i)) continue;
 
     const at = i / envelope.hz;
     if (at - lastStart < style.minGapSec) continue;

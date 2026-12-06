@@ -360,3 +360,40 @@ describe('saliency maps', () => {
     expect(findBlobs(new Float32Array(W * H), W, H)).toEqual([]);
   });
 });
+
+describe('planReframe at a wide table', () => {
+  // Three people across a 1920px frame; a 9:16 crop is 606px wide and fits one.
+  const seats = [0.12, 0.45, 0.78];
+  const table = (from: number, to: number, bigger: (t: number) => number): DetectedFace[] => {
+    const out: DetectedFace[] = [];
+    for (let t = from; t < to; t += 0.5) {
+      seats.forEach((x, i) => {
+        // Sizes wobble so the biggest face changes from sample to sample, as
+        // detector boxes do at a table.
+        const size = i === bigger(t) ? 0.105 : 0.1;
+        out.push({ t, x, y: 0.3, w: size, h: size * 1.6, confidence: 0.9 });
+      });
+    }
+    return out;
+  };
+  const base = { aspectRatio: '9:16' as const, sourceWidth: 1920, sourceHeight: 1080, start: 0, end: 10 };
+
+  it('holds one person instead of drifting across the table', () => {
+    const detections = table(0, 10, (t) => Math.floor(t * 2) % 3);
+    const plan = planReframe({ ...base, detections });
+    const xs = plan.keyframes.map((k) => k.x);
+    expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(40);
+    const centre = xs[0] + 303;
+    expect(seats.some((s) => Math.abs((s + 0.05) * 1920 - centre) < 60)).toBe(true);
+  });
+
+  it('jumps at a scene cut instead of panning across it', () => {
+    const left: DetectedFace[] = [];
+    const right: DetectedFace[] = [];
+    for (let t = 0; t < 5; t += 0.5) left.push({ t, x: 0.1, y: 0.3, w: 0.1, h: 0.16, confidence: 0.9 });
+    for (let t = 5; t < 10; t += 0.5) right.push({ t, x: 0.8, y: 0.3, w: 0.1, h: 0.16, confidence: 0.9 });
+    const plan = planReframe({ ...base, detections: [...left, ...right], sceneCuts: [5] });
+    expect(windowAt(plan, 4.9).x).toBeLessThan(400);
+    expect(windowAt(plan, 5.05).x).toBeGreaterThan(1200);
+  });
+});

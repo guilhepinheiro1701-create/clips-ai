@@ -25,11 +25,12 @@ import {
   type TimeRange,
 } from '@/lib/pauses';
 import { zoomAt } from '@/ai/zoom';
+import { ZOOM_ANCHOR_Y } from '@/lib/zoom-curve';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { ASPECT_DIMENSIONS, type RenderSpec } from '@/types';
+import { ASPECT_DIMENSIONS, type AspectRatio, type CaptionCue, type CaptionStyleConfig, type RenderSpec } from '@/types';
 import { buildAssSubtitles } from '@/lib/captions/ass';
 import { clamp, round } from '@/lib/utils';
 import { OVERLAY_FONT_BOX, overlayFontFile, overlayLineTop, overlayLines, overlayPadding } from '@/lib/overlay-text';
@@ -301,17 +302,17 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
       // match, and regenerating timestamps on the way out gives the rest of
       // the chain something sane to read.
       filters.push(
-        `[${label}]fps=${fps},zoompan=z='${zExpr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':` +
+        `[${label}]fps=${fps},zoompan=z='${zExpr}':x='iw/2-(iw/zoom/2)':y='(ih-ih/zoom)*${ZOOM_ANCHOR_Y}':` +
           `d=1:s=${frameWidth}x${frameHeight}:fps=${fps},setpts=N/FRAME_RATE/TB[zoomed]`,
       );
       label = 'zoomed';
     } else {
       const zoom = clamp(spec.zoom || 1, 1, 3);
       if (zoom > 1.001) {
-        // Crop inwards by 1/zoom around the centre, then let the scale below
-        // blow it back up to the canvas size.
+        // Crop inwards by 1/zoom around the face line (ZOOM_ANCHOR_Y), then
+        // let the scale below blow it back up to the canvas size.
         filters.push(
-          `[${label}]crop=w='iw/${zoom.toFixed(4)}':h='ih/${zoom.toFixed(4)}':x='(iw-ow)/2':y='(ih-oh)/2'[zoomed]`,
+          `[${label}]crop=w='iw/${zoom.toFixed(4)}':h='ih/${zoom.toFixed(4)}':x='(iw-ow)/2':y='(ih-oh)*${ZOOM_ANCHOR_Y}'[zoomed]`,
         );
         label = 'zoomed';
       }
@@ -612,3 +613,42 @@ export function captionFontsDir(): string | null {
 }
 
 
+
+/**
+ * The captions alone, over a transparent frame: a layer an editor puts above
+ * the video (editor-package.ts). QuickTime Animation keeps the alpha and stays
+ * small, because almost every pixel is empty; Premiere and Resolve both read it.
+ */
+export async function renderCaptionLayer(options: {
+  cues: CaptionCue[];
+  style: CaptionStyleConfig;
+  aspectRatio: AspectRatio;
+  durationSec: number;
+  fps: number;
+  outputPath: string;
+  signal?: AbortSignal;
+}): Promise<void> {
+  const target = ASPECT_DIMENSIONS[options.aspectRatio] ?? ASPECT_DIMENSIONS['9:16'];
+  const workDir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-captions-'));
+  try {
+    const assPath = path.join(workDir, 'captions.ass');
+    await writeFile(
+      assPath,
+      buildAssSubtitles(options.cues, options.style, { aspectRatio: options.aspectRatio, width: target.width, height: target.height }),
+      'utf8',
+    );
+    const fonts = captionFontsDir();
+    await runFfmpeg(
+      [
+        '-f', 'lavfi',
+        '-i', `color=c=black@0.0:s=${target.width}x${target.height}:r=${options.fps}:d=${Math.max(0.1, options.durationSec).toFixed(3)},format=rgba`,
+        '-vf', `ass='${escapeFilterPath(assPath)}'${fonts ? `:fontsdir='${escapeFilterPath(fonts)}'` : ''},format=argb`,
+        '-c:v', 'qtrle',
+        '-y', options.outputPath,
+      ],
+      { signal: options.signal },
+    );
+  } finally {
+    await rm(workDir, { recursive: true, force: true }).catch(() => {});
+  }
+}

@@ -125,6 +125,15 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   const [stream, setStream] = useState<{ section: VodSection; vodDurationSec: number } | null>(null);
   const [source, setSource] = useState<{ url: string; poster?: string; width: number; height: number; duration: number } | null>(null);
   const [loading, setLoading] = useState(true);
+  // Settings can switch auto-zoom off for every clip; the render then skips
+  // it, so the preview does too.
+  const [autoZoomAllowed, setAutoZoomAllowed] = useState(true);
+  useEffect(() => {
+    api
+      .get<{ settings: { autoZoom?: boolean } }>('/api/settings')
+      .then((r) => setAutoZoomAllowed(r.settings.autoZoom !== false))
+      .catch(() => {});
+  }, []);
   const [loadError, setLoadError] = useState<{ title: string; message: string } | null>(null);
 
   const [currentTime, setCurrentTime] = useState(0);
@@ -611,7 +620,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                     clipId={clipId}
                     aspectRatio={state.aspectRatio}
                     zoom={state.zoom}
-                    autoZoomPlanned={Boolean(state.autoZoom)}
+                    autoZoomPlanned={Boolean(state.autoZoom) && autoZoomAllowed}
                     autoZoomOn={state.autoZoomOn}
                     onAutoZoom={(on) => commit((prev) => ({ ...prev, autoZoomOn: on }))}
                     reframe={state.reframe}
@@ -672,7 +681,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 captionStyle={state.captionStyle}
                 overlays={state.overlays}
                 zoom={state.zoom}
-                autoZoom={state.autoZoomOn ? state.autoZoom : null}
+                autoZoom={state.autoZoomOn && autoZoomAllowed ? state.autoZoom : null}
                 sourceWidth={source.width}
                 sourceHeight={source.height}
                 layout={state.layout}

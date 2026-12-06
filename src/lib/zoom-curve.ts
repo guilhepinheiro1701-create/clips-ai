@@ -11,6 +11,13 @@ export interface ZoomCurveKeyframe {
   z: number;
 }
 
+/**
+ * Where a zoom closes in, as a fraction of the frame height from the top.
+ * Faces sit above the middle of a reframed shot, and zooming on the exact
+ * centre cut the top of heads off; 0.4 keeps the eyes where they were.
+ */
+export const ZOOM_ANCHOR_Y = 0.4;
+
 /** Zoom at a time, linearly interpolated. Seconds from the clip start. */
 export function zoomAt(plan: { keyframes: ZoomCurveKeyframe[]; punches?: number[]; coverage?: number }, t: number): number {
   const { keyframes } = plan;

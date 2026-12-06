@@ -415,7 +415,9 @@ export async function downloadRemoteVideo(
     // Only a real path: see ffmpegLocationFor for what a bare name does.
     ...((loc) => (loc ? ['--ffmpeg-location', loc] : []))(ffmpegLocationFor(env.FFMPEG_PATH)),
     ...(options.maxBytes < Number.MAX_SAFE_INTEGER ? ['--max-filesize', String(options.maxBytes)] : []),
-    '-f', 'bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b',
+    // H.264 first: the browser plays it as it is, so the source is its own
+    // editor preview (services/video.ts) and nothing has to be re-encoded.
+    '-f', 'bv*[height<=1080][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b',
     '--merge-output-format', 'mp4',
     '-o', path.join(dir, 'source.%(ext)s'),
     url,

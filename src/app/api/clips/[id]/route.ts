@@ -62,10 +62,15 @@ export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
   // How far users move the pipeline's edges is learned from (services/feedback).
   if (timingChanged) await feedbackService.trimmed(existing, { start, end });
 
+  // Only the star changed: not an edit, so the clip stays "untouched" for
+  // the learning that compares the pipeline's picks with what was kept.
+  const onlyFavorite = body.favorite !== undefined && Object.keys(body).length === 1;
+
   const updated = await prisma.clip.update({
     where: { id: params.id },
     data: {
-      untouched: false,
+      ...(onlyFavorite ? {} : { untouched: false }),
+      ...(body.favorite !== undefined ? { favoritedAt: body.favorite ? existing.favoritedAt ?? new Date() : null } : {}),
       title: body.title,
       description: body.description,
       hook: body.hook,

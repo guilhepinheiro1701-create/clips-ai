@@ -15,7 +15,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Loader2, Maximize2, Pause, Play, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Slider } from '@/components/ui/slider';
-import { zoomAt } from '@/lib/zoom-curve';
+import { ZOOM_ANCHOR_Y, zoomAt } from '@/lib/zoom-curve';
 import { CaptionOverlay } from './caption-overlay';
 import { musicGain, musicSpeechRanges, type MusicSettings } from '@/lib/music';
 import { outputDuration, toOutputTime } from '@/lib/pauses';
@@ -288,6 +288,9 @@ export function ClipPreview({
     autoZoom && autoZoom.keyframes.length > 1 && autoZoom.keyframes.some((k) => Math.abs(k.z - autoZoom.keyframes[0].z) > 0.005);
   const zoomNow = animated ? zoomAt({ keyframes: autoZoom!.keyframes }, currentTime) : clamp(zoom, 1, 3);
   const effectiveScale = fitScale * zoomNow;
+  // The render zooms in on a point ZOOM_ANCHOR_Y down the frame, not its
+  // centre; this moves the picture by the same amount.
+  const anchorShift = fitScale * (0.5 - ZOOM_ANCHOR_Y) * cropHeight * (zoomNow - 1);
 
   const videoStyle: React.CSSProperties = {
     position: 'absolute',
@@ -296,7 +299,7 @@ export function ClipPreview({
     maxWidth: 'none',
     left: '50%',
     top: '50%',
-    transform: `translate(-50%, -50%) scale(${effectiveScale}) translate(${(sourceWidth / 2 - (cropX + cropWidth / 2))}px, ${(sourceHeight / 2 - (cropY + cropHeight / 2))}px)`,
+    transform: `translate(-50%, -50%) translate(0px, ${anchorShift}px) scale(${effectiveScale}) translate(${(sourceWidth / 2 - (cropX + cropWidth / 2))}px, ${(sourceHeight / 2 - (cropY + cropHeight / 2))}px)`,
     transformOrigin: 'center',
     // The crop follows keyframes at 60fps; a transition would lag behind it.
     transition: 'none',

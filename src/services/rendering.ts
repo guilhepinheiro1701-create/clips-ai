@@ -17,6 +17,7 @@ import { outputFps } from '@/video/encoder';
 import { CommandCancelledError } from '@/video/process';
 import type { AspectRatio, RenderSpec, ReframePlan } from '@/types';
 import { captionsShown, type EditorState } from '@/lib/editor-state';
+import { autoZoomEnabled } from '@/lib/user-settings';
 import { resolveMusic, speechRanges } from '@/lib/music';
 import { cueWords } from '@/lib/captions/build';
 import { fromJson, fromJsonOr, toJson } from '@/lib/json';
@@ -90,7 +91,7 @@ export class RenderingService {
       overlays: editorState.overlays ?? [],
       watermark,
       zoom: editorState.zoom ?? 1,
-      autoZoom: editorState.autoZoomOff ? null : (editorState.autoZoom ?? null),
+      autoZoom: editorState.autoZoomOff || !(await autoZoomEnabled(clip.project.userId)) ? null : (editorState.autoZoom ?? null),
       audio: editorState.audio ?? null,
       music,
       layout: editorState.layout ?? null,

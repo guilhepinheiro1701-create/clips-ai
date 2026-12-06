@@ -15,6 +15,7 @@ import {
   Pencil,
   Play,
   Sparkles,
+  Star,
   Trash2,
   FileArchive,
   FileCode2,
@@ -87,6 +88,21 @@ export function ClipCard({
     onSuccess: onChanged,
   });
 
+  const [favorite, setFavorite] = useState(clip.favorite);
+  const toggleFavorite = useAsync(
+    async () => {
+      const next = !favorite;
+      setFavorite(next);
+      await api.patch(`/api/clips/${clip.id}`, { favorite: next });
+      return next;
+    },
+    {
+      successMessage: (next) => (next ? 'Added to Favoritos.' : 'Removed from Favoritos.'),
+      onSuccess: onChanged,
+      onError: () => setFavorite(clip.favorite),
+    },
+  );
+
   const remove = useAsync(async () => api.delete(`/api/clips/${clip.id}`), {
     successMessage: 'Clip deleted.',
     onSuccess: () => {
@@ -104,6 +120,20 @@ export function ClipCard({
   return (
     <>
       <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card card-hover">
+        <button
+          type="button"
+          onClick={() => void toggleFavorite.run()}
+          disabled={toggleFavorite.pending}
+          aria-pressed={favorite}
+          aria-label={favorite ? 'Remove from Favoritos' : 'Add to Favoritos'}
+          title={favorite ? 'Remove from Favoritos' : 'Add to Favoritos'}
+          className={cn(
+            'absolute right-2.5 top-14 z-10 grid size-8 place-items-center rounded-full bg-black/50 text-white backdrop-blur transition-opacity hover:bg-black/70 focus-visible:opacity-100',
+            favorite ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+          )}
+        >
+          <Star className={cn('size-4', favorite && 'fill-amber-400 text-amber-400')} />
+        </button>
         {isRendering && <BorderBeam size={80} duration={4} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />}
         <Link
           href={`/clips/${clip.id}`}

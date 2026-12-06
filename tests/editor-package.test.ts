@@ -76,6 +76,22 @@ describe('a timeline inside a package', () => {
     expect(xml).toContain('<pathurl>media/Ser%20petista%20-%20source.mp4</pathurl>');
   });
 
+  it('stacks each layer on its own track above the source, zoom as Scale keyframes', () => {
+    const xml = buildXmeml({
+      ...base,
+      sourcePath: 'media/a - source.mp4',
+      layers: [
+        { name: 'framed', path: 'media/a - framed.mp4', durationSec: 60, scale: [{ t: 0, percent: 100 }, { t: 2, percent: 130 }] },
+        { name: 'captions', path: 'media/a - captions.mov', durationSec: 60 },
+      ],
+    });
+    const video = xml.slice(xml.indexOf('</format>'), xml.indexOf('<numOutputChannels>'));
+    expect(video.match(/<track>/g)).toHaveLength(3);
+    expect(video.indexOf('a%20-%20framed.mp4')).toBeLessThan(video.indexOf('a%20-%20captions.mov'));
+    expect(xml).toContain('<keyframe><when>60</when><value>130</value></keyframe>');
+    expect(xml).toContain('<file id="file-3">');
+  });
+
   it('still writes a file URL for an absolute path', () => {
     expect(buildXmeml({ ...base, sourcePath: '/appdata/files/a.mp4' })).toContain('<pathurl>file://localhost/appdata/files/a.mp4</pathurl>');
   });

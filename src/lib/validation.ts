@@ -216,6 +216,7 @@ export const updateClipSchema = z.object({
   keywords: z.array(z.string().trim().max(60)).max(30).optional(),
   thumbnailTime: z.number().min(0).max(86_400).optional(),
   selected: z.boolean().optional(),
+  favorite: z.boolean().optional(),
   captions: z.array(captionCueSchema).max(2000).optional(),
   captionOverrides: captionStyleConfigSchema.partial().nullable().optional(),
   reframe: z
@@ -281,6 +282,7 @@ export const settingsSchema = z.object({
   defaultDuration: z.enum(['15-30', '30-60', '60-90']).optional(),
   emailNotifications: z.boolean().optional(),
   autoApplyBrandKit: z.boolean().optional(),
+  autoZoom: z.boolean().optional(),
   name: z.string().trim().min(1).max(80).optional(),
 });
 

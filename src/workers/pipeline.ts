@@ -654,6 +654,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           analysis?.niche.applied && analysis.niche.niche !== 'unknown' ? nicheProfile(analysis.niche.niche) : null;
         await frameClip({
           clip,
+          userId: project.userId,
           localPath,
           sourceWidth: probed.width,
           sourceHeight: probed.height,

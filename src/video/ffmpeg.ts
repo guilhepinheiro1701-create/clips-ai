@@ -163,16 +163,68 @@ export function createProgressParser(
 /** Run ffmpeg with machine-readable progress on stderr. */
 export async function runFfmpeg(
   args: string[],
-  options: RunOptions & { totalDurationSec?: number; onProgress?: (p: FfmpegProgress) => void } = {},
+  options: RunOptions & { totalDurationSec?: number; onProgress?: (p: FfmpegProgress) => void; stallMs?: number } = {},
 ): Promise<void> {
-  const { totalDurationSec = 0, onProgress, ...rest } = options;
+  const { totalDurationSec = 0, onProgress, stallMs = FFMPEG_STALL_MS, ...rest } = options;
   const parser = createProgressParser(totalDurationSec, onProgress);
-  await runCommand(
-    env.FFMPEG_PATH,
-    ['-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:2', '-y', ...args],
-    { ...rest, onStderr: (chunk) => { parser(chunk); rest.onStderr?.(chunk); } },
-  );
+
+  // `-progress` writes a block about twice a second for as long as ffmpeg
+  // works. A hardware encoder on a graphics card that came back badly from a
+  // suspend can instead hang inside the driver for good, with no error and no
+  // output: a 38-minute preview sat there for over an hour. Silence this long
+  // is a stall; it ends as a CommandError, so callers that fall back to the
+  // CPU on a hardware failure do so.
+  const stall = new AbortController();
+  const outer = rest.signal;
+  const forward = () => stall.abort();
+  outer?.addEventListener('abort', forward, { once: true });
+  let stalled = false;
+  let timer: NodeJS.Timeout | null = null;
+  let giveUp: (err: Error) => void = () => {};
+  const gaveUp = new Promise<never>((_, reject) => (giveUp = reject));
+  const arm = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      stalled = true;
+      stall.abort();
+      // A process stuck in the driver may not even die on SIGKILL; do not
+      // wait for it to close before moving on.
+      setTimeout(() => giveUp(stallError()), Math.min(30_000, stallMs)).unref?.();
+    }, stallMs);
+    timer.unref?.();
+  };
+  const stallError = () =>
+    new CommandError(`ffmpeg stopped making progress for ${Math.round(stallMs / 1000)}s and was stopped`, env.FFMPEG_PATH, null, 'stalled');
+  arm();
+
+  try {
+    await Promise.race([
+      runCommand(
+        env.FFMPEG_PATH,
+        ['-hide_banner', '-nostdin', '-loglevel', 'error', '-progress', 'pipe:2', '-y', ...args],
+        {
+          ...rest,
+          signal: stall.signal,
+          onStderr: (chunk) => {
+            arm();
+            parser(chunk);
+            rest.onStderr?.(chunk);
+          },
+        },
+      ),
+      gaveUp,
+    ]);
+  } catch (err) {
+    if (stalled && !outer?.aborted) throw stallError();
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+    outer?.removeEventListener('abort', forward);
+  }
 }
+
+/** No progress from ffmpeg for this long means it is stuck (see runFfmpeg). */
+export const FFMPEG_STALL_MS = 3 * 60 * 1000;
 
 // ---------------------------------------------------------------------------
 // Audio
@@ -292,8 +344,14 @@ export async function detectScenes(
     env.FFMPEG_PATH,
     [
       '-hide_banner', '-nostdin', '-loglevel', 'error',
+      // Decode on the graphics card when there is one; ffmpeg falls back to
+      // the CPU by itself when it cannot.
+      '-hwaccel', 'auto',
       '-i', inputPath,
-      '-vf', `select='gt(scene,${threshold})',metadata=print:file=-`,
+      // Cuts are found just as well on small frames: comparing full 1080p
+      // frames for every one of 70,000 frames cost a 40-minute video 10 to 14
+      // minutes. Five frames a second still places a cut within 0.2 s.
+      '-vf', `fps=5,scale=320:-2,select='gt(scene,${threshold})',metadata=print:file=-`,
       '-an', '-f', 'null', '-',
     ],
     { timeoutMs: 60 * 60 * 1000, ...rest, onStdout: (c) => { stdout += c; } },
@@ -507,6 +565,8 @@ export async function createPreviewProxy(
   const run = (enc: VideoEncoder) =>
     runFfmpeg(
       [
+        // GPU decode when available; ffmpeg falls back to the CPU on its own.
+        '-hwaccel', 'auto',
         '-i', inputPath,
         '-vf', scale,
         ...codecArgs(enc),

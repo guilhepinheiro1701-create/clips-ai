@@ -139,6 +139,8 @@ model UserSettings {
   defaultDuration    String  @default("30-60")
   emailNotifications Boolean @default(true)
   autoApplyBrandKit  Boolean @default(true)
+  /// Off: no clip gets punch-in zooms, planned or already planned.
+  autoZoom           Boolean @default(true)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -314,6 +316,8 @@ model Clip {
   /// Free-form editor state (zoom, trims, text overlays).
   editorState      Json?
   selected         Boolean       @default(true)
+  /// Set when the owner (or Claude, over MCP) marks the clip a favorite: the Favoritos page lists these, newest first.
+  favoritedAt      DateTime?
   /// Created by the pipeline and not changed by the user since. Re-running the
   /// analysis replaces these and keeps the rest. Defaults to false so clips
   /// that predate the column count as the user's and are never deleted.

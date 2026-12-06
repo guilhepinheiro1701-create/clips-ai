@@ -251,6 +251,15 @@ export class VideoService {
       return video.previewKey;
     }
 
+    // A source the browser already plays well (H.264 with AAC, in MP4/MOV,
+    // at most 1080p: what a YouTube import is) is its own preview. Encoding a
+    // copy of a 40-minute video took 10 to 15 minutes for nothing.
+    if (playsInBrowser(video)) {
+      await prisma.video.update({ where: { id: videoId }, data: { previewKey: video.storageKey } });
+      options.onProgress?.(1);
+      return video.storageKey;
+    }
+
     const { path: localPath, cleanup } = await storage.toLocalPath(video.storageKey);
     const workDir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-preview-'));
     const name = options.version ? previewFilename().replace(/(\.\w+)$/, `-v${options.version}$1`) : previewFilename();
@@ -313,6 +322,24 @@ export class VideoService {
   async localFileSize(filePath: string): Promise<number> {
     return (await stat(filePath)).size;
   }
+}
+
+/** Whether a stored source can stand in for its own browser preview (see generatePreview). */
+export function playsInBrowser(video: {
+  storageKey: string | null;
+  videoCodec: string | null;
+  audioCodec: string | null;
+  width: number;
+  height: number;
+}): boolean {
+  if (env.PREVIEW_CODEC === 'vp9' || !video.storageKey) return false;
+  return (
+    video.videoCodec === 'h264' &&
+    (video.audioCodec === 'aac' || video.audioCodec === null) &&
+    /\.(mp4|m4v|mov)$/i.test(video.storageKey) &&
+    Math.max(video.width, video.height) <= 1920 &&
+    Math.min(video.width, video.height) <= 1080
+  );
 }
 
 /** Container for the preview proxy, matching the configured codec. */

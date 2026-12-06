@@ -331,6 +331,19 @@ measurements; this is what an agent needs on top of it.
    facecam reaction signal, VOD sections transcribed while downloading.
 10. UmbrelOS package with everything local (whisper.cpp, Ollama), single
     user behind Umbrel's login, and the GPU for whisper, NVENC and Ollama.
+11. 1.10: Favourites page (Clip.favoritedAt, star on each card, MCP
+    favorite_clip / list_favorites). Layered editor package: V1 source, V2
+    framed video with the auto-zoom as Scale keyframes, V3 captions as a
+    QuickTime Animation layer with alpha (renderCaptionLayer), plus the SRT.
+    Reframing now works per shot (scene cuts) on person tracks: at a wide
+    table it holds the most prominent person instead of drifting onto the
+    empty table, and it snaps at cuts. Auto-zoom needs 0.5 s of sustained
+    loudness and closes in on the face line (ZOOM_ANCHOR_Y = 0.4), and
+    UserSettings.autoZoom switches it off for every clip. Speed: an H.264/AAC
+    MP4 source (YouTube, yt-dlp now prefers avc1) is its own preview, scene
+    detection runs on 320 px frames at 5 fps, ffmpeg decodes with -hwaccel
+    auto, and a stalled ffmpeg (no progress for 3 min) is stopped and retried
+    on libx264. MCP get_project / get_transcript paging fixed.
 
 ## Open items (in rough order of value)
 

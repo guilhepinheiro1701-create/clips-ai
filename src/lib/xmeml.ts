@@ -30,6 +30,21 @@ export interface XmemlInput {
   /** The sequence frame: the clip's aspect ratio. */
   width: number;
   height: number;
+  /**
+   * Finished layers stacked above the source, each on its own video track and
+   * as long as the timeline: the framed video, the captions. Each is made at
+   * the sequence size, so it sits at 100% with no motion of its own.
+   */
+  layers?: XmemlLayer[];
+}
+
+export interface XmemlLayer {
+  name: string;
+  /** Relative to the XML, like sourcePath. */
+  path: string;
+  durationSec: number;
+  /** Scale over time in timeline seconds (100 = the frame), one Scale keyframe each. */
+  scale?: Array<{ t: number; percent: number }>;
 }
 
 /** xmeml describes a rate as an integer timebase plus an NTSC flag (×1000/1001). */
@@ -127,12 +142,35 @@ export function buildXmeml(input: XmemlInput): string {
         .join('')
     : '';
 
+  const relative = (p: string) => p.split(/[\\/]/).map(encodeURIComponent).join('/');
+  const layerTracks = (input.layers ?? [])
+    .map((layer, i) => {
+      const id = `file-${i + 2}`;
+      const len = Math.min(total, frames(layer.durationSec));
+      const media =
+        `<file id="${id}"><name>${esc(layer.path.split(/[\\/]/).pop() || layer.name)}</name><pathurl>${esc(relative(layer.path))}</pathurl>${rateXml}` +
+        `<duration>${frames(layer.durationSec)}</duration><media><video><samplecharacteristics><width>${input.width}</width><height>${input.height}</height>` +
+        `</samplecharacteristics></video></media></file>`;
+      const keys = layer.scale?.length
+        ? layer.scale.map((k) => `<keyframe><when>${frames(k.t)}</when><value>${round(k.percent, 2)}</value></keyframe>`).join('')
+        : '';
+      const scaleParam = keys
+        ? `<filter><effect><name>Basic Motion</name><effectid>basic</effectid><effectcategory>motion</effectcategory><effecttype>motion</effecttype><mediatype>video</mediatype>` +
+          `<parameter><parameterid>scale</parameterid><name>Scale</name><valuemin>0</valuemin><valuemax>1000</valuemax>${keys}</parameter></effect></filter>`
+        : '';
+      return (
+        `<track><clipitem id="layer-${i + 1}"><name>${esc(layer.name)}</name><enabled>TRUE</enabled><duration>${frames(layer.durationSec)}</duration>${rateXml}` +
+        `<start>0</start><end>${len}</end><in>0</in><out>${len}</out>${media}${scaleParam}</clipitem></track>`
+      );
+    })
+    .join('');
+
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE xmeml>\n' +
     `<xmeml version="4"><sequence id="sequence-1"><name>${esc(input.name)}</name><duration>${total}</duration>${rateXml}` +
     `<media><video><format><samplecharacteristics>${rateXml}<width>${input.width}</width><height>${input.height}</height>` +
     `<pixelaspectratio>square</pixelaspectratio><fielddominance>none</fielddominance></samplecharacteristics></format>` +
-    `<track>${videoItems}</track></video>` +
+    `<track>${videoItems}</track>${layerTracks}</video>` +
     `<audio><numOutputChannels>2</numOutputChannels>${audioTracks}</audio></media></sequence></xmeml>\n`
   );
 }

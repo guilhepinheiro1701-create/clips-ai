@@ -58,6 +58,13 @@ describe('choosing when to punch in', () => {
     expect(zoomAt(plan, 11)).toBeCloseTo(1, 2);
   });
 
+  it('ignores a short spike such as a laugh or a hand on the table', () => {
+    const plan = planAutoZoom({
+      start: 0, end: 12, envelope: envelopeWithBurst(12, 5, 0.15), style: PUNCHY,
+    });
+    expect(plan.punches).toEqual([]);
+  });
+
   it('leaves a clip with no dynamics alone', () => {
     const flat: EnergyEnvelope = {
       values: new Float32Array(240).fill(0.6), hz: 20, startSec: 0, durationSec: 12,

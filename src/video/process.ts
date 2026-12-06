@@ -78,9 +78,11 @@ export function runCommand(command: string, args: string[], options: RunOptions 
     const kill = () => {
       if (child.exitCode === null && !child.killed) {
         child.kill('SIGTERM');
-        // ffmpeg occasionally ignores SIGTERM mid-write; escalate.
+        // ffmpeg occasionally ignores SIGTERM mid-write; escalate. Not
+        // `child.killed`: Node sets it once SIGTERM is sent, so checking it
+        // here meant SIGKILL never went out.
         setTimeout(() => {
-          if (child.exitCode === null && !child.killed) child.kill('SIGKILL');
+          if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
         }, 5000).unref?.();
       }
     };

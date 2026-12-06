@@ -17,6 +17,7 @@ import { planReframe } from '@/video/reframe';
 import { sampleAudioEnergy } from '@/video/audio-energy';
 import { CommandCancelledError } from '@/video/process';
 import { planAutoZoom, type ZoomPlan } from '@/ai/zoom';
+import { autoZoomEnabled } from '@/lib/user-settings';
 import type { nicheProfile } from '@/ai/niche';
 import { DEFAULT_CAM_SHARE, layoutSupported } from '@/lib/layout';
 import { fromJsonOr } from '@/lib/json';
@@ -40,6 +41,8 @@ export function facecamLayoutState(facecam: FacecamRegion | null, aspectRatio: P
 
 export async function frameClip(input: {
   clip: Pick<Clip, 'id' | 'start' | 'end' | 'editorState'>;
+  /** The project owner, whose Settings may switch auto-zoom off. */
+  userId: string;
   localPath: string;
   sourceWidth: number;
   sourceHeight: number;
@@ -91,12 +94,13 @@ export async function frameClip(input: {
     start: clip.start,
     end: clip.end,
     ...(framing ? { smoothing: framing.responsiveness, tolerancePx: framing.tolerancePx } : {}),
+    sceneCuts: input.scenes.map((s) => s.start),
   });
 
   // Plan the punch-ins from the clip's own loudness. Failing here costs the
   // zoom, not the clip, so it never takes the render down with it.
   let autoZoom: ZoomPlan | null = null;
-  if (profile && options.autoZoom !== false) {
+  if (profile && options.autoZoom !== false && (await autoZoomEnabled(input.userId))) {
     try {
       const envelope = await sampleAudioEnergy({
         filePath: localPath,

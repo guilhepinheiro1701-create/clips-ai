@@ -53,6 +53,7 @@ interface SettingsData {
     defaultDuration: string;
     emailNotifications: boolean;
     autoApplyBrandKit: boolean;
+    autoZoom: boolean;
   };
   account: {
     id: string;
@@ -111,6 +112,7 @@ export function SettingsView({ canSignOut }: { canSignOut: boolean }) {
         defaultDuration: draft.settings.defaultDuration,
         emailNotifications: draft.settings.emailNotifications,
         autoApplyBrandKit: draft.settings.autoApplyBrandKit,
+        autoZoom: draft.settings.autoZoom,
       });
     },
     {
@@ -310,6 +312,13 @@ export function SettingsView({ canSignOut }: { canSignOut: boolean }) {
             hint="New projects start with brand colours and watermark enabled."
             checked={draft.settings.autoApplyBrandKit}
             onChange={(v) => setDraft({ ...draft, settings: { ...draft.settings, autoApplyBrandKit: v } })}
+          />
+          <ToggleRow
+            id="auto-zoom"
+            label="Automatic zoom"
+            hint="Clips punch in when the speaker gets loud. Off turns it off for every clip, including ones already made; the editor's own zoom still works."
+            checked={draft.settings.autoZoom}
+            onChange={(v) => setDraft({ ...draft, settings: { ...draft.settings, autoZoom: v } })}
           />
           <ToggleRow
             id="email-notify"

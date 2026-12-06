@@ -2,11 +2,20 @@
  * A clip packed for a desktop editor (Premiere Pro, DaVinci Resolve): one ZIP
  * that works on another computer.
  *
- *   <name>.xml        the timeline (Final Cut Pro 7 XML), pointing at media/
- *   <name>.srt        its captions, pauses cut like the timeline
- *   media/<name> - source.mp4   only the clip's stretch of the source, with
+ *   <name>.xml        the timeline (Final Cut Pro 7 XML), pointing at media/,
+ *                     in layers an editor can change one at a time:
+ *                       V1  the source, cut like the clip, scaled to fill
+ *                       V2  the framed video (tracking, facecam split), with
+ *                           the auto-zoom as Scale keyframes
+ *                       V3  the captions over a transparent frame
+ *                       A1/A2 the source audio
+ *   <name>.srt        its captions as text, pauses cut like the timeline, to
+ *                     import as an editable caption track
+ *   media/<name> - source.mp4    only the clip's stretch of the source, with
  *                     a little room either side for trimming in the editor
- *   media/<name> - render.mp4   the finished clip, when one was rendered
+ *   media/<name> - framed.mp4    the V2 layer
+ *   media/<name> - captions.mov  the V3 layer (QuickTime Animation, alpha)
+ *   media/<name> - render.mp4    the finished clip, when one was rendered
  *
  * A bare timeline XML points at the source on the server's disk, which the
  * editor on a PC cannot open; on a home server the source can be a
@@ -21,16 +30,19 @@ import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
 import { fromJsonOr } from '@/lib/json';
-import { clipRemovals, remapCues } from '@/lib/pauses';
+import { clipRemovals, outputDuration, remapCues, remapZoomKeyframes } from '@/lib/pauses';
+import { zoomAt } from '@/lib/zoom-curve';
 import { buildSrt } from '@/lib/captions/ass';
-import { buildXmeml } from '@/lib/xmeml';
+import { buildXmeml, type XmemlLayer } from '@/lib/xmeml';
 import { writeZip, type ZipEntry } from '@/lib/zip';
 import { getStorage } from '@/storage';
 import { encoderArgs, pickEncoder } from '@/video/encoder';
 import { runCommand } from '@/video/process';
+import { renderCaptionLayer, renderClip } from '@/video/render';
 import { ASPECT_DIMENSIONS, type AspectRatio } from '@/types';
 import type { EditorState } from '@/lib/editor-state';
 import { captionService } from './caption';
+import { renderingService } from './rendering';
 
 /** Seconds of source kept before and after the clip, for trimming in the editor. */
 export const HANDLE_SEC = 2;
@@ -87,6 +99,51 @@ export async function buildEditorPackage(clipId: string, signal?: AbortSignal): 
       { signal, timeoutMs: 30 * 60 * 1000 },
     );
 
+    // The layers above the source, built from the same spec a render uses.
+    const spec = await renderingService.buildSpec(clip.id);
+    const timeline = removed.length ? outputDuration(clip.end - clip.start, removed) : clip.end - clip.start;
+    const layers: XmemlLayer[] = [];
+    const layerFiles: ZipEntry[] = [];
+
+    // V2: framed, nothing drawn on it and no zoom, which comes as keyframes
+    // the editor can move.
+    const framedOut = path.join(dir, 'framed.mp4');
+    await renderClip({
+      inputPath: source.path,
+      outputPath: framedOut,
+      spec: { ...spec, captions: [], overlays: [], watermark: null, music: null, zoom: 1, autoZoom: null },
+      sourceWidth: spec.sourceWidth,
+      sourceHeight: spec.sourceHeight,
+      signal,
+    });
+    const planned = spec.autoZoom?.keyframes ?? [];
+    const zoomKeys = removed.length ? remapZoomKeyframes(planned, removed, (t) => zoomAt({ keyframes: planned }, t)) : planned;
+    const animated = zoomKeys.length > 1 && zoomKeys.some((k) => Math.abs(k.z - zoomKeys[0].z) > 0.005);
+    const scale = animated
+      ? zoomKeys.map((k) => ({ t: k.t, percent: k.z * 100 }))
+      : spec.zoom > 1.001
+        ? [{ t: 0, percent: spec.zoom * 100 }]
+        : undefined;
+    layers.push({ name: `${clip.title || 'Clip'} (framed)`, path: `media/${name} - framed.mp4`, durationSec: timeline, scale });
+    layerFiles.push({ name: `${name}/media/${name} - framed.mp4`, path: framedOut });
+
+    // V3: the captions as the render draws them, on transparency.
+    const shownCues = remapCues(spec.captions, removed);
+    if (shownCues.length) {
+      const captionsOut = path.join(dir, 'captions.mov');
+      await renderCaptionLayer({
+        cues: shownCues,
+        style: spec.captionStyle,
+        aspectRatio: spec.aspectRatio,
+        durationSec: timeline,
+        fps: spec.fps === 60 ? 60 : 30,
+        outputPath: captionsOut,
+        signal,
+      });
+      layers.push({ name: `${clip.title || 'Clip'} (captions)`, path: `media/${name} - captions.mov`, durationSec: timeline });
+      layerFiles.push({ name: `${name}/media/${name} - captions.mov`, path: captionsOut });
+    }
+
     const frame = ASPECT_DIMENSIONS[clip.aspectRatio as AspectRatio] ?? ASPECT_DIMENSIONS['9:16'];
     const xml = buildXmeml({
       name: clip.title || 'Clip',
@@ -102,6 +159,7 @@ export async function buildEditorPackage(clipId: string, signal?: AbortSignal): 
       removed,
       width: frame.width,
       height: frame.height,
+      layers,
     });
     const [cues, style] = await Promise.all([captionService.resolveCues(clip.id), captionService.resolveStyle(clip.id)]);
 
@@ -109,6 +167,7 @@ export async function buildEditorPackage(clipId: string, signal?: AbortSignal): 
       { name: `${name}/${name}.xml`, data: xml },
       { name: `${name}/${name}.srt`, data: buildSrt(remapCues(cues, removed), style) },
       { name: `${name}/media/${mediaName}`, path: sourceOut },
+      ...layerFiles,
     ];
 
     const render = await prisma.renderJob.findFirst({

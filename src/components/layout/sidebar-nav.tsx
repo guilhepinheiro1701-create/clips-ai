@@ -12,6 +12,7 @@ import {
   Palette,
   Plus,
   Settings,
+  Star,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { cn } from '@/lib/utils';
@@ -29,6 +30,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard', label: 'Home', icon: Home, section: 'Create' },
   { href: '/projects/new', label: 'New project', icon: Plus, section: 'Create' },
   { href: '/projects', label: 'Projects', icon: FolderKanban, prefix: true, section: 'Library' },
+  { href: '/favorites', label: 'Favoritos', icon: Star, section: 'Library' },
   { href: '/templates', label: 'Templates', icon: LayoutTemplate, section: 'Library' },
   { href: '/thumbnails', label: 'Thumbnails', icon: ImageIcon, section: 'Library' },
   { href: '/brand-kit', label: 'Brand Kit', icon: Palette, section: 'Workspace' },

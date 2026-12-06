@@ -448,6 +448,7 @@ async function finishOne(clipId: string, state: VodState, ctx: EditContext, opts
       const facecam: FacecamRegion | null = editor.facecam ? { ...editor.facecam, presence: 1, bordered: true } : null;
       await frameClip({
         clip,
+        userId: clip.project.userId,
         localPath,
         sourceWidth: video.width,
         sourceHeight: video.height,
