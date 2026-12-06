@@ -170,8 +170,9 @@ export class LocalWhisperProvider implements TranscriptionProvider {
     const reportProgress = (fraction: number) => req.onProgress?.(Math.min(0.95, Math.max(0, fraction)));
     let lastPercent = -1;
 
-    const run = (runArgs: string[]) =>
+    const run = (runArgs: string[], extraEnv?: Record<string, string>) =>
       runCommand(env.LOCAL_WHISPER_PATH, runArgs, {
+        env: extraEnv,
         signal: killer.signal,
         // Backstop only. The stall detector is what actually catches a wedge.
         timeoutMs: env.LOCAL_WHISPER_TIMEOUT_MS,
@@ -198,7 +199,10 @@ export class LocalWhisperProvider implements TranscriptionProvider {
         console.warn(`[whisper] the GPU failed (${gpuFailureLine(err)}); transcribing on the CPU instead`);
         lastPercent = -1;
         resetStall();
-        await run([...args, '-ng']);
+        // `-ng` alone is not enough: whisper.cpp still registers the card and
+        // puts its cache there, and runs out of memory the same way. With the
+        // card hidden from CUDA it has only the CPU.
+        await run([...args, '-ng'], { CUDA_VISIBLE_DEVICES: '' });
       }
       req.onProgress?.(0.95);
 

@@ -12,6 +12,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { env } from '@/lib/env';
+import { apiKey, apiModel } from '@/ai/keys';
 import { ProviderError, type AIProvider, type AnalysisSegmentOutput, type AnalyzeRequest, type JsonCompletionRequest, type MetadataRequest, type MetadataResponse, type RequestImage } from './types';
 import { ANALYZE_SYSTEM_PROMPT, LLM_JUDGED_FACTORS, METADATA_SYSTEM_PROMPT, buildAnalyzeUserPrompt, buildMetadataUserPrompt, parseAnalyzeResponse, parseMetadataResponse } from './prompts';
 import { ANALYZE_SCHEMA, METADATA_SCHEMA, toStrictSchema } from './schema';
@@ -70,12 +71,12 @@ export class AnthropicProvider implements AIProvider {
   constructor(private readonly options: AnthropicOptions = {}) {}
 
   isConfigured(): boolean {
-    return Boolean(env.ANTHROPIC_API_KEY);
+    return Boolean(apiKey('anthropic'));
   }
 
   /** Claude 5.x and the late 4.x line read 1M tokens; older models 200k. */
   contextTokens(): number {
-    return CURRENT.test(env.ANTHROPIC_TEXT_MODEL) ? 1_000_000 : 200_000;
+    return CURRENT.test(apiModel('anthropic')) ? 1_000_000 : 200_000;
   }
 
   /** Every Claude model this app would be pointed at reads images. */
@@ -84,7 +85,7 @@ export class AnthropicProvider implements AIProvider {
   }
 
   private sdk(): Anthropic {
-    const key = env.ANTHROPIC_API_KEY;
+    const key = apiKey('anthropic');
     const baseURL = env.ANTHROPIC_BASE_URL.replace(/\/$/, '');
     if (!this.client || this.client.key !== key || this.client.baseURL !== baseURL) {
       this.client = {
@@ -98,9 +99,9 @@ export class AnthropicProvider implements AIProvider {
 
   private async chat(req: ChatRequest): Promise<string> {
     if (!this.isConfigured()) {
-      throw new ProviderError('ANTHROPIC_API_KEY is not set', this.id, 'not_configured', false);
+      throw new ProviderError('No Anthropic API key: add one in Settings > AI server or set ANTHROPIC_API_KEY', this.id, 'not_configured', false);
     }
-    const model = env.ANTHROPIC_TEXT_MODEL;
+    const model = apiModel('anthropic');
     const traits = modelTraits(model, env.ANTHROPIC_BASE_URL);
 
     const content: Anthropic.Beta.BetaContentBlockParam[] = [

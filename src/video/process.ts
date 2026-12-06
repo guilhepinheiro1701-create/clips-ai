@@ -37,6 +37,8 @@ export interface RunOptions {
   /** Keep at most this many bytes of stderr for the error message. */
   stderrLimit?: number;
   cwd?: string;
+  /** Variables added to the inherited environment, e.g. to hide a GPU. */
+  env?: Record<string, string>;
 }
 
 export interface RunResult {
@@ -46,7 +48,7 @@ export interface RunResult {
 }
 
 export function runCommand(command: string, args: string[], options: RunOptions = {}): Promise<RunResult> {
-  const { signal, timeoutMs = 30 * 60 * 1000, onStderr, onStdout, stderrLimit = 64 * 1024, cwd } = options;
+  const { signal, timeoutMs = 30 * 60 * 1000, onStderr, onStdout, stderrLimit = 64 * 1024, cwd, env } = options;
 
   return new Promise<RunResult>((resolve, reject) => {
     if (signal?.aborted) {
@@ -56,7 +58,7 @@ export function runCommand(command: string, args: string[], options: RunOptions 
 
     let child: ChildProcessWithoutNullStreams;
     try {
-      child = spawn(command, args, { cwd, windowsHide: true });
+      child = spawn(command, args, { cwd, windowsHide: true, ...(env ? { env: { ...process.env, ...env } } : {}) });
       lowerPriority(child.pid);
     } catch (err) {
       reject(new CommandError(`Failed to start ${command}: ${(err as Error).message}`, command, null, ''));

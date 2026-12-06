@@ -2,6 +2,7 @@
  * OpenAI-compatible provider (works with any /v1-compatible endpoint).
  */
 import { env } from '@/lib/env';
+import { apiKey, apiModel } from '@/ai/keys';
 import { SCORE_FACTORS } from '@/types';
 import { ProviderError, type AIProvider, type AnalysisSegmentOutput, type AnalyzeRequest, type JsonCompletionRequest, type MetadataRequest, type MetadataResponse, type RequestImage } from './types';
 import { fetchJsonWithRetry } from './http';
@@ -12,12 +13,12 @@ export class OpenAIProvider implements AIProvider {
   readonly label = 'OpenAI';
 
   isConfigured(): boolean {
-    return Boolean(env.OPENAI_API_KEY);
+    return Boolean(apiKey('openai'));
   }
 
   /** GPT-4o and later read 128k tokens; an unknown compatible model is assumed smaller. */
   contextTokens(): number {
-    return /gpt-4o|gpt-4\.1|gpt-5|(^|[^a-z])o[1-9]/i.test(env.OPENAI_TEXT_MODEL) ? 128_000 : 16_000;
+    return /gpt-4o|gpt-4\.1|gpt-5|(^|[^a-z])o[1-9]/i.test(apiModel('openai')) ? 128_000 : 16_000;
   }
 
   /**
@@ -26,15 +27,15 @@ export class OpenAIProvider implements AIProvider {
    * for vision. Anything else gets text only, which every model accepts.
    */
   async supportsVision(): Promise<boolean> {
-    return this.isConfigured() && /gpt-4o|gpt-4\.1|gpt-5|(^|[^a-z])o[1-9]|vision|-vl/i.test(env.OPENAI_TEXT_MODEL);
+    return this.isConfigured() && /gpt-4o|gpt-4\.1|gpt-5|(^|[^a-z])o[1-9]|vision|-vl/i.test(apiModel('openai'));
   }
 
   private async chat(system: string, user: string, maxTokens: number, temperature = 0.4, images: RequestImage[] = [], context?: string): Promise<string> {
     if (!this.isConfigured()) {
-      throw new ProviderError('OPENAI_API_KEY is not set', this.id, 'not_configured', false);
+      throw new ProviderError('No OpenAI API key: add one in Settings > AI server or set OPENAI_API_KEY', this.id, 'not_configured', false);
     }
     const body = {
-      model: env.OPENAI_TEXT_MODEL,
+      model: apiModel('openai'),
       messages: [
         // OpenAI caches a repeated prompt prefix by itself; the shared context
         // goes right after the instructions so it is part of that prefix.
@@ -65,7 +66,7 @@ export class OpenAIProvider implements AIProvider {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
-          authorization: `Bearer ${env.OPENAI_API_KEY}`,
+          authorization: `Bearer ${apiKey('openai')}`,
         },
         body: JSON.stringify(body),
       },

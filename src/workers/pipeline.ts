@@ -50,6 +50,7 @@ import { analyzeStream } from '@/vod/analyze';
 import { frameGrabber } from '@/vod/frames';
 import { describeLearned, feedbackService } from '@/services/feedback';
 import { applyNeurons, presetForRun } from '@/services/learning';
+import { refreshEngine } from '@/ai/engine';
 import type { ContentBrief } from '@/ai/brief';
 import { autoShortsCount } from '@/vod/moments';
 import { autoLongCount } from '@/vod/periods';
@@ -306,6 +307,8 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
   };
 
   await step(ctx, 'analyze', async (report) => {
+    // Settings > AI server may have changed in another process.
+    await refreshEngine().catch(() => {});
     healthTimer = setTimeout(() => void logModelHealth(), 60_000);
     // What this user's earlier picks and trims taught. Best-effort: a profile
     // that cannot be read means scoring as everyone else gets it.

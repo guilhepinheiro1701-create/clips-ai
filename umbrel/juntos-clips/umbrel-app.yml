@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.8.0"
+version: "1.9.1"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,8 +40,10 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Settings > AI server now picks the Ollama model from the ones installed, so
-  a bigger model (like qwen3.5:35b-a3b or gpt-oss:20b) can judge the clips.
-  Also in 1.7.0: the Aprendizado tab and MCP for Claude.
+  When the graphics card is full (another app holding it), transcription now
+  really moves to the CPU instead of failing: whisper's own "no GPU" switch
+  still put its cache on the card. A learning example is no longer lost when
+  the AI is unavailable: its transcript is kept and "try again" only asks the
+  AI to rate it.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store

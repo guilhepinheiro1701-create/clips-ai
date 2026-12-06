@@ -62,3 +62,19 @@ describe('the AI\'s rating of an example', () => {
     expect(parseRatings('no json here')).toBeNull();
   });
 });
+
+describe('learning next to a running video', () => {
+  it('waits while a video is processed or rendered, then goes ahead', async () => {
+    const { waitForIdleWorker } = await import('@/services/learning');
+    let calls = 0;
+    await waitForIdleWorker(async () => ++calls < 3, { pollMs: 1, maxMs: 10_000 });
+    expect(calls).toBe(3);
+  });
+
+  it('does not wait forever', async () => {
+    const { waitForIdleWorker } = await import('@/services/learning');
+    const start = Date.now();
+    await waitForIdleWorker(async () => true, { pollMs: 5, maxMs: 30 });
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+});

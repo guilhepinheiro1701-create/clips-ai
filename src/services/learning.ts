@@ -17,6 +17,7 @@ import 'server-only';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { JobStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
 import { fromJsonOr, toJson } from '@/lib/json';
@@ -26,6 +27,7 @@ import { resolveAIProvider, resolveTranscriptionProvider } from '@/ai/registry';
 import { unloadOllamaModel } from '@/ai/providers/ollama';
 import { fetchRemoteMetadata, runYtDlp } from '@/video/ytdlp';
 import { runCommand } from '@/video/process';
+import { getStorage } from '@/storage';
 import type { ClipExamples } from '@/ai/taste';
 
 export const FACTORS = Object.keys(SCORE_FACTOR_LABELS) as Array<keyof typeof SCORE_FACTOR_LABELS>;
@@ -152,22 +154,39 @@ async function transcribeLink(url: string): Promise<{ title: string | null; text
     await runYtDlp(url, ['-f', 'bestaudio/best', '-o', path.join(dir, 'source.%(ext)s')], { timeoutMs: 30 * 60 * 1000, cwd: dir });
     const file = (await readdir(dir)).find((f) => f.startsWith('source.') && !f.endsWith('.part'));
     if (!file) throw new Error('Nothing was downloaded from that link.');
-    const wav = path.join(dir, 'audio.wav');
-    await runCommand(
-      env.FFMPEG_PATH,
-      ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-i', path.join(dir, file), '-t', String(LISTEN_SEC), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav],
-      { timeoutMs: 10 * 60 * 1000 },
-    );
     const duration = typeof meta?.duration === 'number' ? Math.min(meta.duration, LISTEN_SEC) : LISTEN_SEC;
-    const { provider } = resolveTranscriptionProvider();
-    if (provider.id === 'demo') throw new Error('No transcription is configured, so the video cannot be listened to.');
-    // As before a pipeline's whisper: a warm model would hold the card.
-    if (resolveAIProvider().provider.id === 'ollama') await unloadOllamaModel();
-    const result = await provider.transcribe({ audioPath: wav, language: 'auto', durationSec: duration });
-    return { title, text: result.fullText.slice(0, TEXT_CHARS) };
+    return { title, text: await listen(path.join(dir, file), duration, dir) };
   } finally {
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/** An uploaded video: the same listening, from storage. */
+async function transcribeFile(fileKey: string): Promise<string> {
+  const local = await getStorage().toLocalPath(fileKey);
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'clipforge-learn-'));
+  try {
+    return await listen(local.path, LISTEN_SEC, dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+    await local.cleanup().catch(() => {});
+  }
+}
+
+/** The first LISTEN_SEC of a media file, transcribed. */
+async function listen(media: string, durationSec: number, dir: string): Promise<string> {
+  const wav = path.join(dir, 'audio.wav');
+  await runCommand(
+    env.FFMPEG_PATH,
+    ['-hide_banner', '-nostdin', '-loglevel', 'error', '-y', '-i', media, '-t', String(LISTEN_SEC), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav],
+    { timeoutMs: 10 * 60 * 1000 },
+  );
+  const { provider } = resolveTranscriptionProvider();
+  if (provider.id === 'demo') throw new Error('No transcription is configured, so the video cannot be listened to.');
+  // As before a pipeline's whisper: a warm model would hold the card.
+  if (resolveAIProvider().provider.id === 'ollama') await unloadOllamaModel();
+  const result = await provider.transcribe({ audioPath: wav, language: 'auto', durationSec });
+  return result.fullText.slice(0, TEXT_CHARS);
 }
 
 const RATE_SYSTEM = [
@@ -202,9 +221,30 @@ export function parseRatings(raw: string): { title: string | null; factors: Reco
   }
 }
 
+/** How long an example waits for videos and renders to finish before going ahead anyway. */
+const IDLE_WAIT_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * Wait until no video is being processed or rendered. Learning listens to
+ * audio with the same whisper and asks the same model, on the same graphics
+ * card: running next to a long live makes both slower, or pushes one to the
+ * CPU. Examples are not urgent; a video is.
+ */
+export async function waitForIdleWorker(
+  busy: () => Promise<boolean> = async () =>
+    (await prisma.job.count({ where: { status: JobStatus.RUNNING } })) + (await prisma.renderJob.count({ where: { status: JobStatus.RUNNING } })) > 0,
+  { pollMs = 15_000, maxMs = IDLE_WAIT_MS } = {},
+): Promise<void> {
+  const until = Date.now() + maxMs;
+  while (Date.now() < until && (await busy().catch(() => false))) {
+    await new Promise((r) => setTimeout(r, pollMs));
+  }
+}
+
 async function analyzeExample(id: string): Promise<void> {
   const example = await prisma.learningExample.findUnique({ where: { id } });
-  if (!example || example.status === 'ready') return;
+  if (!example || example.status === 'ready' || example.status === 'uploading') return;
+  if (example.type !== 'text') await waitForIdleWorker();
   await prisma.learningExample.update({ where: { id }, data: { status: 'analyzing', error: null } });
   try {
     let { title, text } = example;
@@ -213,27 +253,39 @@ async function analyzeExample(id: string): Promise<void> {
       title ??= heard.title;
       text = heard.text;
     }
+    if (example.type === 'file' && example.fileKey && !text) text = await transcribeFile(example.fileKey);
     if (!text?.trim()) throw new Error('There was no speech or text to learn from.');
 
+    // The transcript is the expensive part and is kept whatever the AI does:
+    // without a rating the example still guides the judge as text, and
+    // "try again" rates it later without listening again.
     let factors: Record<string, number> | null = null;
+    let note: string | null = 'Kept as text: no AI was available to rate it.';
     const { provider } = resolveAIProvider();
     if (provider.id !== 'heuristic') {
-      const raw = await provider.completeJson({
-        system: RATE_SYSTEM,
-        user: `${example.label === 'avoid' ? 'An example to AVOID' : 'An example the creator WANTS'}${title ? ` ("${title}")` : ''}:\n\n${text.slice(0, 4000)}`,
-        schema: RATE_SCHEMA,
-        maxTokens: 600,
-        temperature: 0.1,
-      });
-      const parsed = parseRatings(raw);
-      if (parsed) {
-        factors = parsed.factors;
-        title ??= parsed.title;
+      try {
+        const raw = await provider.completeJson({
+          system: RATE_SYSTEM,
+          user: `${example.label === 'avoid' ? 'An example to AVOID' : 'An example the creator WANTS'}${title ? ` ("${title}")` : ''}:\n\n${text.slice(0, 4000)}`,
+          schema: RATE_SCHEMA,
+          maxTokens: 600,
+          temperature: 0.1,
+        });
+        const parsed = parseRatings(raw);
+        if (parsed) {
+          factors = parsed.factors;
+          title ??= parsed.title;
+          note = null;
+        } else {
+          note = 'Kept as text: the AI answered without usable ratings. Try again to rate it.';
+        }
+      } catch (err) {
+        note = `Kept as text: the AI could not rate it (${(err as Error).message.slice(0, 200)}). Try again to rate it.`;
       }
     }
     await prisma.learningExample.update({
       where: { id },
-      data: { status: 'ready', title, text, factors: factors ? toJson(factors) : undefined, error: factors ? null : 'Kept as text: no AI was available to rate it.' },
+      data: { status: 'ready', title, text, factors: factors ? toJson(factors) : undefined, error: note },
     });
     await summarize(example.profileId);
   } catch (err) {

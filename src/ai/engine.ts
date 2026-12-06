@@ -10,8 +10,15 @@
  */
 import { env } from '@/lib/env';
 import { prisma } from '@/lib/db';
+import { apiKey, refreshKeys } from './keys';
 
-export type AiEngine = 'main' | 'alt';
+/**
+ * main: OLLAMA_BASE_URL. alt: the second Ollama-style server. anthropic and
+ * openai: Claude or ChatGPT by API key (ai/keys.ts); the transcript then
+ * leaves this machine.
+ */
+export type AiEngine = 'main' | 'alt' | 'anthropic' | 'openai';
+export const AI_ENGINES: AiEngine[] = ['main', 'alt', 'anthropic', 'openai'];
 
 const KEY = 'aiEngine';
 const MODEL_KEY = 'ollamaModel';
@@ -27,9 +34,11 @@ export function altEngineConfigured(): boolean {
   return Boolean(env.OLLAMA_ALT_BASE_URL && env.OLLAMA_ALT_MODEL);
 }
 
-/** The engine in use: "alt" only while it is both chosen and configured. */
+/** The engine in use: a chosen one only while it is configured, else the main server. */
 export function currentEngine(): AiEngine {
-  return chosen === 'alt' && altEngineConfigured() ? 'alt' : 'main';
+  if (chosen === 'alt') return altEngineConfigured() ? 'alt' : 'main';
+  if (chosen === 'anthropic' || chosen === 'openai') return apiKey(chosen) ? chosen : 'main';
+  return 'main';
 }
 
 export interface OllamaTarget {
@@ -76,13 +85,15 @@ export function ollamaTarget(): OllamaTarget {
  * last known choice.
  */
 export function refreshEngine(): Promise<void> {
-  if (Date.now() - readAt < TTL_MS) return Promise.resolve();
+  const keys = refreshKeys();
+  if (Date.now() - readAt < TTL_MS) return keys;
   if (!reading) {
     reading = prisma.appSetting
       .findMany({ where: { key: { in: [KEY, MODEL_KEY] } } })
       .then((rows) => {
         const get = (k: string) => rows.find((r) => r.key === k)?.value ?? '';
-        chosen = get(KEY) === 'alt' ? 'alt' : 'main';
+        const value = get(KEY) as AiEngine;
+        chosen = AI_ENGINES.includes(value) ? value : 'main';
         chosenModel = get(MODEL_KEY);
         readAt = Date.now();
       })
@@ -91,7 +102,7 @@ export function refreshEngine(): Promise<void> {
         reading = null;
       });
   }
-  return reading;
+  return Promise.all([reading, keys]).then(() => {});
 }
 
 /** The main server's model; '' goes back to OLLAMA_MODEL. */

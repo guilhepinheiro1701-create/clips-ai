@@ -666,11 +666,13 @@ model LearningExample {
   id        String          @id @default(cuid())
   profileId String
   profile   LearningProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  /// "url" (a short or a long video) or "text".
+  /// "url" (a short or a long video), "file" (an uploaded video) or "text".
   type      String
   /// "want" (results like this) or "avoid".
   label     String          @default("want")
   sourceUrl String?
+  /// "file": the uploaded video in storage (removed with the example).
+  fileKey   String?
   title     String?
   /// The text the AI reads: the user's text, or the video's transcript excerpt.
   text      String?

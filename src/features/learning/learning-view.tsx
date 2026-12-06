@@ -7,7 +7,7 @@
  * factor, used when a project picks the preset. See services/learning.ts.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Brain, Link2, Plus, RefreshCw, Trash2, Type } from 'lucide-react';
+import { Brain, FileVideo, Link2, Plus, RefreshCw, Trash2, Type } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -124,7 +124,8 @@ export function LearningView() {
 
 function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () => void; onDeleted: () => void }) {
   const [preset, setPreset] = useState<Preset | null>(null);
-  const [mode, setMode] = useState<'url' | 'text'>('url');
+  const [mode, setMode] = useState<'url' | 'text' | 'file'>('url');
+  const [file, setFile] = useState<File | null>(null);
   const [label, setLabel] = useState<'want' | 'avoid'>('want');
   const [url, setUrl] = useState('');
   const [text, setText] = useState('');
@@ -138,7 +139,7 @@ function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () =
   }, [load]);
 
   // While examples are being learned, look again every few seconds.
-  const busy = preset?.examples.some((e) => e.status === 'pending' || e.status === 'analyzing');
+  const busy = preset?.examples.some((e) => e.status === 'pending' || e.status === 'analyzing' || e.status === 'uploading');
   useEffect(() => {
     if (!busy) return;
     const t = setInterval(() => void load().then(onChanged), 5000);
@@ -146,8 +147,24 @@ function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () =
   }, [busy, load, onChanged]);
 
   const add = useAsync(
-    () =>
-      api.post(`/api/learning/${id}/examples`, mode === 'url' ? { type: 'url', label, url } : { type: 'text', label, text }),
+    async () => {
+      if (mode !== 'file') {
+        return api.post(`/api/learning/${id}/examples`, mode === 'url' ? { type: 'url', label, url } : { type: 'text', label, text });
+      }
+      if (!file) throw new Error('Choose a video file.');
+      // The file itself is the body: streamed to the server, not wrapped in a form.
+      const res = await fetch(`/api/learning/${id}/examples/file?name=${encodeURIComponent(file.name)}&label=${label}`, {
+        method: 'POST',
+        headers: { 'content-type': file.type || 'video/mp4' },
+        body: file,
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        throw new Error(body?.error?.message ?? `Upload failed (${res.status}).`);
+      }
+      setFile(null);
+      return res.json();
+    },
     {
       successMessage: 'Added. It is being learned in the background.',
       onSuccess: () => {
@@ -197,9 +214,12 @@ function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () =
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap gap-2">
-            <ToggleGroup type="single" value={mode} onValueChange={(v) => v && setMode(v as 'url' | 'text')}>
+            <ToggleGroup type="single" value={mode} onValueChange={(v) => v && setMode(v as 'url' | 'text' | 'file')}>
               <ToggleGroupItem value="url" className="text-xs">
                 <Link2 className="size-3.5" /> Link
+              </ToggleGroupItem>
+              <ToggleGroupItem value="file" className="text-xs">
+                <FileVideo className="size-3.5" /> File
               </ToggleGroupItem>
               <ToggleGroupItem value="text" className="text-xs">
                 <Type className="size-3.5" /> Text
@@ -214,7 +234,9 @@ function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () =
               </ToggleGroupItem>
             </ToggleGroup>
           </div>
-          {mode === 'url' ? (
+          {mode === 'file' ? (
+            <Input type="file" accept="video/*,audio/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          ) : mode === 'url' ? (
             <Input
               value={url}
               onChange={(e) => setUrl(e.target.value)}
@@ -229,7 +251,10 @@ function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () =
               className="flex w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             />
           )}
-          <Button disabled={add.pending || (mode === 'url' ? !url.trim() : text.trim().length < 20)} onClick={() => void add.run()}>
+          <Button
+            disabled={add.pending || (mode === 'file' ? !file : mode === 'url' ? !url.trim() : text.trim().length < 20)}
+            onClick={() => void add.run()}
+          >
             <Plus className="size-4" />
             Add example
           </Button>
@@ -288,7 +313,15 @@ function ExampleRow({ presetId, example, onChanged }: { presetId: string; exampl
   const remove = useAsync(() => api.delete(`/api/learning/${presetId}/examples/${example.id}`), { onSuccess: onChanged });
   const retry = useAsync(() => api.post(`/api/learning/${presetId}/examples/${example.id}`), { onSuccess: onChanged });
   const status =
-    example.status === 'ready' ? null : example.status === 'failed' ? 'Failed' : example.status === 'analyzing' ? 'Learning…' : 'Waiting';
+    example.status === 'ready'
+      ? null
+      : example.status === 'failed'
+        ? 'Failed'
+        : example.status === 'analyzing'
+          ? 'Learning…'
+          : example.status === 'uploading'
+            ? 'Uploading…'
+            : 'Waiting';
   return (
     <div className="flex items-start gap-3 rounded-md border p-3">
       <Badge variant={example.label === 'avoid' ? 'destructive' : 'secondary'}>{example.label === 'avoid' ? 'Avoid' : 'Want'}</Badge>
@@ -298,7 +331,7 @@ function ExampleRow({ presetId, example, onChanged }: { presetId: string; exampl
         {status && <p className={cn('text-xs', example.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>{status}{example.error ? `: ${example.error}` : ''}</p>}
         {!status && example.error && <p className="text-xs text-muted-foreground">{example.error}</p>}
       </div>
-      {example.status === 'failed' && (
+      {(example.status === 'failed' || (example.status === 'ready' && !example.factors)) && (
         <Button size="icon" variant="ghost" onClick={() => void retry.run()} title="Try again">
           <RefreshCw className="size-4" />
         </Button>

@@ -225,7 +225,9 @@ measurements; this is what an agent needs on top of it.
   `OLLAMA_NUM_GPU=99` puts the whole `qwen3.5:4b-q4_K_M` on the card: Ollama's
   own estimate leaves a third on the CPU and writes 3 times slower. A 16k
   context still fits (3.1 GB); a bigger `OLLAMA_MAX_CTX` would not.
-- **When the card is full:** whisper retries with `-ng` (CPU) when its
+- **When the card is full:** whisper retries with `-ng` and
+  `CUDA_VISIBLE_DEVICES=""` (with `-ng` alone whisper.cpp 1.9.6 still
+  registers the card and puts its KV cache there: same out-of-memory) when its
   stderr shows a GPU failure, and Ollama retries without `num_gpu` when the
   forced layers do not fit. Both were seen while juntosVRAM held the card.
 - **Second AI server:** `OLLAMA_ALT_*` names another Ollama-style server
@@ -258,6 +260,15 @@ measurements; this is what an agent needs on top of it.
   It is a linear model drawn as a network (`features/learning/network-view`,
   a canvas with its own projection, no 3D library). Examples are analysed in
   an in-process queue; `resumeLearning()` at start picks up leftovers.
+- **Hosted AI by key (1.9.0):** Settings > AI server stores Claude / ChatGPT
+  keys sealed with AES-256-GCM (key from AUTH_SECRET) in `AppSetting`
+  (`apiKey:anthropic`, `apiModel:anthropic`, ...); `ai/keys.ts` caches them
+  and the providers read `apiKey()` / `apiModel()`, falling back to the env.
+  Engine `anthropic` / `openai` only takes over while a key exists.
+- **Learning uploads (1.9.0):** `examples/file` streams the request body to
+  storage (`users/<id>/learning/<preset>/<example>.<ext>`); deleting the
+  example or preset removes it. Analysis waits for running jobs and renders
+  (`waitForIdleWorker`, up to 6 h).
 - **MCP (1.7.0):** `/api/mcp`, stateless Streamable HTTP with JSON answers,
   bearer token from Settings (sha256 in `AppSetting` `mcpTokenHash`). Tools
   call the app's own API on 127.0.0.1, so it needs SINGLE_USER. Umbrel's

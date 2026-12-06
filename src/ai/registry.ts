@@ -72,6 +72,11 @@ function chooseAIProvider(): { provider: AIProvider; fallback: AIProvider } {
   const anthropic = new AnthropicProvider();
   const ollama = new OllamaProvider();
 
+  // Claude or ChatGPT chosen in Settings > AI server, with a key there.
+  const engine = currentEngine();
+  if (engine === 'anthropic' && anthropic.isConfigured()) return { provider: anthropic, fallback };
+  if (engine === 'openai' && openai.isConfigured()) return { provider: openai, fallback };
+
   switch (env.AI_PROVIDER) {
     case 'openai':
       return { provider: openai.isConfigured() ? openai : fallback, fallback };

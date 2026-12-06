@@ -6,6 +6,7 @@ import { json, parseBody, route } from '@/lib/api';
 import { toJson } from '@/lib/json';
 import { FACTORS, NEURON_MAX, NEURON_MIN, neuronsOf } from '@/services/learning';
 import { SCORE_FACTOR_LABELS } from '@/types';
+import { getStorage } from '@/storage';
 
 export const runtime = 'nodejs';
 
@@ -79,5 +80,7 @@ export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
 export const DELETE = route<{ id: string }>(async ({ user, params }) => {
   const profile = await owned(params.id, user.id);
   await prisma.learningProfile.delete({ where: { id: profile.id } });
+  // Uploaded example videos live in storage, not in the table.
+  await getStorage().deletePrefix(`users/${user.id}/learning/${profile.id}/`).catch(() => 0);
   return json({ deleted: true });
 });

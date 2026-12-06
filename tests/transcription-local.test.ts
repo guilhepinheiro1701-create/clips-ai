@@ -7,7 +7,7 @@
  * timings, which is what the karaoke captions are built from. A stub binary
  * exercises exactly that, without a 574 MB download.
  */
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import path from 'node:path';
 import { resetEnvCache } from '@/lib/env';
 import { LocalWhisperProvider } from '@/ai/providers/transcription-local';
@@ -181,6 +181,19 @@ describe('local whisper.cpp transcription', () => {
     it('asks whisper.cpp to print progress at all', async () => {
       const args = await argsUsedBy(() => new LocalWhisperProvider().transcribe(request));
       expect(args).toContain('-pp');
+    });
+
+    it('falls back to the CPU with the card hidden when the card is out of memory', async () => {
+      process.env.FAKE_WHISPER_GPU_OOM = '1';
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      try {
+        const args = await argsUsedBy(() => new LocalWhisperProvider().transcribe(request));
+        expect(args).toContain('-ng');
+        expect(warn).toHaveBeenCalledWith(expect.stringMatching(/GPU failed .*out of memory/));
+      } finally {
+        delete process.env.FAKE_WHISPER_GPU_OOM;
+        warn.mockRestore();
+      }
     });
 
     it('asks for detection when the language is auto: whisper.cpp would assume English', async () => {

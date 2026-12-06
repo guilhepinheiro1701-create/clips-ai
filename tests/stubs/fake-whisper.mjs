@@ -29,6 +29,14 @@ if (process.env.FAKE_WHISPER_ARGS_OUT) {
   writeFileSync(process.env.FAKE_WHISPER_ARGS_OUT, JSON.stringify(argv));
 }
 
+// A full graphics card: out of memory whenever CUDA can see one, even with
+// -ng, as the real build does; only a hidden card means the CPU.
+if (process.env.FAKE_WHISPER_GPU_OOM && process.env.CUDA_VISIBLE_DEVICES !== '') {
+  console.error('ggml_backend_cuda_buffer_type_alloc_buffer: allocating 70.00 MiB on device 0: cudaMalloc failed: out of memory');
+  console.error('whisper_kv_cache_init: failed to allocate memory for the kv cache');
+  process.exit(10);
+}
+
 const out = flag('-of');
 if (!out) {
   console.error('fake-whisper: no -of given');

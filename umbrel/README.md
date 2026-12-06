@@ -94,7 +94,7 @@ Na raiz do projeto, para usar os modelos do whisper que já estão em
 `.local-ai/models`:
 
 ```powershell
-docker build --platform linux/amd64 --target umbrel --build-context models=.local-ai/models -t clipforge-umbrel:1.8.0 .
+docker build --platform linux/amd64 --target umbrel --build-context models=.local-ai/models -t clipforge-umbrel:1.9.1 .
 ```
 
 Sem `--build-context`, o build baixa os modelos (cerca de 575 MB) do Hugging
@@ -119,11 +119,11 @@ docker run -d --name clips-tunel --network host -v "$HOME/.ssh/umbrel_claude:/k:
 ```
 
 ```powershell
-docker tag clipforge-umbrel:1.8.0 localhost:5000/clipforge:1.8.0
+docker tag clipforge-umbrel:1.9.1 localhost:5000/clipforge:1.9.1
 ```
 
 ```powershell
-docker push localhost:5000/clipforge:1.8.0
+docker push localhost:5000/clipforge:1.9.1
 ```
 
 ```powershell
