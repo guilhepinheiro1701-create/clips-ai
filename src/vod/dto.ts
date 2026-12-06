@@ -15,6 +15,8 @@ export function toStreamDto(state: VodState) {
     durationSec: state.info.durationSec,
     mode: state.mode,
     chapters: state.info.chapters,
+    /** Long mode: what the streamer was doing, in order (vod/activities.ts). */
+    activities: state.activities ?? [],
     chat: state.chat
       ? { available: state.chat.available, messages: state.chat.messages, method: state.chat.method, reason: state.chat.reason }
       : null,

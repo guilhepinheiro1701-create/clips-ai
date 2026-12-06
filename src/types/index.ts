@@ -387,6 +387,22 @@ export interface ProcessingOptions {
   rangeEndSec?: number | null;
   /** Put the clip's hook on screen over its first seconds. */
   headline?: boolean;
+  /** Clips scoring under this (0-100) are dropped; the best one is always kept. */
+  minScore?: number;
+  /** A learning preset's multipliers for the live-stream factors (vod/analyze.ts streamScore). */
+  streamNeurons?: Partial<Record<string, number>>;
+  /** How hard auto-zoom punches in (lib/preset-params.ts); 'normal' when unset. */
+  zoomStrength?: 'off' | 'subtle' | 'normal' | 'strong';
+  /** Long videos from a live (learning preset parameters). */
+  long?: {
+    minMin?: number;
+    maxMin?: number;
+    perActivity?: number;
+    minActivityMin?: number;
+    skipOpening?: boolean;
+    skipClosing?: boolean;
+    skipBreaks?: boolean;
+  };
 }
 
 export const DEFAULT_PROCESSING_OPTIONS: ProcessingOptions = {

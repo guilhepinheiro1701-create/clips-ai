@@ -218,4 +218,6 @@ export interface VodState {
   quality?: { selector: string; height: number | null } | null;
   /** What the AI saw when it watched the stream (vod/watch.ts). */
   watch?: { stepSec: number; frames: Array<{ t: number; interest: number; tag: string; kind: string | null }> } | null;
+  /** Long mode: the map of the live — opening, react, each game, closing (vod/activities.ts). */
+  activities?: Array<{ start: number; end: number; kind: string; name: string; source: string }>;
 }

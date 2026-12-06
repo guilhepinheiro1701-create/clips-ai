@@ -22,15 +22,22 @@ import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
 import { fromJsonOr, toJson } from '@/lib/json';
 import { clamp, round } from '@/lib/utils';
-import { SCORE_FACTOR_LABELS, type ProcessingOptions } from '@/types';
+import { SCORE_FACTOR_LABELS, STREAM_SCORE_FACTORS, type ProcessingOptions } from '@/types';
 import { resolveAIProvider, resolveTranscriptionProvider } from '@/ai/registry';
 import { unloadOllamaModel } from '@/ai/providers/ollama';
 import { fetchRemoteMetadata, runYtDlp } from '@/video/ytdlp';
 import { runCommand } from '@/video/process';
 import { getStorage } from '@/storage';
 import type { ClipExamples } from '@/ai/taste';
+import { readPresetParams, type PresetParams } from '@/lib/preset-params';
 
 export const FACTORS = Object.keys(SCORE_FACTOR_LABELS) as Array<keyof typeof SCORE_FACTOR_LABELS>;
+/**
+ * Every neuron a preset has: the clip factors the AI rates examples on, and
+ * the live-stream signals (chat, voice, the AI watching), which only a live
+ * has and which are set by hand.
+ */
+export const NEURON_FACTORS: string[] = [...FACTORS, ...STREAM_SCORE_FACTORS];
 
 /** The part of a long video that is listened to: enough to know its style. */
 const LISTEN_SEC = 20 * 60;
@@ -62,6 +69,7 @@ export function learnedNeurons(examples: ExampleLike[]): Record<string, number> 
     return xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null;
   };
   const out: Record<string, number> = {};
+  for (const f of STREAM_SCORE_FACTORS) out[f] = 1;
   for (const f of FACTORS) {
     const want = mean('want', f);
     const avoid = mean('avoid', f);
@@ -84,7 +92,7 @@ export function neuronsOf(profile: { overrides: unknown; examples: ExampleLike[]
   const values = { ...learned };
   const overridden: string[] = [];
   for (const [f, v] of Object.entries(overrides)) {
-    if (FACTORS.includes(f as (typeof FACTORS)[number]) && Number.isFinite(v)) {
+    if (NEURON_FACTORS.includes(f) && Number.isFinite(v)) {
       values[f] = round(clamp(v, NEURON_MIN, NEURON_MAX), 2);
       overridden.push(f);
     }
@@ -95,8 +103,12 @@ export function neuronsOf(profile: { overrides: unknown; examples: ExampleLike[]
 /** A project's options with the preset's neurons applied to its score weights. */
 export function applyNeurons(options: ProcessingOptions, neurons: Record<string, number>): ProcessingOptions {
   const weights = { ...options.weights } as Record<string, number>;
-  for (const [f, m] of Object.entries(neurons)) if (typeof weights[f] === 'number') weights[f] = round(weights[f] * m, 4);
-  return { ...options, weights: weights as ProcessingOptions['weights'] };
+  const streamNeurons: Record<string, number> = {};
+  for (const [f, m] of Object.entries(neurons)) {
+    if (typeof weights[f] === 'number') weights[f] = round(weights[f] * m, 4);
+    else if ((STREAM_SCORE_FACTORS as readonly string[]).includes(f)) streamNeurons[f] = m;
+  }
+  return { ...options, weights: weights as ProcessingOptions['weights'], streamNeurons };
 }
 
 export interface PresetForJudge {
@@ -125,6 +137,13 @@ export async function presetForRun(profileId: string | null | undefined, userId:
     examples: { kept: pick('want'), rejected: pick('avoid') },
     neurons: neuronsOf(profile).values,
   };
+}
+
+/** A preset's generation parameters, or none when it is gone (or not set). */
+export async function presetParamsFor(profileId: string | null | undefined, userId: string): Promise<PresetParams> {
+  if (!profileId) return {};
+  const profile = await prisma.learningProfile.findFirst({ where: { id: profileId, userId }, select: { params: true } });
+  return readPresetParams(profile?.params);
 }
 
 // --- Analysis ---------------------------------------------------------------

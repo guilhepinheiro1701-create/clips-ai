@@ -659,6 +659,8 @@ model LearningProfile {
   summary   String?
   /// Factor -> multiplier set by hand; wins over the learned value.
   overrides Json?
+  /// Generation parameters (lib/preset-params.ts): clip length, zoom, long-video rules.
+  params    Json?
   examples  LearningExample[]
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt

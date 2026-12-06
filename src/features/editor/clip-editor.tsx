@@ -80,6 +80,7 @@ import { DEFAULT_AUDIO_SETTINGS, resolveAudioSettings } from '@/lib/audio-settin
 import { useKeyboardShortcuts, SHORTCUTS } from './use-keyboard-shortcuts';
 import { useAsync } from '@/hooks/use-async';
 import { api, describeError } from '@/lib/client/api';
+import { PremiereButton } from '@/components/common/premiere-button';
 import { copyText } from '@/lib/client/clipboard';
 import { downloadUrl, localFileUrl } from '@/lib/client/media';
 import {
@@ -555,6 +556,8 @@ export function ClipEditor({ clipId }: { clipId: string }) {
           <Save className="size-4" />
           Save
         </Button>
+
+        <PremiereButton clipId={clipId} size="default" onImported={() => void load()} />
 
         {isRendered ? (
           <Button variant="gradient" loading={exportClip.pending} onClick={() => void exportClip.run()}>

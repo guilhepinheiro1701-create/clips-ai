@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { PremiereButton } from '@/components/common/premiere-button';
 import { Progress } from '@/components/ui/progress';
 import {
   DropdownMenu,
@@ -225,7 +226,8 @@ export function ClipCard({
             <p className="line-clamp-2 text-[11px] leading-relaxed text-destructive">{clip.errorMessage}</p>
           )}
 
-          <div className="mt-auto flex items-center gap-1.5 pt-1">
+          <div className="mt-auto space-y-1.5 pt-1">
+            <div className="flex items-center gap-1.5">
             {isRendered ? (
               <Button
                 size="sm"
@@ -311,6 +313,8 @@ export function ClipCard({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+          </div>
+            <PremiereButton clipId={clip.id} className="w-full" label="Edit in Premiere Pro" onImported={onChanged} />
           </div>
         </div>
       </article>

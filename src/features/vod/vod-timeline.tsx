@@ -39,6 +39,15 @@ export interface ClipOnStream {
 }
 
 const CHAPTER_TONES = ['bg-muted', 'bg-muted/50'];
+const ACTIVITY_TONES: Record<string, string> = {
+  opening: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  closing: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  break: 'bg-muted/40 text-muted-foreground',
+  game: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  react: 'bg-amber-500/15 text-amber-700 dark:text-amber-300',
+  chatting: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  other: 'bg-muted text-muted-foreground',
+};
 
 export function VodTimeline({
   projectId,
@@ -220,6 +229,20 @@ export function VodTimeline({
               </AreaChart>
             </ChartContainer>
 
+            {stream.activities.length > 0 && (
+              <div className="ml-8 mr-2 flex h-6 overflow-hidden rounded-md text-[11px]" aria-label="Map of the live">
+                {stream.activities.map((a) => (
+                  <div
+                    key={`${a.start}-${a.name}`}
+                    className={cn('truncate border-r border-background px-1.5 font-medium leading-6', ACTIVITY_TONES[a.kind] ?? ACTIVITY_TONES.other)}
+                    style={{ width: `${((a.end - a.start) / stream.durationSec) * 100}%` }}
+                    title={`${a.name} · ${formatStreamTime(a.start)}–${formatStreamTime(a.end)}`}
+                  >
+                    {a.name}
+                  </div>
+                ))}
+              </div>
+            )}
             {stream.chapters.length > 0 && (
               <div className="ml-8 mr-2 flex h-6 overflow-hidden rounded-md text-[11px]" aria-label="Chapters">
                 {stream.chapters.map((c, i) => (

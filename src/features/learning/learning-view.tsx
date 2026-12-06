@@ -20,6 +20,8 @@ import { api } from '@/lib/client/api';
 import { useAsync } from '@/hooks/use-async';
 import { cn } from '@/lib/utils';
 import { NetworkView, type NetExample, type NetFactor } from './network-view';
+import { ParamsCard } from './params-card';
+import type { PresetParams } from '@/lib/preset-params';
 
 interface PresetSummary {
   id: string;
@@ -34,6 +36,7 @@ interface Preset {
   name: string;
   kind: string;
   summary: string | null;
+  params: PresetParams;
   factors: NetFactor[];
   examples: Array<
     NetExample & { type: string; sourceUrl: string | null; excerpt: string | null; error: string | null; createdAt: string }
@@ -293,6 +296,14 @@ function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () =
           </div>
         </CardContent>
       </Card>
+
+      <ParamsCard
+        key={preset.id}
+        presetId={id}
+        kind={preset.kind}
+        params={preset.params ?? {}}
+        onSaved={(params) => setPreset((p) => (p ? { ...p, params } : p))}
+      />
 
       <Card>
         <CardHeader className="pb-4">

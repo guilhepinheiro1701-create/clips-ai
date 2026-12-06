@@ -49,7 +49,8 @@ import { readVodState, vodBounds } from '@/vod/state';
 import { analyzeStream } from '@/vod/analyze';
 import { frameGrabber } from '@/vod/frames';
 import { describeLearned, feedbackService } from '@/services/feedback';
-import { applyNeurons, presetForRun } from '@/services/learning';
+import { applyNeurons, presetForRun, presetParamsFor } from '@/services/learning';
+import { applyPresetParams } from '@/lib/preset-params';
 import { refreshEngine } from '@/ai/engine';
 import type { ContentBrief } from '@/ai/brief';
 import { autoShortsCount } from '@/vod/moments';
@@ -81,10 +82,16 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
   if (!project.video) throw new AppError('not_found', 'This project has no video attached.');
 
   const video = project.video;
-  const options: ProcessingOptions = {
+  // A learning preset's generation parameters (clip length, zoom, long-video
+  // rules) sit on top of what the project chose.
+  const projectOptions: ProcessingOptions = {
     ...DEFAULT_PROCESSING_OPTIONS,
     ...((project.options as Partial<ProcessingOptions>) ?? {}),
   };
+  const options = applyPresetParams(
+    projectOptions,
+    await presetParamsFor(projectOptions.learningPreset, project.userId).catch(() => ({})),
+  );
 
   await prisma.project.update({
     where: { id: project.id },

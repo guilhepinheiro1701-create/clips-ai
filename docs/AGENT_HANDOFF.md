@@ -165,6 +165,17 @@ recent normal:**
 - Edges are settled on breaths: `src/ai/edges.ts` (`settleEdges`,
   `skipLeadIn`).
 
+**Long mode: the map of the live** (`src/vod/activities.ts`)
+- Edges: Twitch chapters, lasting changes of look or loudness
+  (`activityCuts`, at least `minActivityMin`), and dead air of 2 min or
+  more (a break). The first stretch, if it ends within 15 min, is the
+  opening; the last, the closing.
+- Names: chapter title, else the AI's watch tags, else one contact sheet
+  per stretch shown to a vision model (`nameActivities`, kept scan copy).
+- Periods are cut at activity edges, skip opening/closing/breaks by
+  default, and each activity gets its best period before any gets a
+  second (`perActivity` caps it).
+
 ## Running and testing
 
 ```bash
@@ -344,6 +355,23 @@ measurements; this is what an agent needs on top of it.
     detection runs on 320 px frames at 5 fps, ffmpeg decodes with -hwaccel
     auto, and a stalled ffmpeg (no progress for 3 min) is stopped and retried
     on libx264. MCP get_project / get_transcript paging fixed.
+12. 1.11: "Edit in Premiere Pro" button (Pr mark) on every clip card and in
+    the editor, with an import button beside it: the sequence exported from
+    Premiere as Final Cut Pro XML (POST /api/clips/:id/timeline) updates the
+    clip's edges, its cuts (as pauses) and its zoom (Scale keyframes on the
+    framed layer become the zoom plan), and is recorded as a trim and a keep
+    for learning (lib/xmeml-import.ts, services/premiere-import.ts; the
+    package's source offset is kept in editorState.premiere). Learning
+    presets have generation params (LearningProfile.params,
+    lib/preset-params.ts: clip lengths, count, min score, zoom strength,
+    intensity, captions, and for long videos minutes, per-activity cap,
+    minimum activity length, skip opening/closing/breaks), and the stream
+    score factors are neurons too (streamNeurons). Long mode maps the live
+    into activities (vod/activities.ts): opening > react > each game >
+    breaks > closing, from chapters, activity edges, dead air and what the
+    AI saw, with a vision model naming unnamed stretches from a contact
+    sheet; periods never span two activities, are named after theirs, and
+    the map is drawn above the chart.
 
 ## Open items (in rough order of value)
 

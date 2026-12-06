@@ -9,7 +9,9 @@ import { stat } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/db';
-import { route } from '@/lib/api';
+import { json, route } from '@/lib/api';
+import { errors } from '@/lib/errors';
+import { importPremiereEdit, MAX_XML_BYTES } from '@/services/premiere-import';
 import { AppError } from '@/lib/errors';
 import { env } from '@/lib/env';
 import { fromJsonOr } from '@/lib/json';
@@ -88,4 +90,17 @@ export const GET = route<{ id: string }>(async ({ req, user, params }) => {
       'content-disposition': `attachment; filename="${encodeURIComponent(name)}.xml"`,
     },
   });
+});
+
+/**
+ * The timeline back from the editor: the sequence exported from Premiere Pro
+ * as Final Cut Pro XML, as the raw body (services/premiere-import).
+ */
+export const POST = route<{ id: string }>(async ({ req, user, params }) => {
+  const length = Number(req.headers.get('content-length') ?? 0);
+  if (length > MAX_XML_BYTES) throw errors.validation('This XML is too large to be one clip’s timeline.');
+  const xml = await req.text();
+  if (!xml.trim()) throw errors.validation('Send the XML exported from Premiere Pro (File > Export > Final Cut Pro XML).');
+  if (xml.length > MAX_XML_BYTES) throw errors.validation('This XML is too large to be one clip’s timeline.');
+  return json(await importPremiereEdit(params.id, user.id, xml));
 });

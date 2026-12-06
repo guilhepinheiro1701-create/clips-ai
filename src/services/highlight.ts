@@ -463,8 +463,13 @@ export class HighlightService {
       options.clipCount === 'auto' ? autoClipCount(videoDurationSec) : Number(options.clipCount) || 5;
     const preset = SELECTION_PRESETS[options.intensity] ?? SELECTION_PRESETS.balanced;
 
-    const picked = selectClips(candidates, { limit, ...preset });
+    // A learning preset may set its own score floor.
+    const picked = selectClips(candidates, { limit, ...preset, ...(options.minScore !== undefined ? { minScore: options.minScore } : {}) });
     let selected = picked.selected;
+    if (!selected.length && options.minScore !== undefined && candidates.length) {
+      // The floor never leaves a video with nothing: the best clip stays.
+      selected = [[...candidates].sort((a, b) => b.score.total - a.score.total)[0]];
+    }
     const rejected = picked.rejected;
     if (discovery) discovery.selected = selected.filter((c) => c.origin === 'ai').length;
 

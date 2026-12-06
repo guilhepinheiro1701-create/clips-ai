@@ -598,7 +598,7 @@ function buildCandidate(
     .filter((s) => s.end > p.peak - 12 && s.start < p.peak + 8)
     .map((s) => s.text)
     .join(' ');
-  const base = streamScore(p.moment, transcriptScore, verdict, input.state.mode, streamerCallStrength(nearPeak));
+  const base = streamScore(p.moment, transcriptScore, verdict, input.state.mode, streamerCallStrength(nearPeak), input.options.streamNeurons);
   // The kind: the AI's when it named one, the signals' otherwise. A moment
   // that clearly is one of the ideal kinds edges up; one that is none of
   // them edges down — "something happened" is not yet a clip.
@@ -703,7 +703,10 @@ export function streamScore(
   verdict: MomentVerdict | null,
   mode: VodMode,
   streamerCall = 0,
+  /** A learning preset's multipliers for the stream factors (1 = as below). */
+  neurons: Partial<Record<string, number>> = {},
 ): ScoreBreakdown {
+  const w = (key: string, base: number) => base * Math.min(2.5, Math.max(0.25, neurons[key] ?? 1));
   const sig = m.signals;
   const clipViews = sig.viewerClipViews ?? 0;
   const stream = {
@@ -721,26 +724,39 @@ export function streamScore(
     ...(verdict ? { aiVerdict: round(verdict.score, 4) } : {}),
   };
   const transcriptNorm = Math.max(0, (transcript.total - 20) / 79);
-  let crowd =
-    0.42 * m.strength +
-    0.13 * stream.chatReaction +
-    0.08 * stream.clipRequests +
-    0.08 * stream.voiceEnergy +
-    0.11 * Math.max(stream.chatSurge, stream.crowdConsensus) +
-    0.1 * stream.viewerClips +
-    0.05 * stream.streamerCall +
-    0.03 * stream.screenAction +
-    0.05 * stream.sustained +
-    0.05 * stream.voiceTone +
+  const surge = Math.max(w('chatSurge', 0.11) * stream.chatSurge, w('crowdConsensus', 0.11) * stream.crowdConsensus);
+  const terms = [
+    w('chatReaction', 0.13) * stream.chatReaction,
+    w('clipRequests', 0.08) * stream.clipRequests,
+    w('voiceEnergy', 0.08) * stream.voiceEnergy,
+    surge,
+    w('viewerClips', 0.1) * stream.viewerClips,
+    w('streamerCall', 0.05) * stream.streamerCall,
+    w('screenAction', 0.03) * stream.screenAction,
+    w('sustained', 0.05) * stream.sustained,
+    w('voiceTone', 0.05) * stream.voiceTone,
     // The AI's eye counts like a second pair of viewers: strong when sure.
-    0.12 * Math.max(0, ((stream as { aiWatch?: number }).aiWatch ?? 0) - 0.4) / 0.6;
+    (w('aiWatch', 0.12) * Math.max(0, ((stream as { aiWatch?: number }).aiWatch ?? 0) - 0.4)) / 0.6,
+  ];
+  // Neurons shift the balance between the signals, not the overall level:
+  // the weights are scaled back to the sum they had.
+  const baseSum = 0.42 + 0.13 + 0.08 + 0.08 + 0.11 + 0.1 + 0.05 + 0.03 + 0.05 + 0.05 + 0.12;
+  const tunedSum =
+    0.42 +
+    [
+      w('chatReaction', 0.13), w('clipRequests', 0.08), w('voiceEnergy', 0.08),
+      Math.max(w('chatSurge', 0.11), w('crowdConsensus', 0.11)), w('viewerClips', 0.1), w('streamerCall', 0.05),
+      w('screenAction', 0.03), w('sustained', 0.05), w('voiceTone', 0.05), w('aiWatch', 0.12),
+    ].reduce((a, b) => a + b, 0);
+  let crowd = (0.42 * m.strength + terms.reduce((a, b) => a + b, 0)) * (baseSum / tunedSum);
   // Mostly alerts and raid spam: the crowd was cheering the channel, not this.
   crowd *= 1 - 0.6 * Math.min(1, Math.max(0, ((sig.noiseShare ?? 0) - 0.2) / 0.5));
   // Viewers clipping it, or the streamer calling it, is worth something even
   // when chat was slow — a small chat can still have a great moment.
   crowd = Math.max(crowd, 0.55 * stream.viewerClips, 0.35 * stream.streamerCall);
+  const verdictW = w('aiVerdict', 0.35);
   const blended = verdict
-    ? 0.45 * crowd + 0.35 * verdict.score + 0.2 * transcriptNorm
+    ? (0.45 * crowd + verdictW * verdict.score + 0.2 * transcriptNorm) / (0.65 + verdictW)
     : mode === 'long'
       ? 0.6 * crowd + 0.4 * transcriptNorm
       : 0.72 * crowd + 0.28 * transcriptNorm;

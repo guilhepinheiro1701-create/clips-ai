@@ -43,6 +43,7 @@ import { downloadVodScan, downloadVodSections, vodFormats } from '@/vod/source';
 import { buildTimeline, estimateChatLag, robustZ, smooth } from '@/vod/timeline';
 import { autoShortsCount, findShortsMoments, hypeCurve } from '@/vod/moments';
 import { autoLongCount, findLongPeriods } from '@/vod/periods';
+import { activityAt, describeMap, nameActivities } from '@/vod/activities';
 import { chooseQuality, planSections, stitchSections } from '@/vod/sections';
 import { readVodState, vodBounds } from '@/vod/state';
 import type { ChatMessage, VodChapter, VodChart, VodState, VodTimeline } from '@/vod/types';
@@ -227,6 +228,8 @@ async function runChatAndScan(input: VodStepsInput, prefetch: ScanPrefetch | nul
     const state = await loadState(videoId);
     // Started before the chat step (see runVodSteps); usually done by now.
     const pending = prefetch ?? prefetchScan(state, ctx.signal);
+    // Long mode keeps the scan copy until the activities of the live are named.
+    let keepScan: string | null = null;
     try {
       let loudness: number[] | null = null;
       let voice: { bright: number[]; bursts: number[]; voiced: number[] } | null = null;
@@ -316,7 +319,8 @@ async function runChatAndScan(input: VodStepsInput, prefetch: ScanPrefetch | nul
             }
           }
         }
-        await rm(scan.path, { force: true });
+        if (state.mode === 'long' && scan.hasVideo) keepScan = scan.path;
+        else await rm(scan.path, { force: true });
       } catch (err) {
         if (ctx.signal.aborted) throw err;
         if (!state.chat?.available) {
@@ -354,6 +358,8 @@ async function runChatAndScan(input: VodStepsInput, prefetch: ScanPrefetch | nul
               lagSec: lag.lagSec,
               chapters: state.info.chapters,
               messages,
+              rules: options.long,
+              tags: state.watch?.frames.map((f) => ({ t: f.t, tag: f.tag })),
             })
           : findShortsMoments(timeline, {
               ...bounds,
@@ -364,6 +370,23 @@ async function runChatAndScan(input: VodStepsInput, prefetch: ScanPrefetch | nul
               viewerClips: state.viewerClips ?? [],
               watch: state.watch ?? null,
             });
+      if ('activities' in found && found.activities.length) {
+        let activities = found.activities;
+        // Name what the signals could not, with a model that can see.
+        if (keepScan && options.aiWatch !== false && activities.some((a) => a.source === 'signals' || a.source === 'watch')) {
+          const { provider } = resolveAIProvider();
+          const sees = provider.id !== 'heuristic' && (await provider.supportsVision().catch(() => false));
+          if (sees) activities = await nameActivities(provider, keepScan, activities, { signal: ctx.signal });
+        }
+        state.activities = activities;
+        // Periods take the name of the activity they belong to.
+        for (const m of found.moments) {
+          if (m.chapter) continue;
+          const a = activityAt(activities, (m.start + m.end) / 2);
+          if (a && a.kind !== 'other') m.label = a.name;
+        }
+        await logJob(ctx.jobId, 'info', `Map of the live: ${describeMap(activities)}.`, 'vod_scan');
+      }
       state.moments = found.moments;
       state.chart = chartFrom(timeline, lag.lagSec, state.info.chapters, 600, state.watch ?? null);
       await saveState(videoId, state);
@@ -388,6 +411,7 @@ async function runChatAndScan(input: VodStepsInput, prefetch: ScanPrefetch | nul
       );
       await report(1);
     } finally {
+      if (keepScan) await rm(keepScan, { force: true }).catch(() => {});
       // The prefetch's folder is the caller's to remove; one made here is ours.
       if (!prefetch) {
         await pending.result.catch(() => undefined);

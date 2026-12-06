@@ -274,6 +274,15 @@ export const TOOLS: Tool[] = [
     ),
     run: async (a) => call('PATCH', `/api/learning/${a.preset_id}`, { overrides: { [String(a.factor)]: a.value ?? null } }),
   },
+  {
+    name: 'set_preset_params',
+    description:
+      'Set a preset\'s generation parameters, replacing the ones it has ({} clears them). Keys: clipMinSec, clipMaxSec, maxClips, minScore (0-95), ' +
+      'zoomStrength (off|subtle|normal|strong), intensity (strict|balanced|broad), captions, headline; for long videos from a live: ' +
+      'longMinMin, longMaxMin, longPerActivity (1-4), minActivityMin, skipOpening, skipClosing, skipBreaks.',
+    inputSchema: obj({ preset_id: str('Preset id.'), params: { type: 'object', description: 'The parameters.' } }, ['preset_id', 'params']),
+    run: async (a) => call('PATCH', `/api/learning/${a.preset_id}`, { params: a.params }),
+  },
 ];
 
 // --- JSON-RPC --------------------------------------------------------------

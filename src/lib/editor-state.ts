@@ -26,6 +26,11 @@ export interface EditorState {
   captionsOff?: boolean;
   /** This clip renders without its auto zoom; the plan is kept, to switch back on. */
   autoZoomOff?: boolean;
+  /**
+   * The last Premiere round trip: where the package's source file starts in
+   * the clip's source (to read an edited XML back), and when it came back.
+   */
+  premiere?: { offset: number; exportedAt: string; importedAt?: string; pieces?: number } | null;
 }
 
 /** Whether a clip shows captions: its own switch first, then the project's. */

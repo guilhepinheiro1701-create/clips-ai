@@ -29,7 +29,7 @@ import { JobStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors';
-import { fromJsonOr } from '@/lib/json';
+import { fromJsonOr, toJson } from '@/lib/json';
 import { clipRemovals, outputDuration, remapCues, remapZoomKeyframes } from '@/lib/pauses';
 import { zoomAt } from '@/lib/zoom-curve';
 import { buildSrt } from '@/lib/captions/ass';
@@ -184,6 +184,14 @@ export async function buildEditorPackage(clipId: string, signal?: AbortSignal): 
 
     const zipPath = path.join(dir, 'package.zip');
     await writeZip(zipPath, entries);
+    // Remembered so the timeline can come back edited (services/premiere-import).
+    // Read again: the build takes minutes and the editor may have saved since.
+    const now = await prisma.clip.findUnique({ where: { id: clip.id }, select: { editorState: true } });
+    const current = fromJsonOr<EditorState>(now?.editorState, {});
+    await prisma.clip.update({
+      where: { id: clip.id },
+      data: { editorState: toJson({ ...current, premiere: { ...(current.premiere ?? {}), offset: from, exportedAt: new Date().toISOString() } }) },
+    });
     return { path: zipPath, filename: `${name}.zip`, cleanup };
   } catch (err) {
     await cleanup();

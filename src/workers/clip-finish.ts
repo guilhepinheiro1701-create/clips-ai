@@ -16,8 +16,9 @@ import { insideRegion, type FacecamRegion } from '@/video/facecam';
 import { planReframe } from '@/video/reframe';
 import { sampleAudioEnergy } from '@/video/audio-energy';
 import { CommandCancelledError } from '@/video/process';
-import { planAutoZoom, type ZoomPlan } from '@/ai/zoom';
+import { planAutoZoom, type ZoomPlan, type ZoomStyle } from '@/ai/zoom';
 import { autoZoomEnabled } from '@/lib/user-settings';
+import { ZOOM_STRENGTH_SCALE } from '@/lib/preset-params';
 import type { nicheProfile } from '@/ai/niche';
 import { DEFAULT_CAM_SHARE, layoutSupported } from '@/lib/layout';
 import { fromJsonOr } from '@/lib/json';
@@ -100,7 +101,7 @@ export async function frameClip(input: {
   // Plan the punch-ins from the clip's own loudness. Failing here costs the
   // zoom, not the clip, so it never takes the render down with it.
   let autoZoom: ZoomPlan | null = null;
-  if (profile && options.autoZoom !== false && (await autoZoomEnabled(input.userId))) {
+  if (profile && options.autoZoom !== false && options.zoomStrength !== 'off' && (await autoZoomEnabled(input.userId))) {
     try {
       const envelope = await sampleAudioEnergy({
         filePath: localPath,
@@ -112,7 +113,7 @@ export async function frameClip(input: {
         start: clip.start,
         end: clip.end,
         envelope: { ...envelope, startSec: clip.start },
-        style: profile.zoom,
+        style: scaleZoom(profile.zoom, ZOOM_STRENGTH_SCALE[options.zoomStrength ?? 'normal']),
         sceneCuts: input.scenes.map((s) => s.start),
       });
       if (planned.keyframes.length) autoZoom = planned;
@@ -174,4 +175,15 @@ export async function thumbnailClip(input: {
     await prisma.clip.update({ where: { id: clip.id }, data: { status: ClipStatus.READY } });
     await input.noteDegraded(`Thumbnail generation failed for one clip: ${(err as Error).message}`);
   }
+}
+
+/** A zoom style made gentler (scale < 1) or harder (> 1): how far it punches in, and how often. */
+export function scaleZoom(style: ZoomStyle, scale: number): ZoomStyle {
+  if (scale === 1) return style;
+  return {
+    ...style,
+    maxZoom: 1 + (style.maxZoom - 1) * scale,
+    maxCoverage: Math.min(0.6, style.maxCoverage * Math.max(0.5, scale)),
+    minGapSec: style.minGapSec / Math.max(0.5, scale),
+  };
 }

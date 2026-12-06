@@ -1,5 +1,7 @@
 /** Learning presets (services/learning.ts): list and create. */
 import { z } from 'zod';
+import { presetParamsSchema } from '@/lib/preset-params';
+import { toJson } from '@/lib/json';
 import { prisma } from '@/lib/db';
 import { json, parseBody, route } from '@/lib/api';
 import { neuronsOf } from '@/services/learning';
@@ -9,6 +11,7 @@ export const runtime = 'nodejs';
 const createSchema = z.object({
   name: z.string().trim().min(1).max(80),
   kind: z.enum(['shorts', 'long', 'any']).default('any'),
+  params: presetParamsSchema.optional(),
 });
 
 export const GET = route(async ({ user }) => {
@@ -36,6 +39,7 @@ export const GET = route(async ({ user }) => {
 
 export const POST = route(async ({ req, user }) => {
   const body = await parseBody(req, createSchema);
-  const profile = await prisma.learningProfile.create({ data: { userId: user.id, ...body } });
+  const { params, ...rest } = body;
+  const profile = await prisma.learningProfile.create({ data: { userId: user.id, ...rest, ...(params ? { params: toJson(params) } : {}) } });
   return json({ profile }, { status: 201 });
 });

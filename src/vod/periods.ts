@@ -24,6 +24,8 @@ import { hypeCurve, sampleChat } from './moments';
 import { signatureDistance } from './scan';
 import { REACTION_KINDS } from './types';
 import { REACTION_WEIGHTS } from './reactions';
+import { mapActivities, activityAt, type StreamActivity } from './activities';
+import type { ProcessingOptions } from '@/types';
 
 export interface LongOptions {
   minSec: number;
@@ -32,6 +34,10 @@ export interface LongOptions {
   lagSec: number;
   chapters: VodChapter[];
   messages: ChatMessage[] | null;
+  /** The preset's rules for long videos (lib/preset-params.ts). */
+  rules?: ProcessingOptions['long'];
+  /** What the AI saw on screen, to name the activities. */
+  tags?: Array<{ t: number; tag: string }>;
 }
 
 /** Seconds per step of the coarse grid. */
@@ -56,7 +62,11 @@ export function autoLongCount(durationSec: number): number {
   return Math.max(2, Math.min(8, Math.round(durationSec / 3600)));
 }
 
-export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { moments: VodMoment[]; periods: Period[]; boundaries: number[] } {
+export function findLongPeriods(
+  timeline: VodTimeline,
+  options: LongOptions,
+): { moments: VodMoment[]; periods: Period[]; boundaries: number[]; activities: StreamActivity[] } {
+  const rules = options.rules ?? {};
   const steps = Math.max(1, Math.ceil(timeline.durationSec / STEP));
   const curve = hypeCurve(timeline, options.lagSec, options.chapters);
   const perStep = (series: number[] | null, reduce: 'mean' | 'max' = 'mean') =>
@@ -112,12 +122,46 @@ export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { 
   // Twitch; Kick sends none, and a game switch is not a one-minute flash, so
   // it is found on windows of several minutes. These are hard edges: no
   // period spans two activities.
-  const activityEdges = signature || loud ? activityCuts(signature, loud, Math.round(options.minSec / STEP)) : [];
+  // The preset can say how long a game has to last to count as its own
+  // activity; by default it is the shortest long video.
+  const activitySteps = Math.round((rules.minActivityMin ? rules.minActivityMin * 60 : options.minSec) / STEP);
+  const activityEdges = signature || loud ? activityCuts(signature, loud, activitySteps) : [];
   for (const at of activityEdges) cuts.set(at, 1);
   const activityOf = (step: number) => {
     let k = 0;
     for (const e of [...options.chapters.map((c) => Math.round(c.start / STEP)), ...activityEdges].sort((x, y) => x - y)) if (step >= e) k = e;
     return k;
+  };
+
+  // --- The map of the live: opening > react > game > … > closing ------------
+  const deadRuns: Array<{ start: number; end: number }> = [];
+  for (let i = 0; i < steps; i++) {
+    if (!dead[i]) continue;
+    let j = i;
+    while (j < steps && dead[j]) j++;
+    deadRuns.push({ start: i * STEP, end: Math.min(timeline.durationSec, j * STEP) });
+    i = j;
+  }
+  const activities = mapActivities({
+    durationSec: timeline.durationSec,
+    edges: [...options.chapters.map((c) => c.start), ...activityEdges.map((e) => e * STEP)],
+    dead: deadRuns,
+    chapters: options.chapters,
+    tags: options.tags,
+  });
+  // A period never spans two activities.
+  for (const a of activities) {
+    const at = Math.round(a.start / STEP);
+    if (at > 0 && at < steps) cuts.set(at, 1);
+  }
+  const skipped = (start: number, end: number) => {
+    const a = activityAt(activities, (start + end) / 2);
+    if (!a) return false;
+    return (
+      (a.kind === 'opening' && rules.skipOpening !== false) ||
+      (a.kind === 'closing' && rules.skipClosing !== false) ||
+      (a.kind === 'break' && rules.skipBreaks !== false)
+    );
   };
 
   // --- Periods: between boundaries, without the dead air ---------------------
@@ -153,7 +197,7 @@ export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { 
   const hypeThreshold = curve.sources.chat ? 1.4 : curve.sources.ai ? 1.8 : 2.2;
 
   const periods: Period[] = sized
-    .filter((p) => p.b - p.a >= minSteps * 0.8)
+    .filter((p) => p.b - p.a >= minSteps * 0.8 && !skipped(p.a * STEP, p.b * STEP))
     .map((p) => {
       const len = p.b - p.a;
       const reasons: string[] = [];
@@ -186,13 +230,14 @@ export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { 
         : 0.4 * sat(density, 1.2) + 0.2 * sat(lively, 0.15) + 0.2 * talking + 0.2 * lengthFit - 0.4 * deadShare;
       const mid = ((p.a + p.b) / 2) * STEP;
       const chapter = options.chapters.find((c) => mid >= c.start && mid < c.end);
+      const act = activityAt(activities, mid);
       return {
         start: p.a * STEP,
         end: Math.min(timeline.durationSec, p.b * STEP),
         score: round(score, 3),
-        label: chapter?.title ?? null,
+        label: chapter?.title ?? (act && act.kind !== 'other' ? act.name : null),
         reasons,
-        activity: activityOf(p.a),
+        activity: act ? Math.round(act.start / STEP) : activityOf(p.a),
       };
     })
     .sort((x, y) => y.score - x.score);
@@ -206,17 +251,19 @@ export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { 
   const best = periods[0]?.score ?? 0;
   const eligible = periods.filter((p, i) => i === 0 || (p.score >= (chat ? 0.45 : 0) && p.score >= best * (chat ? 0.6 : 0.45)));
   const chosen: typeof eligible = [];
-  const seen = new Set<number>();
+  const perActivity = new Map<number, number>();
+  const cap = rules.perActivity ?? Infinity;
+  const take = (p: (typeof eligible)[number]) => {
+    chosen.push(p);
+    perActivity.set(p.activity, (perActivity.get(p.activity) ?? 0) + 1);
+  };
   for (const p of eligible) {
     if (chosen.length >= options.target) break;
-    if (!seen.has(p.activity)) {
-      seen.add(p.activity);
-      chosen.push(p);
-    }
+    if (!perActivity.has(p.activity)) take(p);
   }
   for (const p of eligible) {
     if (chosen.length >= options.target) break;
-    if (!chosen.includes(p)) chosen.push(p);
+    if (!chosen.includes(p) && (perActivity.get(p.activity) ?? 0) < cap) take(p);
   }
   chosen.sort((x, y) => y.score - x.score);
 
@@ -246,7 +293,7 @@ export function findLongPeriods(timeline: VodTimeline, options: LongOptions): { 
     };
   });
 
-  return { moments, periods, boundaries: [...cuts.keys()].sort((x, y) => x - y).map((s) => s * STEP) };
+  return { moments, periods, boundaries: [...cuts.keys()].sort((x, y) => x - y).map((s) => s * STEP), activities };
 }
 
 // ---------------------------------------------------------------------------

@@ -4,8 +4,9 @@ import { prisma } from '@/lib/db';
 import { errors } from '@/lib/errors';
 import { json, parseBody, route } from '@/lib/api';
 import { toJson } from '@/lib/json';
-import { FACTORS, NEURON_MAX, NEURON_MIN, neuronsOf } from '@/services/learning';
-import { SCORE_FACTOR_LABELS } from '@/types';
+import { presetParamsSchema, readPresetParams } from '@/lib/preset-params';
+import { NEURON_FACTORS, NEURON_MAX, NEURON_MIN, neuronsOf } from '@/services/learning';
+import { factorLabel, STREAM_SCORE_FACTORS } from '@/types';
 import { getStorage } from '@/storage';
 
 export const runtime = 'nodejs';
@@ -15,6 +16,8 @@ const patchSchema = z.object({
   kind: z.enum(['shorts', 'long', 'any']).optional(),
   /** Factor -> multiplier; null for a factor goes back to the learned value. */
   overrides: z.record(z.string(), z.number().min(NEURON_MIN).max(NEURON_MAX).nullable()).optional(),
+  /** Generation parameters, replaced whole; {} clears them. */
+  params: presetParamsSchema.optional(),
 });
 
 async function owned(id: string, userId: string) {
@@ -33,10 +36,12 @@ function presetView(profile: Awaited<ReturnType<typeof owned>>) {
     name: profile.name,
     kind: profile.kind,
     summary: profile.summary,
+    params: readPresetParams(profile.params),
     updatedAt: profile.updatedAt,
-    factors: FACTORS.map((f) => ({
+    factors: NEURON_FACTORS.map((f) => ({
       key: f,
-      label: SCORE_FACTOR_LABELS[f],
+      label: factorLabel(f),
+      stream: (STREAM_SCORE_FACTORS as readonly string[]).includes(f),
       value: neurons.values[f],
       learned: neurons.learned[f],
       manual: neurons.overridden.includes(f),
@@ -60,19 +65,19 @@ export const GET = route<{ id: string }>(async ({ user, params }) => json({ pres
 
 export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
   const profile = await owned(params.id, user.id);
-  const { overrides, ...rest } = await parseBody(req, patchSchema);
+  const { overrides, params: generation, ...rest } = await parseBody(req, patchSchema);
   let nextOverrides: Record<string, number> | undefined;
   if (overrides) {
     nextOverrides = { ...((profile.overrides as Record<string, number> | null) ?? {}) };
     for (const [f, v] of Object.entries(overrides)) {
-      if (!FACTORS.includes(f as (typeof FACTORS)[number])) throw errors.validation(`Unknown factor "${f}".`);
+      if (!NEURON_FACTORS.includes(f)) throw errors.validation(`Unknown factor "${f}".`);
       if (v === null) delete nextOverrides[f];
       else nextOverrides[f] = v;
     }
   }
   await prisma.learningProfile.update({
     where: { id: profile.id },
-    data: { ...rest, ...(nextOverrides ? { overrides: toJson(nextOverrides) } : {}) },
+    data: { ...rest, ...(nextOverrides ? { overrides: toJson(nextOverrides) } : {}), ...(generation ? { params: toJson(generation) } : {}) },
   });
   return json({ preset: presetView(await owned(params.id, user.id)) });
 });

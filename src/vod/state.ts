@@ -30,7 +30,10 @@ export function vodBounds(mode: VodMode, options: ProcessingOptions): { minSec: 
   const target = options.clipCount === 'auto' ? null : Number(options.clipCount) || null;
   if (mode === 'long') {
     const preset = LONG_DURATION_PRESETS[options.longDurationPreset ?? '10-30'] ?? LONG_DURATION_PRESETS['10-30'];
-    return { minSec: preset.min, maxSec: preset.max, target };
+    // A learning preset may set the length in minutes (lib/preset-params.ts).
+    const minSec = options.long?.minMin ? options.long.minMin * 60 : preset.min;
+    const maxSec = Math.max(minSec + 60, options.long?.maxMin ? options.long.maxMin * 60 : preset.max);
+    return { minSec, maxSec, target };
   }
   const preset = DURATION_PRESETS[options.durationPreset] ?? DURATION_PRESETS['30-60'];
   // Stream Shorts run a little shorter at the bottom: a reaction clip can be
