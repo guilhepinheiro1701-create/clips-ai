@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { InteractiveHoverButton } from '@/components/magicui/interactive-hover-button';
 import { BlurFade } from '@/components/magicui/blur-fade';
 import { BorderBeam } from '@/components/magicui/border-beam';
-import { NumberTicker } from '@/components/magicui/number-ticker';
+import { AnimatedNumber } from '@/components/ui/animated-number';
 import { RainbowButton } from '@/components/magicui/rainbow-button';
 import { PipelineBeam } from './pipeline-beam';
 
@@ -97,8 +97,7 @@ export function LandingStats() {
       {STATS.map((s, i) => (
         <BlurFade key={s.label} delay={0.1 * i} inView className="text-center">
           <p className="text-4xl font-semibold tracking-tight sm:text-5xl">
-            {s.prefix}
-            <NumberTicker value={s.value} />
+            <AnimatedNumber value={s.value} prefix={s.prefix} countUp />
           </p>
           <p className="mt-2 text-sm text-muted-foreground">{s.label}</p>
         </BlurFade>

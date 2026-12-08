@@ -1,6 +1,7 @@
 // Vendored from Magic UI (MIT) — https://github.com/magicuidesign/magicui
 // Adapted: Tailwind v3 syntax, project imports. See src/components/magicui/LICENSE.
 import { cn } from "@/lib/utils"
+import { AnimatedNumber } from "@/components/ui/animated-number"
 
 interface AnimatedCircularProgressBarProps {
   max?: number
@@ -103,7 +104,7 @@ export function AnimatedCircularProgressBar({
         data-current-value={currentPercent}
         className="animate-in fade-in absolute inset-0 m-auto size-fit delay-[var(--delay)] duration-[var(--transition-length)] ease-linear"
       >
-        {currentPercent}
+        <AnimatedNumber value={currentPercent} />
       </span>
     </div>
   )

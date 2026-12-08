@@ -7,7 +7,7 @@
  * factor, used when a project picks the preset. See services/learning.ts.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Brain, FileVideo, Link2, Plus, RefreshCw, Trash2, Type } from 'lucide-react';
+import { Brain, FileVideo, Link2, Plus, RefreshCw, Sparkles, Trash2, Type } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -16,6 +16,11 @@ import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { PageHeader } from '@/components/common/page-header';
+import { EmptyState } from '@/components/common/empty-state';
+import { ConfirmDialog } from '@/components/common/confirm-dialog';
+import { AnimatedNumber } from '@/components/ui/animated-number';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Spinner } from '@/components/ui/spinner';
 import { api } from '@/lib/client/api';
 import { useAsync } from '@/hooks/use-async';
 import { cn } from '@/lib/utils';
@@ -99,27 +104,56 @@ export function LearningView() {
               </Button>
             </CardContent>
           </Card>
+          {presets === null &&
+            [0, 1, 2].map((i) => <Skeleton key={i} className="h-[66px] rounded-lg" />)}
           {presets?.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => setOpenId(p.id)}
-              className={cn('w-full rounded-lg border p-3 text-left transition-colors hover:bg-accent', openId === p.id && 'border-primary bg-accent')}
+              aria-current={openId === p.id ? 'true' : undefined}
+              className={cn(
+                'w-full rounded-lg border border-border p-3 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                openId === p.id && 'border-foreground/30 bg-accent',
+              )}
             >
               <div className="flex items-center gap-2 font-medium">
-                <Brain className="size-4" />
-                {p.name}
+                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
+                  <Brain className="size-3.5" />
+                </span>
+                <span className="truncate">{p.name}</span>
+                {p.counts.pending > 0 && <Spinner className="ml-auto size-3.5 text-muted-foreground" aria-label="Learning" />}
               </div>
-              <div className="mt-1 text-xs text-muted-foreground">
-                {KINDS.find((k) => k.value === p.kind)?.label} · {p.counts.want} to follow · {p.counts.avoid} to avoid
-                {p.counts.pending > 0 && ` · ${p.counts.pending} learning…`}
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                <span>{KINDS.find((k) => k.value === p.kind)?.label}</span>
+                <span aria-hidden>·</span>
+                <span>
+                  <AnimatedNumber value={p.counts.want} className="text-foreground" /> to follow
+                </span>
+                <span aria-hidden>·</span>
+                <span>
+                  <AnimatedNumber value={p.counts.avoid} className="text-foreground" /> to avoid
+                </span>
               </div>
             </button>
           ))}
-          {presets?.length === 0 && <p className="text-sm text-muted-foreground">No presets yet.</p>}
         </div>
 
-        {openId ? <PresetPanel key={openId} id={openId} onChanged={load} onDeleted={() => { setOpenId(null); void load(); }} /> : null}
+        {openId ? (
+          <PresetPanel key={openId} id={openId} onChanged={load} onDeleted={() => { setOpenId(null); void load(); }} />
+        ) : presets?.length === 0 ? (
+          <EmptyState
+            icon={Sparkles}
+            title="Teach ClipForge your taste"
+            description={
+              <>
+                Name a preset on the left, then give it examples: links or files of clips you want more of, and of clips to
+                avoid. The AI rates each one on the same signals clips are scored on and learns how much each should count.
+              </>
+            }
+            className="min-h-[320px]"
+          />
+        ) : null}
       </div>
     </div>
   );
@@ -197,9 +231,16 @@ function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () =
     [id],
   );
 
-  const remove = useAsync(() => api.delete(`/api/learning/${id}`), { successMessage: 'Preset deleted.', onSuccess: onDeleted });
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const remove = useAsync(() => api.delete(`/api/learning/${id}`), {
+    successMessage: 'Preset deleted.',
+    onSuccess: () => {
+      setConfirmDelete(false);
+      onDeleted();
+    },
+  });
 
-  if (!preset) return <Card className="h-64 animate-pulse" />;
+  if (!preset) return <Skeleton className="h-64 rounded-xl" />;
 
   return (
     <div className="space-y-6">
@@ -211,9 +252,19 @@ function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () =
               {preset.summary ?? 'Add a few examples: the AI watches them and writes here what this preset is after.'}
             </CardDescription>
           </div>
-          <Button size="sm" variant="ghost" onClick={() => void remove.run()} disabled={remove.pending}>
+          <Button size="icon-sm" variant="ghost" onClick={() => setConfirmDelete(true)} aria-label={`Delete preset ${preset.name}`}>
             <Trash2 className="size-4" />
           </Button>
+          <ConfirmDialog
+            open={confirmDelete}
+            onOpenChange={setConfirmDelete}
+            title={`Delete "${preset.name}"?`}
+            description="Its examples and learned weights are removed. Projects that used it keep the clips they already have."
+            confirmLabel="Delete preset"
+            destructive
+            loading={remove.pending}
+            onConfirm={() => void remove.run()}
+          />
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-wrap gap-2">
@@ -286,9 +337,12 @@ function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () =
                     {f.label}
                     {f.manual && <Badge variant="secondary" className="ml-2 text-[10px]">manual</Badge>}
                   </span>
-                  <span className={cn('font-mono text-xs', f.value > 1.05 ? 'text-emerald-500' : f.value < 0.95 ? 'text-rose-500' : 'text-muted-foreground')}>
-                    x{f.value.toFixed(2)}
-                  </span>
+                  <AnimatedNumber
+                    value={f.value}
+                    decimals={2}
+                    prefix="×"
+                    className={cn('font-mono text-xs', f.value > 1.05 ? 'text-emerald-500' : f.value < 0.95 ? 'text-rose-500' : 'text-muted-foreground')}
+                  />
                 </div>
                 <Slider min={25} max={250} step={5} value={[Math.round(f.value * 100)]} onValueChange={([v]) => void setNeuron(f.key, v / 100)} />
               </div>
@@ -310,7 +364,11 @@ function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () =
           <CardTitle>Examples</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3">
-          {preset.examples.length === 0 && <p className="text-sm text-muted-foreground">None yet.</p>}
+          {preset.examples.length === 0 && (
+            <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+              No examples yet. Add one above: the more you give it, the better it gets.
+            </p>
+          )}
           {preset.examples.map((e) => (
             <ExampleRow key={e.id} presetId={id} example={e} onChanged={() => { void load(); onChanged(); }} />
           ))}
@@ -334,20 +392,26 @@ function ExampleRow({ presetId, example, onChanged }: { presetId: string; exampl
             ? 'Uploading…'
             : 'Waiting';
   return (
-    <div className="flex items-start gap-3 rounded-md border p-3">
+    <div className="flex items-start gap-3 rounded-lg border border-border p-3 transition-colors hover:bg-accent/30">
       <Badge variant={example.label === 'avoid' ? 'destructive' : 'secondary'}>{example.label === 'avoid' ? 'Avoid' : 'Want'}</Badge>
       <div className="min-w-0 flex-1 space-y-1">
         <div className="truncate text-sm font-medium">{example.title ?? example.sourceUrl ?? 'Text'}</div>
         {example.excerpt && <p className="line-clamp-2 text-xs text-muted-foreground">{example.excerpt}</p>}
-        {status && <p className={cn('text-xs', example.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>{status}{example.error ? `: ${example.error}` : ''}</p>}
+        {status && (
+          <p className={cn('flex items-center gap-1.5 text-xs', example.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>
+            {example.status !== 'failed' && <Spinner className="size-3" aria-hidden />}
+            {status}
+            {example.error ? `: ${example.error}` : ''}
+          </p>
+        )}
         {!status && example.error && <p className="text-xs text-muted-foreground">{example.error}</p>}
       </div>
       {(example.status === 'failed' || (example.status === 'ready' && !example.factors)) && (
-        <Button size="icon" variant="ghost" onClick={() => void retry.run()} title="Try again">
+        <Button size="icon" variant="ghost" onClick={() => void retry.run()} disabled={retry.pending} title="Try again" aria-label="Try again">
           <RefreshCw className="size-4" />
         </Button>
       )}
-      <Button size="icon" variant="ghost" onClick={() => void remove.run()} title="Remove">
+      <Button size="icon" variant="ghost" onClick={() => void remove.run()} disabled={remove.pending} title="Remove" aria-label="Remove example">
         <Trash2 className="size-4" />
       </Button>
     </div>

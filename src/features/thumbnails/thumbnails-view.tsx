@@ -25,6 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { PageHeader } from '@/components/common/page-header';
+import { MediaImage } from '@/components/common/media-image';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
 import { ScoreRing } from '@/features/projects/score-ring';
@@ -151,18 +152,17 @@ export function ThumbnailsView() {
                 className="group relative animate-fade-in overflow-hidden rounded-xl border border-border bg-card transition-all [animation-fill-mode:backwards] hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-lg hover:shadow-primary/10"
               >
                 <div className="relative aspect-[9/16] overflow-hidden bg-muted">
-                  {clip.thumbnailKey ? (
-                    <img
-                      src={localFileUrl(clip.thumbnailKey)}
-                      alt={clip.title}
-                      loading="lazy"
-                      className="size-full object-cover"
-                    />
-                  ) : (
-                    <div className="grid size-full place-items-center">
-                      <Clapperboard className="size-6 text-muted-foreground/40" />
-                    </div>
-                  )}
+                  <MediaImage
+                    src={clip.thumbnailKey ? localFileUrl(clip.thumbnailKey) : null}
+                    alt={clip.title}
+                    loading="lazy"
+                    className="size-full object-cover"
+                    fallback={
+                      <div className="grid size-full place-items-center">
+                        <Clapperboard className="size-6 text-muted-foreground/40" />
+                      </div>
+                    }
+                  />
 
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
 

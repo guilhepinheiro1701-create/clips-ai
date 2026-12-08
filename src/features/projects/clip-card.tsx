@@ -38,6 +38,8 @@ import { ScoreRing } from './score-ring';
 import { api } from '@/lib/client/api';
 import { downloadUrl, localFileUrl } from '@/lib/client/media';
 import { useAsync } from '@/hooks/use-async';
+import { AnimatedNumber } from '@/components/ui/animated-number';
+import { MediaImage } from '@/components/common/media-image';
 import { cn, formatDuration } from '@/lib/utils';
 import type { ClipDto } from '@/services/clips';
 import { MomentKindBadge } from './moment-guide';
@@ -142,18 +144,16 @@ export function ClipCard({
           aria-label={`Edit clip: ${clip.title}`}
         >
           <div className={cn('relative overflow-hidden bg-muted', aspectClass)}>
-            {thumbnail ? (
-              <img
-                src={thumbnail}
-                alt=""
-                loading="lazy"
-                className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
-              />
-            ) : (
-              <div className="grid size-full place-items-center bg-gradient-to-br from-muted to-background">
-                <Film className="size-7 text-muted-foreground/40" />
-              </div>
-            )}
+            <MediaImage
+              src={thumbnail}
+              loading="lazy"
+              className="size-full object-cover transition-[opacity,transform] duration-500 group-hover:scale-[1.04]"
+              fallback={
+                <div className="grid size-full place-items-center bg-gradient-to-br from-muted to-background">
+                  <Film className="size-7 text-muted-foreground/40" />
+                </div>
+              }
+            />
 
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/30" />
 
@@ -217,7 +217,7 @@ export function ClipCard({
             <div className="space-y-1">
               <Progress value={clip.render.progress} className="h-1" indeterminate={clip.render.progress === 0} />
               <p className="text-[11px] text-muted-foreground">
-                Rendering… {Math.round(clip.render.progress)}%
+                Rendering… <AnimatedNumber value={Math.round(clip.render.progress)} suffix="%" />
               </p>
             </div>
           )}
@@ -363,7 +363,7 @@ function ScoreBreakdownCard({
       </HoverCardTrigger>
       <HoverCardContent align="end" className="w-64">
         <div className="flex items-baseline justify-between">
-          <p className="text-sm font-semibold">Score {Math.round(score.total)}</p>
+          <p className="text-sm font-semibold">Score <AnimatedNumber value={Math.round(score.total)} countUp /></p>
           <p className="text-xs text-muted-foreground">of 99</p>
         </div>
         <ul className="mt-3 space-y-2">

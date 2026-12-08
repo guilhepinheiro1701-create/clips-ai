@@ -15,7 +15,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { MagicCard } from '@/components/magicui/magic-card';
-import { NumberTicker } from '@/components/magicui/number-ticker';
+import { AnimatedNumber } from '@/components/ui/animated-number';
 import { BorderBeam } from '@/components/magicui/border-beam';
 import { DotPattern } from '@/components/magicui/dot-pattern';
 import { BlurFade } from '@/components/magicui/blur-fade';
@@ -330,7 +330,7 @@ function StatCard({
             </span>
           </div>
           <p className="mt-3 text-3xl font-semibold leading-none tracking-tight">
-            {value > 0 ? <NumberTicker value={value} decimalPlaces={decimals} /> : '0'}
+            <AnimatedNumber value={value} decimals={decimals} countUp />
             {unit && <span className="ml-1 text-base font-medium text-muted-foreground">{unit}</span>}
           </p>
           <div className="mt-auto space-y-2 pt-4">

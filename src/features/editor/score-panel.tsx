@@ -10,6 +10,7 @@ import { ScoreRing } from '@/features/projects/score-ring';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/common/empty-state';
 import { SCORE_FACTORS, SCORE_FACTOR_LABELS, STREAM_SCORE_FACTORS, factorLabel, type ScoreBreakdown, type ScoreFactor } from '@/types';
+import { AnimatedNumber } from '@/components/ui/animated-number';
 import { cn } from '@/lib/utils';
 import { MomentKindExplainer } from '@/features/projects/moment-guide';
 
@@ -92,7 +93,7 @@ function FactorBar({ label, value, weight }: { label: string; value: number; wei
           {weight !== 1 && (
             <span className="text-[10px] tabular text-muted-foreground/70">×{weight.toFixed(1)}</span>
           )}
-          <span className="font-medium tabular">{pct}</span>
+          <AnimatedNumber value={pct} countUp className="font-medium" />
         </span>
       </div>
       <div className="h-1 overflow-hidden rounded-full bg-muted">
