@@ -28,6 +28,7 @@ import { useStreamClip } from './use-stream-clip';
 import { VOD_PLATFORM_LABELS } from '@/vod/url';
 import type { StreamDto } from '@/vod/dto';
 import { PlatformMark } from './platform-mark';
+import { AnimatedNumber } from '@/components/ui/animated-number';
 import { cn } from '@/lib/utils';
 
 export interface ClipOnStream {
@@ -118,11 +119,15 @@ export function VodTimeline({
             icon={MessagesSquare}
             label="Chat read"
             value={
-              stream.chat?.available
-                ? `${stream.chat.messages.toLocaleString()} messages`
-                : stream.chat
-                  ? 'Unavailable'
-                  : 'Not read yet'
+              stream.chat?.available ? (
+                <>
+                  <AnimatedNumber value={stream.chat.messages} countUp /> messages
+                </>
+              ) : stream.chat ? (
+                'Unavailable'
+              ) : (
+                'Not read yet'
+              )
             }
             hint={stream.chat && !stream.chat.available ? (stream.chat.reason ?? undefined) : undefined}
           />
@@ -134,7 +139,7 @@ export function VodTimeline({
           <Stat
             icon={Sparkles}
             label={stream.mode === 'long' ? 'Periods found' : 'Moments found'}
-            value={stream.chart ? String(found) : '—'}
+            value={stream.chart ? <AnimatedNumber value={found} countUp /> : '—'}
           />
         </dl>
 
@@ -429,7 +434,7 @@ function Stat({
 }: {
   icon: typeof Clock;
   label: string;
-  value: string;
+  value: React.ReactNode;
   hint?: string;
 }) {
   return (
@@ -438,7 +443,7 @@ function Stat({
         <Icon className="size-3.5" />
         {label}
       </dt>
-      <dd className="mt-1 truncate font-medium tabular-nums" title={hint ?? value}>
+      <dd className="mt-1 truncate font-medium tabular-nums" title={hint ?? (typeof value === 'string' ? value : undefined)}>
         {value}
       </dd>
     </div>

@@ -18,6 +18,8 @@ import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { localFileUrl } from '@/lib/client/media';
 import { api } from '@/lib/client/api';
 import { useAsync } from '@/hooks/use-async';
+import { AnimatedNumber } from '@/components/ui/animated-number';
+import { MediaImage } from '@/components/common/media-image';
 import { cn, formatDuration, formatRelativeTime } from '@/lib/utils';
 
 export interface ProjectCardData {
@@ -66,18 +68,16 @@ export function ProjectCard({
           aria-label={`Open project ${project.name}`}
         >
           <div className="relative aspect-video overflow-hidden bg-muted">
-            {poster ? (
-              <img
-                src={poster}
-                alt=""
-                loading="lazy"
-                className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
-              />
-            ) : (
-              <div className="grid size-full place-items-center bg-gradient-to-br from-muted to-background">
-                <Film className="size-8 text-muted-foreground/40" />
-              </div>
-            )}
+            <MediaImage
+              src={poster}
+              loading="lazy"
+              className="size-full object-cover transition-[opacity,transform] duration-500 group-hover:scale-[1.03]"
+              fallback={
+                <div className="grid size-full place-items-center bg-gradient-to-br from-muted to-background">
+                  <Film className="size-8 text-muted-foreground/40" />
+                </div>
+              }
+            />
 
             <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent opacity-80" />
 
@@ -115,7 +115,7 @@ export function ProjectCard({
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                   <span>{formatStage(project.job.stage)}</span>
-                  <span className="tabular">{Math.round(project.job.progress)}%</span>
+                  <AnimatedNumber value={Math.round(project.job.progress)} suffix="%" />
                 </div>
                 <Progress value={project.job.progress} className="h-1" />
               </div>

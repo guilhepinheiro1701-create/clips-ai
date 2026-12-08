@@ -11,8 +11,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  ArrowDownWideNarrow,
   Clapperboard,
   Clock,
+  ListOrdered,
+  Trophy,
   Download,
   FileText,
   Play,
@@ -27,6 +30,7 @@ import { Badge } from '@/components/ui/badge';
 import { ClipCardSkeleton, Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageHeader } from '@/components/common/page-header';
+import { MediaImage } from '@/components/common/media-image';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
@@ -53,6 +57,8 @@ import { MomentGuideDialog } from './moment-guide';
 import type { ContentBrief } from '@/ai/brief';
 import { formatStreamTime, streamLinkAt, toVodTime } from '@/vod/clock';
 import type { StreamDto } from '@/vod/dto';
+import { toast } from 'sonner';
+import { usePageCommands } from '@/components/layout/page-commands';
 import { useJob } from '@/hooks/use-job';
 import { useAsync } from '@/hooks/use-async';
 import { api, describeError } from '@/lib/client/api';
@@ -136,7 +142,11 @@ export function ProjectView({ projectId }: { projectId: string }) {
     // A finished job means new clips exist — reload rather than guess.
     onComplete: (finished) => {
       void load();
+      if (finished.status === 'FAILED' && sawRunning.current) {
+        toast.error('Analysis failed', { id: `job:${finished.id}`, description: finished.errorMessage ?? undefined });
+      }
       if (finished.status === 'COMPLETED' && sawRunning.current) {
+        toast.success('Analysis complete', { id: `job:${finished.id}`, description: 'The clips are ready below, best first.' });
         void import('canvas-confetti').then(({ default: confetti }) =>
           confetti({ particleCount: 140, spread: 80, origin: { y: 0.35 }, colors: ['#ffffff', '#d4d4d4', '#737373', '#262626'] }),
         );
@@ -146,6 +156,27 @@ export function ProjectView({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (job && (job.status === 'RUNNING' || job.status === 'PENDING')) sawRunning.current = true;
   }, [job]);
+
+  // A render that finishes while the page is open says so, with a way to it.
+  const clipStatus = useRef<Map<string, string> | null>(null);
+  useEffect(() => {
+    if (!data) return;
+    const before = clipStatus.current;
+    clipStatus.current = new Map(data.clips.map((c) => [c.id, c.status]));
+    if (!before) return;
+    for (const clip of data.clips) {
+      if (before.get(clip.id) !== 'RENDERING' || clip.status === 'RENDERING') continue;
+      if (clip.status === 'RENDERED') {
+        toast.success('Render complete', {
+          id: `render:${clip.id}`,
+          description: `"${clip.title}" is ready to export.`,
+          action: { label: 'Open', onClick: () => router.push(`/clips/${clip.id}`) },
+        });
+      } else if (clip.status === 'FAILED') {
+        toast.error('Render failed', { id: `render:${clip.id}`, description: clip.errorMessage ?? `"${clip.title}"` });
+      }
+    }
+  }, [data, router]);
 
   // Refresh while any clip is rendering so its progress bar is real.
   const hasRendering = useMemo(
@@ -172,6 +203,36 @@ export function ProjectView({ projectId }: { projectId: string }) {
       router.push('/projects');
     },
   });
+
+  // ⌘K: this project's actions.
+  const anyJobActive = ['RUNNING', 'PENDING'].includes(job?.status ?? data?.project.job?.status ?? '');
+  const commandsCanStart = !!data?.project.video && data.project.video.status !== 'UPLOADING' && !anyJobActive;
+  const hasClips = (data?.clips.length ?? 0) > 0;
+  usePageCommands(
+    data
+      ? [
+          ...(commandsCanStart
+            ? [
+                {
+                  id: 'analyse',
+                  label: hasClips ? 'Re-run analysis' : 'Start analysis',
+                  icon: Sparkles,
+                  keywords: ['process', 'find clips'],
+                  onSelect: () => void startAnalysis.run(),
+                },
+              ]
+            : []),
+          ...(hasClips
+            ? [
+                { id: 'sort-rank', label: 'Sort clips: best first', icon: Trophy, disabled: clipSort === 'rank', onSelect: () => setClipSort('rank') },
+                { id: 'sort-score', label: 'Sort clips: by score', icon: ArrowDownWideNarrow, disabled: clipSort === 'score', onSelect: () => setClipSort('score') },
+                { id: 'sort-time', label: 'Sort clips: in video order', icon: ListOrdered, disabled: clipSort === 'time', onSelect: () => setClipSort('time') },
+              ]
+            : []),
+          { id: 'delete', label: 'Delete project…', icon: Trash2, keywords: ['remove'], onSelect: () => setConfirmDelete(true) },
+        ]
+      : [],
+  );
 
   if (loading) return <ProjectSkeleton />;
 
@@ -266,12 +327,16 @@ export function ProjectView({ projectId }: { projectId: string }) {
                   >
                     Your browser cannot play this video.
                   </video>
-                ) : poster ? (
-                  <img src={poster} alt="" className="size-full object-cover" />
                 ) : (
-                  <div className="grid size-full place-items-center">
-                    <Play className="size-8 text-white/30" />
-                  </div>
+                  <MediaImage
+                    src={poster}
+                    className="size-full object-cover"
+                    fallback={
+                      <div className="grid size-full place-items-center">
+                        <Play className="size-8 text-white/30" />
+                      </div>
+                    }
+                  />
                 )}
               </div>
 

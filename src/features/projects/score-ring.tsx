@@ -1,3 +1,7 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { AnimatedNumber } from '@/components/ui/animated-number';
 import { cn } from '@/lib/utils';
 
 /**
@@ -20,7 +24,10 @@ export function ScoreRing({
   const clamped = Math.max(0, Math.min(100, score));
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
-  const offset = circumference - (clamped / 100) * circumference;
+  // Drawn from empty on first paint, in step with the number rolling up.
+  const [drawn, setDrawn] = useState(false);
+  useEffect(() => setDrawn(true), []);
+  const offset = circumference - ((drawn ? clamped : 0) / 100) * circumference;
 
   const color =
     // Ink strength, not hue: the better the score, the darker (or, in dark mode, brighter) the ring.
@@ -66,7 +73,7 @@ export function ScoreRing({
           className="absolute inset-0 grid place-items-center text-[11px] font-bold tabular"
           style={{ color }}
         >
-          {Math.round(clamped)}
+          <AnimatedNumber value={Math.round(clamped)} countUp />
         </span>
       )}
     </div>

@@ -26,6 +26,7 @@ import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { AnimatedThemeToggler } from '@/components/magicui/animated-theme-toggler';
 import { Logo } from './logo';
 import { CommandPalette, CommandPaletteTrigger } from './command-palette';
+import { PageCommandsProvider } from './page-commands';
 import { SidebarNav } from './sidebar-nav';
 import { NotificationBell } from './notification-bell';
 import { DemoModeBanner } from './demo-mode-banner';
@@ -107,6 +108,7 @@ export function AppShell({
   );
 
   return (
+    <PageCommandsProvider>
     <div className="min-h-dvh bg-background">
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-border bg-surface lg:block">
@@ -212,5 +214,6 @@ export function AppShell({
         </main>
       </div>
     </div>
+    </PageCommandsProvider>
   );
 }

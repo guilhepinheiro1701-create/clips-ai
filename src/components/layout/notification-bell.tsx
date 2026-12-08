@@ -1,7 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 import NotificationBadge from '@/components/smoothui/notification-badge';
 import { AlertTriangle, Bell, CheckCircle2, Info, Trash2, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -36,15 +38,47 @@ const LEVEL_COLOR = {
 /** Poll slowly — this is a badge, not a chat client. */
 const POLL_MS = 30_000;
 
+const TOAST_BY_LEVEL = {
+  INFO: toast.info,
+  SUCCESS: toast.success,
+  WARNING: toast.warning,
+  ERROR: toast.error,
+} as const;
+
 export function NotificationBell() {
   const [items, setItems] = useState<NotificationRow[]>([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(true);
+  const router = useRouter();
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+  /** Ids already on screen or toasted; null until the first load, which only fills it. */
+  const seen = useRef<Set<string> | null>(null);
 
   const load = useCallback(async () => {
     try {
       const data = await api.get<{ items: NotificationRow[]; unread: number }>('/api/notifications');
+      // A job that finishes while the user is elsewhere in the app shows up as
+      // a toast, not only as a badge they may not look at. The page the
+      // notification points to has its own live feedback, so it is skipped there.
+      if (seen.current) {
+        for (const item of [...data.items].reverse()) {
+          if (seen.current.has(item.id) || item.readAt) continue;
+          if (item.href !== pathnameRef.current) {
+            const href = item.href;
+            TOAST_BY_LEVEL[item.level](item.title, {
+              id: `notification:${item.id}`,
+              description: item.body || undefined,
+              // Long enough to read when it lands while the user is busy elsewhere.
+              duration: 8000,
+              action: href ? { label: 'Open', onClick: () => router.push(href) } : undefined,
+            });
+          }
+        }
+      }
+      seen.current = new Set(data.items.map((i) => i.id));
       setItems(data.items);
       setUnread(data.unread);
     } catch {
@@ -52,7 +86,7 @@ export function NotificationBell() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     void load();

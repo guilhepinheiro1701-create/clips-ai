@@ -17,9 +17,11 @@ import { captionsShown } from '@/lib/editor-state';
 import { ErrorBoundary } from '@/components/common/error-boundary';
 import { useRouter } from 'next/navigation';
 import {
+  ArrowLeft,
   Captions,
   Crop,
   Download,
+  FileArchive,
   Info,
   Keyboard,
   Loader2,
@@ -32,6 +34,8 @@ import {
   Undo2,
   Volume2,
 } from 'lucide-react';
+import { AnimatedNumber } from '@/components/ui/animated-number';
+import { usePageCommands } from '@/components/layout/page-commands';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -430,20 +434,32 @@ export function ClipEditor({ clipId }: { clipId: string }) {
     { successMessage: 'Download started.' },
   );
 
-  // Poll while a render is in flight.
+  // Poll while a render is in flight, and say so when it lands.
   const isRendering = clip?.status === 'RENDERING';
+  const runExport = exportClip.run;
   useEffect(() => {
     if (!isRendering) return;
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') {
         void api
           .get<ClipResponse>(`/api/clips/${clipId}`)
-          .then((data) => setClip(data.clip))
+          .then((data) => {
+            if (data.clip.status === 'RENDERED') {
+              toast.success('Render complete', {
+                id: `render:${clipId}`,
+                description: 'The clip is ready to export.',
+                action: { label: 'Export', onClick: () => void runExport() },
+              });
+            } else if (data.clip.status === 'FAILED') {
+              toast.error('Render failed', { id: `render:${clipId}`, description: data.clip.errorMessage ?? undefined });
+            }
+            setClip(data.clip);
+          })
           .catch(() => {});
       }
     }, 2500);
     return () => clearInterval(timer);
-  }, [isRendering, clipId]);
+  }, [isRendering, clipId, runExport]);
 
   // --- Shortcuts -----------------------------------------------------------
 
@@ -470,6 +486,49 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   );
 
   // --- Render --------------------------------------------------------------
+
+  // ⌘K: the editor's main actions, for keyboard-first editing.
+  const clipRendered = clip?.status === 'RENDERED' && clip.render?.status === 'COMPLETED';
+  usePageCommands(
+    clip
+      ? [
+          clipRendered
+            ? { id: 'export', label: 'Export MP4', icon: Download, keywords: ['download'], onSelect: () => void exportClip.run() }
+            : {
+                id: 'render',
+                label: isRendering ? 'Rendering…' : 'Render this clip',
+                icon: Sparkles,
+                disabled: isRendering,
+                onSelect: () => void render.run(),
+              },
+          { id: 'save', label: 'Save changes', icon: Save, shortcut: 'Ctrl+S', disabled: !dirty, onSelect: () => void save.run() },
+          { id: 'undo', label: 'Undo', icon: Undo2, shortcut: 'Ctrl+Z', disabled: !canUndo, onSelect: undo },
+          { id: 'redo', label: 'Redo', icon: Redo2, shortcut: 'Ctrl+Shift+Z', disabled: !canRedo, onSelect: redo },
+          {
+            id: 'metadata',
+            label: 'Write a new title and description',
+            icon: RefreshCw,
+            keywords: ['regenerate', 'hashtags', 'hook'],
+            onSelect: () => void regenerateMetadata.run(Math.floor(Math.random() * 5) + 1),
+          },
+          {
+            id: 'package',
+            label: 'Download Premiere / Resolve package',
+            icon: FileArchive,
+            keywords: ['zip', 'xml', 'timeline'],
+            onSelect: () => window.location.assign(`/api/clips/${clipId}/timeline?format=package`),
+          },
+          { id: 'shortcuts', label: 'Keyboard shortcuts', icon: Keyboard, onSelect: () => setShowShortcuts(true) },
+          {
+            id: 'back',
+            label: `Back to ${clip.projectName}`,
+            icon: ArrowLeft,
+            keywords: ['project'],
+            onSelect: () => navigate(`/projects/${clip.projectId}`),
+          },
+        ]
+      : [],
+  );
 
   if (loading) return <EditorSkeleton />;
 
@@ -572,7 +631,13 @@ export function ClipEditor({ clipId }: { clipId: string }) {
             onClick={() => void render.run()}
           >
             {isRendering ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-            {isRendering ? `Rendering ${Math.round(clip.render?.progress ?? 0)}%` : 'Render'}
+            {isRendering ? (
+              <>
+                Rendering <AnimatedNumber value={Math.round(clip.render?.progress ?? 0)} suffix="%" />
+              </>
+            ) : (
+              'Render'
+            )}
           </Button>
         )}
       </div>

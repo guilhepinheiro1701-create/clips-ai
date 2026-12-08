@@ -17,11 +17,13 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
+  CommandShortcut,
 } from '@/components/ui/command';
 import { Kbd } from '@/components/ui/kbd';
 import { useTheme } from '@/components/theme-provider';
 import { api } from '@/lib/client/api';
 import { NAV_ITEMS } from './sidebar-nav';
+import { useRegisteredCommands } from './page-commands';
 
 interface ProjectHit {
   id: string;
@@ -38,7 +40,7 @@ export function CommandPaletteTrigger({ onOpen }: { onOpen: () => void }) {
       className="group hidden h-9 w-full max-w-sm items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted/70 hover:text-foreground md:flex"
     >
       <Search className="size-4" />
-      <span className="flex-1 text-left">Search projects and pages…</span>
+      <span className="flex-1 text-left">Search or run a command…</span>
       <Kbd>⌘K</Kbd>
     </button>
   );
@@ -59,6 +61,7 @@ export function CommandPalette({
   const [query, setQuery] = useState('');
   const [projects, setProjects] = useState<ProjectHit[]>([]);
   const request = useRef(0);
+  const pageCommands = useRegisteredCommands();
 
   // ⌘K / Ctrl+K toggles it from anywhere.
   useEffect(() => {
@@ -110,7 +113,7 @@ export function CommandPalette({
     >
       {/* Projects are already filtered by the server; cmdk must not filter them again. */}
       <CommandInput
-        placeholder="Search projects and pages…"
+        placeholder="Search or run a command…"
         value={query}
         onValueChange={setQuery}
         // The row is the field; the global focus ring would box the bare input inside it.
@@ -118,6 +121,30 @@ export function CommandPalette({
       />
       <CommandList>
         <CommandEmpty>Nothing matches “{query}”.</CommandEmpty>
+
+        {pageCommands.length > 0 && (
+          <CommandGroup heading="On this page">
+            {pageCommands.map((c) => {
+              const Icon = c.icon;
+              return (
+                <CommandItem
+                  key={c.id}
+                  value={`this page ${c.label} ${c.id}`}
+                  keywords={c.keywords}
+                  disabled={c.disabled}
+                  onSelect={() => {
+                    onOpenChange(false);
+                    c.onSelect();
+                  }}
+                >
+                  {Icon && <Icon />}
+                  {c.label}
+                  {c.shortcut && <CommandShortcut>{c.shortcut}</CommandShortcut>}
+                </CommandItem>
+              );
+            })}
+          </CommandGroup>
+        )}
 
         {projects.length > 0 && (
           <CommandGroup heading="Projects">

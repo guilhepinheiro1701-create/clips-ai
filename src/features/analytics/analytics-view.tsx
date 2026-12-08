@@ -24,11 +24,12 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { StatCardSkeleton, Skeleton } from '@/components/ui/skeleton';
 import { PageHeader } from '@/components/common/page-header';
+import { MediaImage } from '@/components/common/media-image';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
 import { ScoreRing } from '@/features/projects/score-ring';
 import { MagicCard } from '@/components/magicui/magic-card';
-import { NumberTicker } from '@/components/magicui/number-ticker';
+import { AnimatedNumber } from '@/components/ui/animated-number';
 import { BlurFade } from '@/components/magicui/blur-fade';
 import { ContributionGraph } from '@/components/smoothui/contribution-graph';
 import dynamic from 'next/dynamic';
@@ -267,13 +268,16 @@ export function AnalyticsView() {
                 className="flex items-center gap-4 px-5 py-3 transition-colors hover:bg-accent/40"
               >
                 <div className="relative h-14 w-10 shrink-0 overflow-hidden rounded bg-muted">
-                  {clip.thumbnailKey ? (
-                    <img src={localFileUrl(clip.thumbnailKey)} alt="" className="size-full object-cover" loading="lazy" />
-                  ) : (
-                    <div className="grid size-full place-items-center">
-                      <Clapperboard className="size-4 text-muted-foreground/40" />
-                    </div>
-                  )}
+                  <MediaImage
+                    src={clip.thumbnailKey ? localFileUrl(clip.thumbnailKey) : null}
+                    className="size-full object-cover"
+                    loading="lazy"
+                    fallback={
+                      <div className="grid size-full place-items-center">
+                        <Clapperboard className="size-4 text-muted-foreground/40" />
+                      </div>
+                    }
+                  />
                 </div>
 
                 <div className="min-w-0 flex-1">
@@ -325,7 +329,7 @@ function Stat({
             </span>
           </div>
           <p className="mt-2 text-2xl font-semibold tracking-tight">
-            {value === null ? '—' : value > 0 ? <NumberTicker value={value} decimalPlaces={decimals} /> : '0'}
+            {value === null ? '—' : <AnimatedNumber value={value} decimals={decimals} countUp />}
           </p>
           {hint && <p className="mt-1.5 text-xs text-muted-foreground">{hint}</p>}
         </div>
