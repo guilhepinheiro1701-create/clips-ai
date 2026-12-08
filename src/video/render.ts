@@ -50,18 +50,30 @@ function escapeDrawtext(text: string): string {
   return text
     .replace(/\\/g, '\\\\')
     .replace(/:/g, '\\:')
-    .replace(/'/g, "\\\\'")
+    // The value sits inside text='…', where no escape of a straight quote
+    // survives both filtergraph levels ("ETO'O" broke the whole render), so
+    // it becomes the typographic one, which reads the same on screen.
+    .replace(/'/g, '’')
     .replace(/%/g, '\\%')
     .replace(/\r?\n/g, ' ');
 }
 
 /**
- * Compile a keyframed axis into an ffmpeg expression over `t`.
- *
- * Produces a right-folded chain of linear interpolations. `t` inside the filter
- * is *output* time (0 at the start of the trimmed clip), so keyframe times are
- * rebased before they get here.
+ * Picks the piece whose span holds `variable`: each piece applies until its
+ * `until` time, the last one for ever. The ifs form a balanced tree rather
+ * than a chain, because ffmpeg's expression parser gives up past a few dozen
+ * nested levels: a hand-made zoom with forty keyframes failed the render
+ * ("Missing ')' or too many args").
  */
+function ifTree(variable: string, pieces: Array<{ until: number; expr: string }>): string {
+  const tree = (lo: number, hi: number): string => {
+    if (lo === hi) return pieces[lo].expr;
+    const mid = (lo + hi) >> 1;
+    return `if(lt(${variable},${pieces[mid].until}),${tree(lo, mid)},${tree(mid + 1, hi)})`;
+  };
+  return tree(0, pieces.length - 1);
+}
+
 /**
  * A zoom factor as an ffmpeg expression over `it`, the input timestamp.
  *
@@ -78,9 +90,9 @@ export function buildZoomExpression(
   if (keyframes.length === 1) return String(round(keyframes[0].z, precision));
 
   const kfs = [...keyframes].sort((a, b) => a.t - b.t);
-  let expr = String(round(kfs[kfs.length - 1].z, precision));
-
-  for (let i = kfs.length - 2; i >= 0; i--) {
+  // One piece per span (ending at `until`), then the last value for ever.
+  const pieces: Array<{ until: number; expr: string }> = [];
+  for (let i = 0; i < kfs.length - 1; i++) {
     const a = kfs[i];
     const b = kfs[i + 1];
     const span = round(b.t - a.t, 4);
@@ -91,13 +103,20 @@ export function buildZoomExpression(
     // p = (it - a.t) / span, eased with p*p*(3-2p).
     const p = `((it-${round(a.t, 4)})/${span})`;
     const eased = `(${p}*${p}*(3-2*${p}))`;
-    const segment = delta === 0 ? String(from) : `${from}+${delta}*${eased}`;
-    expr = `if(lt(it,${round(b.t, 4)}),${segment},${expr})`;
+    pieces.push({ until: round(b.t, 4), expr: delta === 0 ? String(from) : `${from}+${delta}*${eased}` });
   }
+  pieces.push({ until: Infinity, expr: String(round(kfs[kfs.length - 1].z, precision)) });
 
-  return expr;
+  return ifTree('it', pieces);
 }
 
+/**
+ * Compile a keyframed axis into an ffmpeg expression over `t`.
+ *
+ * Eased interpolation between keyframes, holding the first value before them
+ * and the last after. `t` inside the filter is *output* time (0 at the start
+ * of the trimmed clip), so keyframe times are rebased before they get here.
+ */
 export function buildCropExpression(
   keyframes: Array<{ t: number; v: number }>,
   precision = 2,
@@ -106,28 +125,27 @@ export function buildCropExpression(
   if (keyframes.length === 1) return String(round(keyframes[0].v, precision));
 
   const kfs = [...keyframes].sort((a, b) => a.t - b.t);
-
-  // Build from the end backwards so each segment falls through to the next.
-  let expr = String(round(kfs[kfs.length - 1].v, precision));
-
-  for (let i = kfs.length - 2; i >= 0; i--) {
+  const first = kfs[0];
+  // Before the first keyframe, hold the first value.
+  const pieces: Array<{ until: number; expr: string }> = [
+    { until: round(first.t, 4), expr: String(round(first.v, precision)) },
+  ];
+  for (let i = 0; i < kfs.length - 1; i++) {
     const a = kfs[i];
     const b = kfs[i + 1];
     const span = round(b.t - a.t, 4);
-
     if (span <= 0.0001) continue;
 
     // Smoothstep between the two keyframes: p = (t-a)/span, eased.
     const p = `((t-${round(a.t, 4)})/${span})`;
     const eased = `(${p}*${p}*(3-2*${p}))`;
-    const lerp = `(${round(a.v, precision)}+(${round(b.v - a.v, precision)})*${eased})`;
-
-    expr = `if(lt(t,${round(b.t, 4)}),${lerp},${expr})`;
+    pieces.push({
+      until: round(b.t, 4),
+      expr: `(${round(a.v, precision)}+(${round(b.v - a.v, precision)})*${eased})`,
+    });
   }
-
-  // Before the first keyframe, hold the first value.
-  const first = kfs[0];
-  return `if(lt(t,${round(first.t, 4)}),${round(first.v, precision)},${expr})`;
+  pieces.push({ until: Infinity, expr: String(round(kfs[kfs.length - 1].v, precision)) });
+  return ifTree('t', pieces);
 }
 
 export interface RenderOptions {

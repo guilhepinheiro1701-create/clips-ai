@@ -40,7 +40,13 @@ export async function importPremiereEdit(clipId: string, userId: string, xml: st
 
   // The package's source file starts a little before the clip; an XML that
   // points at the whole source (format=xml) starts at 0.
-  const fromPackage = timeline.video.some((v) => /\s-\s(source|framed)\./i.test(v.file));
+  // Decided by the source pieces when there are any: a timeline whose source
+  // is the whole file (format=xml) may still carry a package's framed layer,
+  // and taking the package offset then moved the clip minutes away.
+  const sources = timeline.video.filter((v) => !/framed|captions|render/i.test(v.file));
+  const fromPackage = sources.length
+    ? sources.some((v) => /\s-\ssource\./i.test(v.file))
+    : timeline.video.some((v) => /\s-\sframed\./i.test(v.file));
   const offset = fromPackage ? (state.premiere?.offset ?? Math.max(0, clip.start - HANDLE_SEC)) : 0;
   const removedBefore = state.pauses?.enabled ? clipRemovals(state.pauses.ranges ?? [], clip.start, clip.end) : [];
 

@@ -156,6 +156,34 @@ describe('the ffmpeg expression', () => {
   it('collapses to a constant when nothing moves', () => {
     expect(buildZoomExpression([{ t: 0, z: 1.2 }])).toBe('1.2');
   });
+
+  it('stays shallow and exact with many keyframes', () => {
+    // A hand-made zoom: 80 keyframes alternating 1 and 1.2 every second.
+    const kfs = Array.from({ length: 80 }, (_, i) => ({ t: i, z: i % 2 ? 1.2 : 1 }));
+    const expr = buildZoomExpression(kfs);
+
+    // ffmpeg gives up on deep nesting; a chain of 80 ifs went past it.
+    let depth = 0;
+    let max = 0;
+    for (const ch of expr) {
+      if (ch === '(') max = Math.max(max, ++depth);
+      if (ch === ')') depth--;
+    }
+    expect(depth).toBe(0);
+    expect(max).toBeLessThan(30);
+
+    // Same values as the chain: each keyframe exact, halfway between two
+    // keyframes halfway between their values, the last held afterwards.
+    const evaluate = new Function('it', 'IF', 'lt', `return ${expr.replace(/if\(/g, 'IF(')};`) as (
+      it: number,
+      IF: (c: boolean, a: number, b: number) => number,
+      lt: (a: number, b: number) => boolean,
+    ) => number;
+    const at = (t: number) => evaluate(t, (c, a, b) => (c ? a : b), (a, b) => a < b);
+    for (const k of kfs) expect(at(k.t)).toBeCloseTo(k.z, 6);
+    expect(at(10.5)).toBeCloseTo(1.1, 6);
+    expect(at(500)).toBeCloseTo(kfs[79].z, 6);
+  });
 });
 
 describe('rendering it', () => {
