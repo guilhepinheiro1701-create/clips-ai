@@ -1,0 +1,81 @@
+/**
+ * Social posting: the shapes every platform connector shares.
+ *
+ * A connector knows one platform's OAuth and upload API and nothing about
+ * the database; src/social/service.ts owns accounts, posts and scheduling.
+ */
+
+export const PLATFORMS = ['youtube', 'tiktok', 'instagram'] as const;
+export type Platform = (typeof PLATFORMS)[number];
+
+export const isPlatform = (v: unknown): v is Platform => PLATFORMS.includes(v as Platform);
+
+/** The developer app the owner made on the platform (Settings > Social posting). */
+export interface AppConfig {
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+}
+
+export interface Tokens {
+  accessToken: string;
+  refreshToken?: string;
+  /** Epoch ms when the access token stops working. */
+  expiresAt?: number;
+}
+
+export interface AccountProfile {
+  externalId: string;
+  name: string;
+  handle?: string;
+  avatarUrl?: string;
+}
+
+/** What a connector needs to post: the account, the text and the file. */
+export interface PostInput {
+  title: string;
+  caption: string;
+  hashtags: string[];
+  privacy: string | null;
+  options: Record<string, unknown>;
+  file: { path: string; size: number };
+  accountExternalId: string;
+  accountHandle: string | null;
+  /** Length of the rendered video, for the platforms' limits. */
+  durationSec: number;
+}
+
+/** Where a post stands after a step. */
+export type StepResult =
+  | { status: 'processing'; externalId: string }
+  | { status: 'published'; externalId: string; url: string | null };
+
+export interface Connector {
+  platform: Platform;
+  label: string;
+  /** Scopes asked for, shown in the setup guide. */
+  scopes: string[];
+  authorizeUrl(cfg: AppConfig, a: { state: string; verifier: string }): string;
+  exchange(cfg: AppConfig, a: { code: string; verifier: string }): Promise<{ tokens: Tokens; profile: AccountProfile }>;
+  /** A fresh token, or null when this one is still good. */
+  refresh(cfg: AppConfig, tokens: Tokens): Promise<Tokens | null>;
+  /** Upload and publish (or hand over to the platform's processing). */
+  start(tokens: Tokens, post: PostInput): Promise<StepResult>;
+  /** Follow a post the platform is still processing. */
+  check(tokens: Tokens, post: { externalId: string; accountExternalId: string; accountHandle: string | null }): Promise<StepResult>;
+}
+
+/** Hashtags as the platforms want them in text: "#a #b". */
+export function hashtagLine(tags: string[]): string {
+  return tags
+    .map((t) => t.trim().replace(/^#+/, '').replace(/\s+/g, ''))
+    .filter(Boolean)
+    .map((t) => `#${t}`)
+    .join(' ');
+}
+
+/** Caption followed by its hashtags, the way TikTok and Instagram show them. */
+export function captionWithTags(caption: string, tags: string[]): string {
+  const line = hashtagLine(tags);
+  return [caption.trim(), line].filter(Boolean).join('\n\n');
+}

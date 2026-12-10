@@ -31,7 +31,7 @@ const nextConfig = {
       // chance to match. This matches on the request itself.
       config.plugins.push(
         new webpack.IgnorePlugin({
-          resourceRegExp: /^@\/(workers\/runner|services\/onboarding|services\/learning)$/,
+          resourceRegExp: /^@\/(workers\/runner|services\/onboarding|services\/learning|social\/service)$/,
         }),
       );
     }

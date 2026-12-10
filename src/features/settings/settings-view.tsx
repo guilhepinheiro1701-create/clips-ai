@@ -42,6 +42,7 @@ import { LearningCard } from './learning-card';
 import { EngineCard } from './engine-card';
 import { CookiesCard } from './cookies-card';
 import { McpCard } from './mcp-card';
+import { SocialCard } from './social-card';
 import type { Capabilities } from '@/types';
 
 interface SettingsData {
@@ -335,6 +336,8 @@ export function SettingsView({ canSignOut }: { canSignOut: boolean }) {
       <CookiesCard />
 
       <McpCard />
+
+      <SocialCard />
 
       <LearningCard />
 

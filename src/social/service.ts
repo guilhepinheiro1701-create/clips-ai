@@ -1,0 +1,541 @@
+/**
+ * Social posting: developer-app settings, connected accounts, and posts.
+ *
+ * Connecting works without any public URL. The platform sends the browser
+ * back to a redirect URI that nothing has to answer (a loopback address);
+ * the owner copies that address from the browser bar into ClipForge, which
+ * reads the code from it ("paste the URL" flow). When the redirect URI does
+ * point at ClipForge's own /api/social/oauth/callback, that works too.
+ *
+ * Secrets (client secrets, OAuth tokens, PKCE verifiers) are sealed with
+ * AES-256-GCM (src/ai/keys.ts) before they reach the database, and are never
+ * returned to a browser or written to a log.
+ *
+ * A post is a row that moves scheduled > posting > (processing >) published,
+ * or to failed / cancelled. The ticker started from instrumentation.ts runs
+ * due posts and follows the ones a platform is still processing.
+ */
+import 'server-only';
+import { createHash, randomBytes } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { prisma } from '@/lib/db';
+import { errors } from '@/lib/errors';
+import { openKey, sealKey } from '@/ai/keys';
+import { getStorage } from '@/storage';
+import { PlatformError } from './http';
+import { newVerifier } from './pkce';
+import { youtube } from './youtube';
+import { tiktok, creatorInfo, type CreatorInfo } from './tiktok';
+import { instagram } from './instagram';
+import { isPlatform, PLATFORMS, type AppConfig, type Connector, type Platform, type Tokens } from './types';
+
+export const CONNECTORS: Record<Platform, Connector> = { youtube, tiktok, instagram };
+
+/** Redirect URIs that need nothing listening (see docs/SOCIAL_POSTING.md). */
+export const DEFAULT_REDIRECT: Record<Platform, string> = {
+  youtube: 'http://127.0.0.1:8085/clipforge/oauth',
+  tiktok: 'http://localhost:8085/clipforge/oauth',
+  instagram: 'http://localhost:8085/clipforge/oauth',
+};
+
+/** What each platform still asks of the owner, shown next to its settings. */
+export const PLATFORM_NOTES: Record<Platform, string[]> = {
+  youtube: [
+    'Until Google audits your Cloud project, every upload is locked to Private (you can make it public by hand in YouTube Studio).',
+    'Quota: 10,000 units a day, and one upload costs about 1,600: about 6 uploads a day.',
+    'Put the OAuth consent screen "In production": in "Testing" the connection expires after 7 days.',
+  ],
+  tiktok: [
+    'Until TikTok audits your app, videos go to your TikTok inbox as drafts: open the TikTok app and publish them from the notification. Reconnect the account once so ClipForge gets the upload permission.',
+    'TikTok asks you to choose who can see each post; there is no default.',
+  ],
+  instagram: [
+    'Needs an Instagram Business or Creator account linked to a Facebook Page.',
+    'A Meta app in development mode works for your own accounts (anyone with a role on the app), with no review.',
+  ],
+};
+
+// --- Settings ---------------------------------------------------------------
+
+const CONFIG_KEY = (p: Platform) => `social:${p}:config`;
+const STATE_KEY = (state: string) => `socialOAuth:${state}`;
+const STATE_TTL_MS = 30 * 60 * 1000;
+
+const sealJson = (v: unknown) => sealKey(JSON.stringify(v));
+function openJson<T>(sealed: string | null | undefined): T | null {
+  if (!sealed) return null;
+  const plain = openKey(sealed);
+  if (!plain) return null;
+  try {
+    return JSON.parse(plain) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function appConfig(p: Platform): Promise<AppConfig | null> {
+  const row = await prisma.appSetting.findUnique({ where: { key: CONFIG_KEY(p) } });
+  const cfg = openJson<Partial<AppConfig>>(row?.value);
+  if (!cfg?.clientId) return null;
+  return { clientId: cfg.clientId, clientSecret: cfg.clientSecret ?? '', redirectUri: cfg.redirectUri || DEFAULT_REDIRECT[p] };
+}
+
+/** Settings may show the client id and redirect URI, and whether a secret is saved; never the secret. */
+export async function configView(p: Platform) {
+  const cfg = await appConfig(p);
+  return {
+    clientId: cfg?.clientId ?? '',
+    hasSecret: Boolean(cfg?.clientSecret),
+    redirectUri: cfg?.redirectUri ?? DEFAULT_REDIRECT[p],
+    defaultRedirectUri: DEFAULT_REDIRECT[p],
+    ready: Boolean(cfg?.clientId && cfg.clientSecret),
+  };
+}
+
+/** Change the developer app; an omitted field keeps its value, '' clears it. */
+export async function saveConfig(p: Platform, change: Partial<AppConfig>): Promise<void> {
+  const current = (await appConfig(p)) ?? { clientId: '', clientSecret: '', redirectUri: '' };
+  const next = {
+    clientId: change.clientId ?? current.clientId,
+    clientSecret: change.clientSecret ?? current.clientSecret,
+    redirectUri: change.redirectUri ?? (current.redirectUri === DEFAULT_REDIRECT[p] ? '' : current.redirectUri),
+  };
+  if (next.redirectUri) {
+    let url: URL;
+    try {
+      url = new URL(next.redirectUri);
+    } catch {
+      throw errors.validation('The redirect URI must be a full URL, e.g. http://localhost:8085/clipforge/oauth.');
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw errors.validation('The redirect URI must be http or https.');
+  }
+  if (!next.clientId && !next.clientSecret) {
+    await prisma.appSetting.deleteMany({ where: { key: CONFIG_KEY(p) } });
+    return;
+  }
+  const value = sealJson(next);
+  await prisma.appSetting.upsert({ where: { key: CONFIG_KEY(p) }, create: { key: CONFIG_KEY(p), value }, update: { value } });
+}
+
+// --- Connecting an account --------------------------------------------------
+
+interface PendingAuth {
+  platform: Platform;
+  userId: string;
+  verifier: string;
+  at: number;
+}
+
+/** Start connecting: the address to open, and where the platform will send the browser back. */
+export async function startConnect(userId: string, p: Platform): Promise<{ authorizeUrl: string; redirectUri: string }> {
+  const cfg = await appConfig(p);
+  if (!cfg?.clientId || !cfg.clientSecret) throw errors.validation(`Add the ${CONNECTORS[p].label} app's client id and secret first.`);
+  // Forget connection attempts nobody finished.
+  const old = await prisma.appSetting.findMany({ where: { key: { startsWith: 'socialOAuth:' } } });
+  const stale = old.filter((r) => Date.now() - (openJson<PendingAuth>(r.value)?.at ?? 0) > STATE_TTL_MS).map((r) => r.key);
+  if (stale.length) await prisma.appSetting.deleteMany({ where: { key: { in: stale } } });
+
+  const state = randomBytes(24).toString('base64url');
+  const verifier = newVerifier();
+  await prisma.appSetting.create({ data: { key: STATE_KEY(state), value: sealJson({ platform: p, userId, verifier, at: Date.now() } satisfies PendingAuth) } });
+  return { authorizeUrl: CONNECTORS[p].authorizeUrl(cfg, { state, verifier }), redirectUri: cfg.redirectUri };
+}
+
+/** The code and state from the address the platform sent the browser to (or just its query string). */
+export function parseReturnUrl(pasted: string): { code: string; state: string } {
+  const text = pasted.trim();
+  let params: URLSearchParams;
+  try {
+    params = new URL(text).searchParams;
+  } catch {
+    params = new URLSearchParams(text.replace(/^[^?]*\?/, ''));
+  }
+  const denied = params.get('error_description') ?? params.get('error');
+  if (denied) throw errors.validation(`The platform did not grant access: ${denied}`);
+  const code = params.get('code');
+  const state = params.get('state');
+  if (!code || !state) throw errors.validation('That address has no code: copy the whole address from the browser bar after approving.');
+  // Meta appends "#_=_" to the redirect.
+  return { code: code.replace(/#_=_$/, ''), state: state.replace(/#_=_$/, '') };
+}
+
+/** Finish connecting with the pasted address: exchange the code and keep the account. */
+export async function finishConnect(userId: string, pasted: string) {
+  const { code, state } = parseReturnUrl(pasted);
+  const row = await prisma.appSetting.findUnique({ where: { key: STATE_KEY(state) } });
+  const pending = openJson<PendingAuth>(row?.value);
+  // One use only, whatever happens next.
+  if (row) await prisma.appSetting.deleteMany({ where: { key: row.key } });
+  if (!pending || pending.userId !== userId || Date.now() - pending.at > STATE_TTL_MS) {
+    throw errors.validation('This connection attempt expired or was already used. Click Connect again.');
+  }
+  const cfg = await appConfig(pending.platform);
+  if (!cfg) throw errors.validation('The developer app settings were removed. Add them again.');
+  const connector = CONNECTORS[pending.platform];
+  let result: Awaited<ReturnType<Connector['exchange']>>;
+  try {
+    result = await connector.exchange(cfg, { code, verifier: pending.verifier });
+  } catch (err) {
+    throw errors.validation(`${connector.label}: ${(err as Error).message}`);
+  }
+  const { tokens, profile } = result;
+  const data = {
+    name: profile.name,
+    handle: profile.handle ?? null,
+    avatarUrl: profile.avatarUrl ?? null,
+    tokens: sealJson(tokens),
+    expiresAt: tokens.expiresAt ? new Date(tokens.expiresAt) : null,
+    lastError: null,
+  };
+  const account = await prisma.socialAccount.upsert({
+    where: { userId_platform_externalId: { userId, platform: pending.platform, externalId: profile.externalId } },
+    create: { userId, platform: pending.platform, externalId: profile.externalId, ...data },
+    update: data,
+  });
+  return accountDto(account);
+}
+
+type AccountRow = Awaited<ReturnType<typeof prisma.socialAccount.findFirstOrThrow>>;
+
+export function accountDto(a: AccountRow) {
+  return {
+    id: a.id,
+    platform: a.platform as Platform,
+    externalId: a.externalId,
+    name: a.name,
+    handle: a.handle,
+    avatarUrl: a.avatarUrl,
+    expiresAt: a.expiresAt,
+    lastError: a.lastError,
+    connectedAt: a.createdAt,
+  };
+}
+
+export async function listAccounts(userId: string) {
+  const rows = await prisma.socialAccount.findMany({ where: { userId }, orderBy: [{ platform: 'asc' }, { createdAt: 'asc' }] });
+  return rows.map(accountDto);
+}
+
+export async function removeAccount(userId: string, id: string): Promise<void> {
+  const { count } = await prisma.socialAccount.deleteMany({ where: { id, userId } });
+  if (!count) throw errors.notFound('Account');
+}
+
+/** A working access token for the account, refreshed (and saved) when it is about to expire. */
+export async function tokensFor(account: AccountRow): Promise<Tokens> {
+  const p = account.platform as Platform;
+  const tokens = openJson<Tokens>(account.tokens);
+  if (!tokens) throw new Error('The saved login can no longer be read (AUTH_SECRET changed?). Connect the account again.');
+  const cfg = await appConfig(p);
+  if (!cfg) throw new Error(`The ${CONNECTORS[p].label} developer app is not set up in Settings.`);
+  const fresh = await CONNECTORS[p].refresh(cfg, tokens);
+  if (!fresh) return tokens;
+  await prisma.socialAccount.update({
+    where: { id: account.id },
+    data: { tokens: sealJson(fresh), expiresAt: fresh.expiresAt ? new Date(fresh.expiresAt) : null, lastError: null },
+  });
+  return fresh;
+}
+
+export async function tiktokCreatorInfo(userId: string, accountId: string): Promise<CreatorInfo> {
+  const account = await prisma.socialAccount.findFirst({ where: { id: accountId, userId, platform: 'tiktok' } });
+  if (!account) throw errors.notFound('TikTok account');
+  try {
+    return await creatorInfo(await tokensFor(account));
+  } catch (err) {
+    throw errors.validation((err as Error).message);
+  }
+}
+
+// --- Posts ------------------------------------------------------------------
+
+export const ACTIVE = ['scheduled', 'posting', 'processing', 'published'];
+
+export interface PostTarget {
+  accountId: string;
+  title: string;
+  caption: string;
+  hashtags: string[];
+  privacy?: string | null;
+  options?: Record<string, unknown>;
+}
+
+async function sha256(path: string): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
+  return hash.digest('hex');
+}
+
+/** The clip's latest finished render, or a clear error. */
+async function finishedRender(userId: string, clipId: string) {
+  const clip = await prisma.clip.findFirst({
+    where: { id: clipId, project: { userId } },
+    select: {
+      id: true,
+      renderJobs: { where: { status: 'COMPLETED', outputKey: { not: null } }, orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, outputKey: true, durationSec: true } },
+    },
+  });
+  if (!clip) throw errors.notFound('Clip');
+  const render = clip.renderJobs[0];
+  if (!render?.outputKey) throw errors.validation('Render the clip first: only a rendered MP4 can be posted.');
+  return render as { id: string; outputKey: string; durationSec: number };
+}
+
+/**
+ * Queue a clip on one or more accounts, now or at `scheduleAt`. The same video
+ * is never posted twice on one platform (the championship rule): a clip, or a
+ * file with the same bytes, that already has a live post there is refused.
+ */
+export async function createPosts(userId: string, input: { clipId: string; targets: PostTarget[]; scheduleAt?: Date | null }) {
+  if (!input.targets.length) throw errors.validation('Pick at least one account.');
+  const render = await finishedRender(userId, input.clipId);
+  const accounts = await prisma.socialAccount.findMany({ where: { userId, id: { in: input.targets.map((t) => t.accountId) } } });
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const platforms = input.targets.map((t) => byId.get(t.accountId)?.platform);
+  if (platforms.some((p) => !p)) throw errors.notFound('Account');
+  if (new Set(platforms).size !== platforms.length) throw errors.validation('One account per platform: the same video may not go twice to one platform.');
+
+  const local = await getStorage().toLocalPath(render.outputKey);
+  let videoHash: string;
+  try {
+    videoHash = await sha256(local.path);
+  } finally {
+    await local.cleanup();
+  }
+
+  const existing = await prisma.socialPost.findMany({
+    where: { platform: { in: platforms as string[] }, status: { in: ACTIVE }, userId, OR: [{ clipId: input.clipId }, { videoHash }] },
+    select: { platform: true, status: true, url: true },
+  });
+  if (existing.length) {
+    const list = existing.map((e) => `${CONNECTORS[e.platform as Platform]?.label ?? e.platform} (${e.status}${e.url ? `: ${e.url}` : ''})`).join(', ');
+    throw errors.conflict(`This video was already posted or queued on ${list}. Each video goes once per platform.`);
+  }
+
+  for (const t of input.targets) {
+    const p = byId.get(t.accountId)!.platform as Platform;
+    if (p === 'youtube' && !t.title.trim()) throw errors.validation('YouTube needs a title.');
+    if (p === 'youtube' && render.durationSec > 180) throw errors.validation('YouTube Shorts can be at most 3 minutes long.');
+    if (p === 'tiktok' && !t.privacy) throw errors.validation('Choose who can see the TikTok post.');
+  }
+
+  const when = input.scheduleAt && input.scheduleAt.getTime() > Date.now() ? input.scheduleAt : new Date();
+  const created = await prisma.$transaction(
+    input.targets.map((t) =>
+      prisma.socialPost.create({
+        data: {
+          userId,
+          clipId: input.clipId,
+          accountId: t.accountId,
+          platform: byId.get(t.accountId)!.platform,
+          renderJobId: render.id,
+          videoHash,
+          title: t.title.trim(),
+          caption: t.caption.trim(),
+          hashtags: t.hashtags,
+          privacy: t.privacy ?? null,
+          options: (t.options ?? {}) as object,
+          scheduledAt: when,
+        },
+        include: postInclude,
+      }),
+    ),
+  );
+  if (when.getTime() <= Date.now() + 1000) kick();
+  return created.map(postDto);
+}
+
+const postInclude = { account: { select: { name: true, handle: true } }, clip: { select: { title: true, projectId: true } } } as const;
+type PostRow = Awaited<ReturnType<typeof prisma.socialPost.findFirstOrThrow<{ include: typeof postInclude }>>>;
+
+export function postDto(p: PostRow) {
+  return {
+    id: p.id,
+    clipId: p.clipId,
+    clipTitle: p.clip?.title ?? null,
+    projectId: p.clip?.projectId ?? null,
+    platform: p.platform as Platform,
+    accountId: p.accountId,
+    accountName: p.account?.handle ? `@${p.account.handle}` : (p.account?.name ?? null),
+    title: p.title,
+    caption: p.caption,
+    hashtags: p.hashtags,
+    privacy: p.privacy,
+    status: p.status,
+    scheduledAt: p.scheduledAt,
+    startedAt: p.startedAt,
+    publishedAt: p.publishedAt,
+    url: p.url,
+    error: p.error,
+    createdAt: p.createdAt,
+  };
+}
+export type PostDto = ReturnType<typeof postDto>;
+
+export async function listPosts(userId: string, filter: { clipId?: string; id?: string; limit?: number } = {}) {
+  const rows = await prisma.socialPost.findMany({
+    where: { userId, ...(filter.clipId ? { clipId: filter.clipId } : {}), ...(filter.id ? { id: filter.id } : {}) },
+    orderBy: { createdAt: 'desc' },
+    take: Math.min(filter.limit ?? 100, 200),
+    include: postInclude,
+  });
+  return rows.map(postDto);
+}
+
+/** Cancel a post that has not started, or queue a failed one again. */
+export async function changePost(userId: string, id: string, action: 'cancel' | 'retry') {
+  const post = await prisma.socialPost.findFirst({ where: { id, userId } });
+  if (!post) throw errors.notFound('Post');
+  if (action === 'cancel') {
+    const { count } = await prisma.socialPost.updateMany({ where: { id, status: 'scheduled' }, data: { status: 'cancelled' } });
+    if (!count) throw errors.conflict('Only a post that has not started can be cancelled.');
+  } else {
+    if (post.status !== 'failed' && post.status !== 'cancelled') throw errors.conflict('Only a failed or cancelled post can be tried again.');
+    const clash = await prisma.socialPost.findFirst({
+      where: {
+        id: { not: id },
+        userId,
+        platform: post.platform,
+        status: { in: ACTIVE },
+        OR: [...(post.clipId ? [{ clipId: post.clipId }] : []), ...(post.videoHash ? [{ videoHash: post.videoHash }] : [])],
+      },
+    });
+    if (clash) throw errors.conflict('This video already has a live post on that platform.');
+    await prisma.socialPost.update({ where: { id }, data: { status: 'scheduled', scheduledAt: new Date(), error: null, externalId: null, startedAt: null } });
+    kick();
+  }
+  return (await listPosts(userId, { id }))[0];
+}
+
+// --- Running posts ----------------------------------------------------------
+
+/** Longest a platform may keep a post "processing" before it counts as failed. */
+const PROCESSING_LIMIT_MS = 2 * 3600 * 1000;
+
+async function fail(id: string, err: unknown, accountId?: string | null) {
+  const message = (err as Error).message?.slice(0, 1000) || 'Unknown error';
+  await prisma.socialPost.update({ where: { id }, data: { status: 'failed', error: message } });
+  if (accountId && err instanceof PlatformError && err.authFailed) {
+    await prisma.socialAccount.updateMany({ where: { id: accountId }, data: { lastError: 'The platform no longer accepts this login: connect the account again.' } });
+  }
+}
+
+/** Upload one claimed post. */
+export async function runPost(id: string): Promise<void> {
+  const post = await prisma.socialPost.findUnique({ where: { id }, include: { account: true } });
+  if (!post) return;
+  try {
+    if (!post.account) throw new Error('The account was disconnected.');
+    if (!isPlatform(post.platform)) throw new Error(`Unknown platform ${post.platform}.`);
+    const render = post.renderJobId
+      ? await prisma.renderJob.findUnique({ where: { id: post.renderJobId }, select: { outputKey: true, durationSec: true } })
+      : null;
+    if (!render?.outputKey) throw new Error('The rendered video is gone; render the clip again and post anew.');
+    const tokens = await tokensFor(post.account);
+    const local = await getStorage().toLocalPath(render.outputKey);
+    try {
+      const { stat } = await import('node:fs/promises');
+      const size = (await stat(local.path)).size;
+      const step = await CONNECTORS[post.platform].start(tokens, {
+        title: post.title,
+        caption: post.caption,
+        hashtags: post.hashtags,
+        privacy: post.privacy,
+        options: (post.options as Record<string, unknown> | null) ?? {},
+        file: { path: local.path, size },
+        accountExternalId: post.account.externalId,
+        accountHandle: post.account.handle,
+        durationSec: render.durationSec,
+      });
+      await prisma.socialPost.update({
+        where: { id },
+        data:
+          step.status === 'published'
+            ? { status: 'published', externalId: step.externalId, url: step.url, publishedAt: new Date(), error: null }
+            : { status: 'processing', externalId: step.externalId, error: null },
+      });
+    } finally {
+      await local.cleanup();
+    }
+  } catch (err) {
+    await fail(id, err, post.accountId);
+  }
+}
+
+/** Ask the platform about a post it is still processing. */
+export async function checkPost(id: string): Promise<void> {
+  const post = await prisma.socialPost.findUnique({ where: { id }, include: { account: true } });
+  if (!post || post.status !== 'processing' || !post.externalId) return;
+  try {
+    if (!post.account || !isPlatform(post.platform)) throw new Error('The account was disconnected.');
+    const step = await CONNECTORS[post.platform].check(await tokensFor(post.account), {
+      externalId: post.externalId,
+      accountExternalId: post.account.externalId,
+      accountHandle: post.account.handle,
+    });
+    if (step.status === 'published') {
+      await prisma.socialPost.update({
+        where: { id },
+        data: { status: 'published', externalId: step.externalId, url: step.url, publishedAt: new Date(), error: null },
+      });
+    } else if (Date.now() - (post.startedAt?.getTime() ?? post.updatedAt.getTime()) > PROCESSING_LIMIT_MS) {
+      throw new Error('The platform was still processing the video after 2 hours. Check the app, then retry if it is not there.');
+    }
+  } catch (err) {
+    await fail(id, err, post.accountId);
+  }
+}
+
+let ticking: Promise<void> | null = null;
+
+/** Run due posts (one at a time: uploads are big) and follow processing ones. */
+export function tick(): Promise<void> {
+  ticking ??= (async () => {
+    try {
+      for (;;) {
+        const due = await prisma.socialPost.findFirst({ where: { status: 'scheduled', scheduledAt: { lte: new Date() } }, orderBy: { scheduledAt: 'asc' } });
+        if (!due) break;
+        // Claim it: only one process may move it out of "scheduled".
+        const { count } = await prisma.socialPost.updateMany({ where: { id: due.id, status: 'scheduled' }, data: { status: 'posting', startedAt: new Date() } });
+        if (count) await runPost(due.id);
+      }
+      const processing = await prisma.socialPost.findMany({ where: { status: 'processing' }, select: { id: true } });
+      for (const p of processing) await checkPost(p.id);
+    } catch (err) {
+      console.warn('[social] tick failed:', (err as Error).message);
+    }
+  })().finally(() => {
+    ticking = null;
+  });
+  return ticking;
+}
+
+/** Start a tick soon, without waiting for it. */
+export function kick(): void {
+  setTimeout(() => void tick(), 50);
+}
+
+/**
+ * Posts left "posting" by a previous process stopped mid-upload. They are not
+ * retried by themselves (the platform may have the video already): they fail,
+ * and the owner can look and retry.
+ */
+export async function recoverInterruptedPosts(): Promise<void> {
+  await prisma.socialPost.updateMany({
+    where: { status: 'posting' },
+    data: { status: 'failed', error: 'ClipForge restarted during the upload. Check the platform, then retry if the video is not there.' },
+  });
+}
+
+let timer: NodeJS.Timeout | null = null;
+
+export function startSocialTicker(intervalMs = 30_000): void {
+  if (timer) return;
+  void recoverInterruptedPosts()
+    .catch(() => {})
+    .then(() => tick());
+  timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+}
+
+export const SOCIAL_PLATFORMS = PLATFORMS;

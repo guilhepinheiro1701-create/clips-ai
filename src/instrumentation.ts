@@ -19,6 +19,17 @@ export async function register() {
     console.warn('[startup] could not seed caption presets:', (err as Error).message);
   }
 
+  // Scheduled social posts, and posts a platform is still processing. Not
+  // tied to WORKER_MODE: posting is network work, and it lives in the web tier.
+  if (env.WORKER_MODE !== 'off') {
+    try {
+      const { startSocialTicker } = await import('@/social/service');
+      startSocialTicker();
+    } catch (err) {
+      console.warn('[startup] social posting ticker failed to start:', (err as Error).message);
+    }
+  }
+
   try {
     const { recoverStaleJobs, startWorker } = await import('@/workers/runner');
     await recoverStaleJobs();

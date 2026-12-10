@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   BarChart3,
+  CalendarRange,
+  ClipboardCheck,
   Brain,
   FolderKanban,
   Home,
@@ -11,6 +13,7 @@ import {
   LayoutTemplate,
   Palette,
   Plus,
+  Send,
   Settings,
   Star,
 } from 'lucide-react';
@@ -31,6 +34,9 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/projects/new', label: 'New project', icon: Plus, section: 'Create' },
   { href: '/projects', label: 'Projects', icon: FolderKanban, prefix: true, section: 'Library' },
   { href: '/favorites', label: 'Favoritos', icon: Star, section: 'Library' },
+  { href: '/review', label: 'Revisão', icon: ClipboardCheck, section: 'Library' },
+  { href: '/post', label: 'Postar', icon: Send, section: 'Library' },
+  { href: '/plano', label: 'Plano', icon: CalendarRange, section: 'Library' },
   { href: '/templates', label: 'Templates', icon: LayoutTemplate, section: 'Library' },
   { href: '/thumbnails', label: 'Thumbnails', icon: ImageIcon, section: 'Library' },
   { href: '/brand-kit', label: 'Brand Kit', icon: Palette, section: 'Workspace' },

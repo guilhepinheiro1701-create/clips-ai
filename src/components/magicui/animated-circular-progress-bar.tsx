@@ -10,6 +10,8 @@ interface AnimatedCircularProgressBarProps {
   gaugePrimaryColor: string
   gaugeSecondaryColor: string
   className?: string
+  /** Replaces the percentage in the middle (e.g. "3/13"). */
+  children?: React.ReactNode
 }
 
 export function AnimatedCircularProgressBar({
@@ -19,6 +21,7 @@ export function AnimatedCircularProgressBar({
   gaugePrimaryColor,
   gaugeSecondaryColor,
   className,
+  children,
 }: AnimatedCircularProgressBarProps) {
   const circumference = 2 * Math.PI * 45
   const percentPx = circumference / 100
@@ -104,7 +107,7 @@ export function AnimatedCircularProgressBar({
         data-current-value={currentPercent}
         className="animate-in fade-in absolute inset-0 m-auto size-fit delay-[var(--delay)] duration-[var(--transition-length)] ease-linear"
       >
-        <AnimatedNumber value={currentPercent} />
+        {children ?? <AnimatedNumber value={currentPercent} />}
       </span>
     </div>
   )

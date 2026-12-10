@@ -1,7 +1,8 @@
 /**
  * ClipForge as an MCP server, for Claude (Desktop, Code) or another MCP
  * client: import a video from a link and process it, read its transcript,
- * make and render clips, and teach the learning presets.
+ * make and render clips, teach the learning presets, and post rendered clips
+ * to YouTube, TikTok and Instagram (src/social).
  *
  * Tools call the app's own HTTP API on 127.0.0.1, so they behave exactly as
  * the website does; that needs SINGLE_USER (the owner is every request).
@@ -63,6 +64,38 @@ async function call<T = unknown>(method: string, path: string, body?: unknown): 
 const TRANSCRIPT_PAGE = 500;
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// --- Caption edits ---------------------------------------------------------
+
+export interface CaptionCueLike {
+  start: number;
+  end: number;
+  text: string;
+  words?: Array<{ w: string; s: number; e: number; c?: number }>;
+  emphasis?: number[];
+}
+
+/**
+ * New text for some cues. Word timings (karaoke) survive when the word count
+ * is unchanged; otherwise the cue keeps its span without per-word timing.
+ */
+export function applyCaptionEdits(cues: CaptionCueLike[], edits: Array<{ index: number; text: string }>): CaptionCueLike[] {
+  const out = cues.map((c) => ({ ...c }));
+  for (const e of edits) {
+    const cue = out[Number(e.index)];
+    if (!cue) throw new Error(`There is no caption ${e.index} (the clip has ${cues.length}).`);
+    const text = String(e.text).trim();
+    const words = text.split(/\s+/).filter(Boolean);
+    if (cue.words && cue.words.length === words.length) {
+      cue.words = cue.words.map((w, i) => ({ ...w, w: words[i]! }));
+    } else {
+      delete cue.words;
+      delete cue.emphasis;
+    }
+    cue.text = text;
+  }
+  return out;
+}
 
 // --- Tools -----------------------------------------------------------------
 
@@ -195,6 +228,10 @@ export const TOOLS: Tool[] = [
       if (!template) throw new Error('The project has no clip yet to start from: process it first (create_project_from_link).');
       const copy = await call<{ clip: { id: string } }>('POST', `/api/clips/${template.id}/duplicate`, {});
       await call('PATCH', `/api/clips/${copy.clip.id}`, { start, end, ...(a.title ? { title: String(a.title).slice(0, 200) } : {}) });
+      // The copy carries the template's crop, planned over the template's
+      // seconds: frame the new range on its own. A failure here is not fatal,
+      // the renderer re-plans a crop that does not cover its clip.
+      await call('POST', `/api/clips/${copy.clip.id}/reframe`, { mode: 'auto' }).catch(() => undefined);
       return { clip_id: copy.clip.id, start, end };
     },
   },
@@ -283,6 +320,278 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({ preset_id: str('Preset id.'), params: { type: 'object', description: 'The parameters.' } }, ['preset_id', 'params']),
     run: async (a) => call('PATCH', `/api/learning/${a.preset_id}`, { params: a.params }),
   },
+  {
+    name: 'list_social_accounts',
+    description:
+      'The YouTube, TikTok and Instagram accounts connected in ClipForge (Settings > Social posting), and what each platform still restricts (unaudited apps post privately).',
+    inputSchema: obj({}),
+    run: async () => {
+      const r = await call<{
+        platforms: Array<{ id: string; label: string; notes: string[]; config: { ready: boolean } }>;
+        accounts: Array<{ id: string; platform: string; name: string; handle: string | null; lastError: string | null }>;
+      }>('GET', '/api/social');
+      return {
+        accounts: r.accounts.map((a) => ({ id: a.id, platform: a.platform, name: a.name, handle: a.handle, problem: a.lastError })),
+        platforms: r.platforms.map((p) => ({ platform: p.id, label: p.label, app_configured: p.config.ready, notes: p.notes })),
+      };
+    },
+  },
+  {
+    name: 'post_clip',
+    description:
+      'Post a rendered clip to YouTube Shorts, TikTok and/or Instagram Reels, now or at schedule_at. Each video can be posted only once per platform. ' +
+      'Shared title/caption/hashtags apply to every platform unless per_platform overrides them. TikTok needs a privacy choice. ' +
+      'Returns the queued posts; follow them with get_post_status. Only when the owner explicitly told you in chat to post this clip: otherwise submit_for_review and let the owner post from Revisão.',
+    inputSchema: obj(
+      {
+        clip_id: str('Clip id (it must have a finished render).'),
+        platforms: { type: 'array', items: { type: 'string', enum: ['youtube', 'tiktok', 'instagram'] }, description: 'Where to post.' },
+        title: str('Title (YouTube title, max 100 characters; used as caption elsewhere when caption is empty).'),
+        caption: str('Caption / description.'),
+        hashtags: { type: 'array', items: { type: 'string' }, description: 'Hashtags, with or without #.' },
+        privacy: str('public | unlisted | private (YouTube), public | private | friends | followers or a TikTok value such as SELF_ONLY. Instagram ignores it.'),
+        per_platform: {
+          type: 'object',
+          description: 'Overrides per platform, e.g. { "tiktok": { "caption": "...", "privacy": "SELF_ONLY" }, "youtube": { "title": "...", "category_id": "20" } }.',
+        },
+        account_ids: { type: 'object', description: 'Optional account id per platform (list_social_accounts); default: the first account of that platform.' },
+        schedule_at: str('Optional ISO 8601 time with offset, e.g. 2026-12-09T18:00:00-03:00. Omit to post now.'),
+      },
+      ['clip_id', 'platforms'],
+    ),
+    run: async (a) => {
+      const platforms = (Array.isArray(a.platforms) ? a.platforms : [a.platforms]).map(String);
+      if (!platforms.length) throw new Error('Name at least one platform.');
+      const { accounts } = await call<{ accounts: Array<{ id: string; platform: string }> }>('GET', '/api/social');
+      const chosen = (a.account_ids ?? {}) as Record<string, string>;
+      const per = (a.per_platform ?? {}) as Record<string, Record<string, unknown>>;
+      const targets = platforms.map((p) => {
+        const accountId = chosen[p] ?? accounts.find((x) => x.platform === p)?.id;
+        if (!accountId) throw new Error(`No ${p} account is connected. Connect one in ClipForge > Settings > Social posting.`);
+        const o = per[p] ?? {};
+        const tags = (o.hashtags ?? a.hashtags ?? []) as unknown[];
+        return {
+          accountId,
+          title: String(o.title ?? a.title ?? ''),
+          caption: String(o.caption ?? a.caption ?? ''),
+          hashtags: tags.map(String),
+          privacy: (o.privacy ?? a.privacy ?? null) as string | null,
+          options: o.category_id ? { categoryId: String(o.category_id) } : {},
+        };
+      });
+      const r = await call<{ posts: Array<Record<string, unknown>> }>('POST', '/api/social/posts', {
+        clipId: a.clip_id,
+        targets,
+        ...(a.schedule_at ? { scheduleAt: String(a.schedule_at) } : {}),
+      });
+      return r.posts.map((p) => ({ post_id: p.id, platform: p.platform, account: p.accountName, status: p.status, scheduled_at: p.scheduledAt }));
+    },
+  },
+  {
+    name: 'submit_for_review',
+    description:
+      'Put a rendered clip in the owner\'s Revisão tab with the title, description and hashtags you propose for each platform (and an optional message). ' +
+      'Submitting the same clip again updates the proposal and hands it back to the owner. This is how edited clips reach the owner; never post without their approval.',
+    inputSchema: obj(
+      {
+        clip_id: str('Clip id (render it first with render_clip).'),
+        texts: {
+          type: 'object',
+          description:
+            'Per platform: { "youtube": { "title", "caption", "hashtags": [], "privacy": "public", "categoryId": "20" }, "tiktok": { "title", "caption", "hashtags": [] }, "instagram": { "caption", "hashtags": [] } }. Leave TikTok privacy to the owner.',
+        },
+        message: str('Optional note to the owner about the clip or the fix you made.'),
+      },
+      ['clip_id'],
+    ),
+    run: async (a) => {
+      const r = await call<{ item: { id: string; status: string } }>('POST', '/api/review', { clipId: a.clip_id, texts: a.texts ?? {}, message: a.message ?? null });
+      return { review_id: r.item.id, status: r.item.status };
+    },
+  },
+  {
+    name: 'list_review_items',
+    description:
+      'The Revisão queue. status "fix_requested" lists the clips the owner sent back with notes for you to fix (the default); "pending" waits for the owner; ' +
+      '"approved" are clips the owner approved for you to schedule (schedule_review_item); "open" is all three; "archived".',
+    inputSchema: obj({ status: { type: 'string', enum: ['fix_requested', 'pending', 'approved', 'open', 'archived'] } }),
+    run: async (a) => {
+      const r = await call<{ items: Array<Record<string, unknown> & { notes: Array<Record<string, unknown>>; clip: Record<string, unknown> }> }>(
+        'GET',
+        `/api/review?status=${encodeURIComponent(String(a.status ?? 'fix_requested'))}`,
+      );
+      return r.items.map((i) => ({
+        review_id: i.id,
+        status: i.status,
+        clip_id: i.clip.id,
+        clip_title: i.clip.title,
+        project_id: i.clip.projectId,
+        open_notes: i.notes.filter((n) => n.status === 'open').map((n) => ({ note_id: n.id, at: n.atSec == null ? null : clock(Number(n.atSec)), at_sec: n.atSec, text: n.text })),
+      }));
+    },
+  },
+  {
+    name: 'get_review_item',
+    description: 'One review item in full: the clip (start/end in the source), its latest render, the proposed texts, every note (open and resolved) and the posts per platform.',
+    inputSchema: obj({ review_id: str('Review item id.') }, ['review_id']),
+    run: async (a) => (await call<{ item: unknown }>('GET', `/api/review/${encodeURIComponent(String(a.review_id))}`)).item,
+  },
+  {
+    name: 'save_social_handles',
+    description:
+      "Record creators' @ on each network in the owner's @ directory (Revisão suggests them while typing @, and «Copiar para as outras redes» swaps each @ for the same creator's @ on the target network). " +
+      'The same creator usually has a different @ on YouTube, TikTok and Instagram: give each with the same name. Only handles you confirmed exist.',
+    inputSchema: obj(
+      {
+        handles: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'Creator name, the same on every network, e.g. "Aculturados".' },
+              platform: { type: 'string', enum: ['youtube', 'tiktok', 'instagram'] },
+              handle: { type: 'string', description: 'The @ on that network, with or without @.' },
+            },
+            required: ['name', 'platform', 'handle'],
+          },
+        },
+      },
+      ['handles'],
+    ),
+    run: async (a) => {
+      const list = (Array.isArray(a.handles) ? a.handles : []) as Array<{ name: string; platform: string; handle: string }>;
+      const saved = [];
+      for (const h of list) {
+        const r = await call<{ handle: { platform: string; handle: string; name: string } }>('POST', '/api/social/handles', {
+          name: String(h.name),
+          platform: String(h.platform),
+          handle: String(h.handle),
+        });
+        saved.push(r.handle);
+      }
+      return saved.map((h) => ({ name: h.name, platform: h.platform, handle: `@${h.handle}` }));
+    },
+  },
+  {
+    name: 'schedule_review_item',
+    description:
+      'Schedule a clip the owner approved in Revisão (status "approved"), with the text the owner reviewed for each platform. ' +
+      'You pick schedule_at: spread posts over the day, about 3 per campaign a day, and never two of the same campaign close together. ' +
+      'platforms defaults to every connected platform that does not have the clip yet. Refused for items the owner has not approved.',
+    inputSchema: obj(
+      {
+        review_id: str('Review item id (list_review_items with status "approved").'),
+        schedule_at: str('ISO 8601 time with offset, e.g. 2026-12-09T18:00:00-03:00.'),
+        platforms: { type: 'array', items: { type: 'string', enum: ['youtube', 'tiktok', 'instagram'] }, description: 'Optional; default: all that are left.' },
+      },
+      ['review_id', 'schedule_at'],
+    ),
+    run: async (a) => {
+      const id = encodeURIComponent(String(a.review_id));
+      const { item } = await call<{ item: { status: string } }>('GET', `/api/review/${id}`);
+      if (item.status !== 'approved') throw new Error(`The owner has not approved this clip (status "${item.status}"). Only approved clips can be scheduled this way.`);
+      const platforms = Array.isArray(a.platforms) && a.platforms.length ? a.platforms.map(String) : 'all';
+      const r = await call<{ posts: Array<Record<string, unknown>> }>('POST', `/api/review/${id}/post`, { platforms, scheduleAt: String(a.schedule_at) });
+      return r.posts.map((p) => ({ post_id: p.id, platform: p.platform, status: p.status, scheduled_at: p.scheduledAt }));
+    },
+  },
+  {
+    name: 'resolve_review_notes',
+    description:
+      'After fixing (update_clip, reframe_clip, edit_clip_captions, then render_clip), mark the owner\'s notes resolved with what you did. ' +
+      'Without note_ids every open note is resolved. With no open note left the clip goes back to the owner for review.',
+    inputSchema: obj(
+      {
+        review_id: str('Review item id.'),
+        note_ids: { type: 'array', items: { type: 'string' }, description: 'Notes to resolve; omit for all open notes.' },
+        resolution: str('What you changed, in the owner\'s language.'),
+        message: str('Optional message shown on the item.'),
+      },
+      ['review_id', 'resolution'],
+    ),
+    run: async (a) => {
+      const r = await call<{ item: { status: string } }>('POST', `/api/review/${encodeURIComponent(String(a.review_id))}/resolve`, {
+        ...(Array.isArray(a.note_ids) ? { noteIds: a.note_ids.map(String) } : {}),
+        resolution: String(a.resolution),
+        ...(a.message !== undefined ? { message: String(a.message) } : {}),
+      });
+      return { status: r.item.status };
+    },
+  },
+  {
+    name: 'update_clip',
+    description: 'Re-cut a clip: new start and/or end in seconds of the source, and/or a new title. Render it again afterwards (render_clip).',
+    inputSchema: obj({ clip_id: str('Clip id.'), start_sec: num('New start (source seconds).'), end_sec: num('New end (source seconds).'), title: str('New title.') }, ['clip_id']),
+    run: async (a) => {
+      const body: Record<string, unknown> = {};
+      if (a.start_sec !== undefined) body.start = Number(a.start_sec);
+      if (a.end_sec !== undefined) body.end = Number(a.end_sec);
+      if (a.title) body.title = String(a.title).slice(0, 200);
+      if (!Object.keys(body).length) throw new Error('Give start_sec, end_sec or title.');
+      const r = await call<{ clip: { id: string; start: number; end: number; title: string } }>('PATCH', `/api/clips/${a.clip_id}`, body);
+      return { clip_id: r.clip.id, start: r.clip.start, end: r.clip.end, title: r.clip.title };
+    },
+  },
+  {
+    name: 'reframe_clip',
+    description:
+      'Frame a clip again for vertical video: mode "auto" re-tracks faces and people; mode "manual" holds a fixed centre (center_x, center_y from 0 to 1 of the source frame). Render it again afterwards.',
+    inputSchema: obj(
+      { clip_id: str('Clip id.'), mode: { type: 'string', enum: ['auto', 'manual'] }, center_x: num('Manual: horizontal centre, 0-1.'), center_y: num('Manual: vertical centre, 0-1.') },
+      ['clip_id'],
+    ),
+    run: async (a) => {
+      const manual = a.mode === 'manual';
+      if (manual && (a.center_x === undefined || a.center_y === undefined)) throw new Error('Manual framing needs center_x and center_y.');
+      await call('POST', `/api/clips/${a.clip_id}/reframe`, manual ? { mode: 'manual', centerX: Number(a.center_x), centerY: Number(a.center_y) } : { mode: 'auto' });
+      return { clip_id: a.clip_id, reframed: manual ? 'manual' : 'auto' };
+    },
+  },
+  {
+    name: 'get_clip_captions',
+    description: 'A clip\'s caption cues: index, start and end (seconds of the source) and text.',
+    inputSchema: obj({ clip_id: str('Clip id.') }, ['clip_id']),
+    run: async (a) => {
+      const r = await call<{ cues: Array<{ start: number; end: number; text: string }> }>('GET', `/api/clips/${a.clip_id}/captions`);
+      return r.cues.map((c, index) => ({ index, start: c.start, end: c.end, text: c.text }));
+    },
+  },
+  {
+    name: 'edit_clip_captions',
+    description:
+      'Correct caption text: a list of { index, text } from get_clip_captions. Word timings are kept when the word count stays the same. Render the clip again afterwards.',
+    inputSchema: obj(
+      { clip_id: str('Clip id.'), edits: { type: 'array', items: { type: 'object', properties: { index: { type: 'number' }, text: { type: 'string' } }, required: ['index', 'text'] } } },
+      ['clip_id', 'edits'],
+    ),
+    run: async (a) => {
+      const r = await call<{ cues: CaptionCueLike[] }>('GET', `/api/clips/${a.clip_id}/captions`);
+      const cues = applyCaptionEdits(r.cues, (a.edits ?? []) as Array<{ index: number; text: string }>);
+      await call('PUT', `/api/clips/${a.clip_id}/captions`, { cues });
+      return { clip_id: a.clip_id, edited: (a.edits as unknown[]).length };
+    },
+  },
+  {
+    name: 'get_post_status',
+    description: 'The status of social posts: one post (post_id), every post of a clip (clip_id), or the latest 30. Shows the public link once published, or the error.',
+    inputSchema: obj({ post_id: str('Post id.'), clip_id: str('Clip id.') }),
+    run: async (a) => {
+      const posts = a.post_id
+        ? [(await call<{ post: Record<string, unknown> }>('GET', `/api/social/posts/${encodeURIComponent(String(a.post_id))}`)).post]
+        : (await call<{ posts: Array<Record<string, unknown>> }>('GET', `/api/social/posts?${a.clip_id ? `clipId=${encodeURIComponent(String(a.clip_id))}&` : ''}limit=30`)).posts;
+      return posts.map((p) => ({
+        post_id: p.id,
+        clip_id: p.clipId,
+        platform: p.platform,
+        account: p.accountName,
+        status: p.status,
+        scheduled_at: p.scheduledAt,
+        published_at: p.publishedAt,
+        url: p.url,
+        error: p.error,
+      }));
+    },
+  },
 ];
 
 // --- JSON-RPC --------------------------------------------------------------
@@ -309,7 +618,7 @@ export async function handleRpc(msg: RpcRequest): Promise<Record<string, unknown
         capabilities: { tools: {} },
         serverInfo: { name: 'clipforge', version: '1.7.0' },
         instructions:
-          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_transcript, then create_clip for each cut you choose and render_clip. Learning presets (Aprendizado) teach the built-in AI what the owner wants.',
+          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_transcript, then create_clip for each cut you choose and render_clip. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform.',
       });
     case 'ping':
       return reply({});

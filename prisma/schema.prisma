@@ -124,6 +124,10 @@ model User {
   musicTracks      MusicTrack[]
   montages         Montage[]
   learningProfiles LearningProfile[]
+  socialAccounts   SocialAccount[]
+  socialPosts      SocialPost[]
+  reviewItems      ReviewItem[]
+  socialHandles    SocialHandle[]
 
   @@index([email])
 }
@@ -329,6 +333,8 @@ model Clip {
   score      ClipScore?
   renderJobs RenderJob[]
   exports    Export[]
+  posts      SocialPost[]
+  review     ReviewItem?
 
   @@index([projectId, index])
   @@index([status])
@@ -691,4 +697,142 @@ model LearningExample {
   updatedAt DateTime        @updatedAt
 
   @@index([profileId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Social posting (src/social): the owner's YouTube, TikTok and Instagram
+// accounts, and every post made from a rendered clip.
+// ---------------------------------------------------------------------------
+
+/// A connected account. Its OAuth tokens are sealed (AES-256-GCM, key from
+/// AUTH_SECRET) and never leave the server.
+model SocialAccount {
+  id         String       @id @default(cuid())
+  userId     String
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "youtube" | "tiktok" | "instagram"
+  platform   String
+  /// The platform's id for the account (channel id, open_id, IG user id).
+  externalId String
+  name       String
+  handle     String?
+  avatarUrl  String?
+  /// Sealed JSON: { accessToken, refreshToken?, expiresAt? }.
+  tokens     String
+  /// When the access token stops working, if the platform says.
+  expiresAt  DateTime?
+  /// The last token or API failure, shown until the account works again.
+  lastError  String?
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
+  posts      SocialPost[]
+
+  @@unique([userId, platform, externalId])
+}
+
+/// One clip posted (or to be posted) on one account.
+model SocialPost {
+  id          String         @id @default(cuid())
+  userId      String
+  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Kept as history when the clip is deleted (videoHash still guards reposts).
+  clipId      String?
+  clip        Clip?          @relation(fields: [clipId], references: [id], onDelete: SetNull)
+  accountId   String?
+  account     SocialAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  platform    String
+  /// The render that was (or will be) uploaded.
+  renderJobId String?
+  /// sha256 of the uploaded file: the same video is never posted twice on one platform.
+  videoHash   String?
+  title       String         @default("")
+  caption     String         @default("")
+  hashtags    String[]       @default([])
+  /// Platform value: public | unlisted | private (YouTube), PUBLIC_TO_EVERYONE... (TikTok).
+  privacy     String?
+  /// Per-platform extras (categoryId, disable_comment...).
+  options     Json?
+  /// "scheduled" | "posting" | "processing" | "published" | "failed" | "cancelled"
+  status      String         @default("scheduled")
+  scheduledAt DateTime       @default(now())
+  startedAt   DateTime?
+  publishedAt DateTime?
+  /// Platform id while processing (publish_id, container id), then the post's id.
+  externalId  String?
+  url         String?
+  error       String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  @@index([status, scheduledAt])
+  @@index([clipId, platform])
+  @@index([userId, createdAt])
+}
+
+/// Revisão: a finished clip waiting for the owner, with the text proposed for
+/// each platform. Claude (over MCP) puts clips here; the owner edits the text,
+/// notes editing problems at a time in the video, asks for fixes, and posts.
+model ReviewItem {
+  id        String       @id @default(cuid())
+  userId    String
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clipId    String       @unique
+  clip      Clip         @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  /// "pending" (the owner's turn) | "fix_requested" (Claude's turn) | "archived"
+  status    String       @default("pending")
+  /// { youtube?: { title, caption, hashtags[], privacy? }, tiktok?: ..., instagram?: ... }
+  texts     Json?
+  /// What Claude says about the clip or about its last fix.
+  message   String?
+  notes     ReviewNote[]
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  @@index([userId, status, updatedAt])
+}
+
+/// An editing problem the owner pointed out, optionally at a time in the clip.
+model ReviewNote {
+  id         String     @id @default(cuid())
+  itemId     String
+  item       ReviewItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  /// Seconds into the rendered clip; null = about the whole clip.
+  atSec      Float?
+  text       String
+  /// "open" | "resolved"
+  status     String     @default("open")
+  /// What was done about it (written when it is resolved).
+  resolution String?
+  createdAt  DateTime   @default(now())
+  resolvedAt DateTime?
+
+  @@index([itemId, createdAt])
+}
+
+/**
+ * A channel's @ on one network. The same creator has a different @ on each
+ * network; rows with the same name are the same creator, which is how a
+ * caption copied from one network gets the right @ on another.
+ */
+model SocialHandle {
+  id         String   @id @default(cuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "youtube" | "tiktok" | "instagram"
+  platform   String
+  /// Without the @.
+  handle     String
+  /// The creator's display name, shared by their rows on every network.
+  name       String
+  avatarUrl  String?
+  followers  Int?
+  /// Found on the network itself (YouTube search, Instagram lookup), not only typed.
+  verified   Boolean  @default(false)
+  uses       Int      @default(0)
+  lastUsedAt DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([userId, platform, handle])
+  @@index([userId, platform])
 }
