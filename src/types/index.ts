@@ -256,13 +256,32 @@ export interface ReframePlan {
   sourceWidth: number;
   sourceHeight: number;
   keyframes: ReframeKeyframe[];
+  /**
+   * The source-time range the plan was detected over. Absent on manual plans
+   * and on plans saved before it existed.
+   */
+  range?: { start: number; end: number };
+  /**
+   * Source-time spans shown whole instead of cropped: the full frame fitted
+   * to the canvas over a blurred copy of itself, to show everyone at once
+   * (a wide shot), or, with `fill`, filling the canvas around centerX (0-1):
+   * for a stream that switched to a full-screen camera in a split layout.
+   */
+  wide?: Array<{
+    start: number;
+    end: number;
+    fill?: boolean;
+    centerX?: number;
+    /** Part of the source to use, normalised 0-1 (e.g. the webcam area without the game's edges). */
+    box?: { x: number; y: number; w: number; h: number };
+  }>;
   /** How the plan was produced, surfaced in the UI. */
   strategy: 'face-tracking' | 'speaker-tracking' | 'motion' | 'center' | 'manual';
 }
 
 export interface DetectedFace {
   t: number;
-  /** Normalised 0-1 box in source space. */
+  /** Normalised 0-1 box in source space: x/y is its top-left corner. */
   x: number;
   y: number;
   w: number;
@@ -284,7 +303,12 @@ export interface CaptionCue {
   emphasis?: number[];
 }
 
-export type CaptionAnimation = 'none' | 'fade' | 'pop' | 'slide-up' | 'karaoke' | 'word-by-word';
+/**
+ * - `karaoke`: words light up as spoken and stay lit.
+ * - `active-word`: the whole line on screen, only the word being said lit.
+ * - `word-by-word`: one word on screen at a time.
+ */
+export type CaptionAnimation = 'none' | 'fade' | 'pop' | 'slide-up' | 'karaoke' | 'active-word' | 'word-by-word';
 export type CaptionPosition = 'top' | 'center' | 'bottom';
 export type CaptionCase = 'none' | 'upper' | 'lower';
 
@@ -387,6 +411,8 @@ export interface ProcessingOptions {
   rangeEndSec?: number | null;
   /** Put the clip's hook on screen over its first seconds. */
   headline?: boolean;
+  /** Cut the dead air between words when the clip is made (default on). */
+  cutPauses?: boolean;
   /** Clips scoring under this (0-100) are dropped; the best one is always kept. */
   minScore?: number;
   /** A learning preset's multipliers for the live-stream factors (vod/analyze.ts streamScore). */

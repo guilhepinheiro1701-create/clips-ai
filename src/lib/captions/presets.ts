@@ -86,14 +86,14 @@ export const CAPTION_PRESETS: CaptionPreset[] = [
   {
     key: 'viral',
     name: 'Viral',
-    description: 'Big uppercase with keyword highlighting — the short-form default.',
+    description: 'Big uppercase, the word being said lit in yellow — the short-form default.',
     config: preset({
       fontSize: 76,
       fontWeight: 900,
       strokeWidth: 6,
       highlightColor: '#ffe066',
       textCase: 'upper',
-      animation: 'pop',
+      animation: 'active-word',
       highlightKeywords: true,
       maxCharsPerLine: 16,
       maxLines: 2,

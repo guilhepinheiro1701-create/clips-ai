@@ -82,6 +82,7 @@ were removed on purpose.
 | Project page (clip grid, sort/filter, montages) | `src/features/projects/*` |
 | Montage, timeline XML | `src/video/montage.ts`, `src/services/montage.ts`, `src/lib/xmeml.ts` |
 | Setup and update scripts (Windows `.bat` + `.mjs`) | `scripts/`, `setup*.bat`, `update.*` |
+| Social posting (YouTube, TikTok, Instagram; Postar page, Settings card, MCP tools) | `src/social/*`, `src/app/api/social/*`, `src/features/post/*`, `src/features/settings/social-card.tsx`, `docs/SOCIAL_POSTING.md` |
 
 ## Rules that keep it working
 
@@ -372,6 +373,38 @@ measurements; this is what an agent needs on top of it.
     AI saw, with a vision model naming unnamed stretches from a contact
     sheet; periods never span two activities, are named after theirs, and
     the map is drawn above the chart.
+13. Native social posting (replaces the Hermoso posting service): tables
+    `SocialAccount` and `SocialPost`; connectors in `src/social/` for
+    YouTube Data API v3 (resumable `videos.insert`), TikTok Content Posting
+    (Direct Post, FILE_UPLOAD in chunks, `creator_info` before each post)
+    and Instagram Reels (Facebook Login for Business, resumable upload to
+    `rupload.facebook.com`). OAuth never needs a public URL: the redirect URI
+    is a loopback address nothing answers, and the owner pastes the address
+    the browser landed on (`/api/social/oauth/finish`). Client secrets, tokens
+    and PKCE verifiers are sealed with `sealKey` (ai/keys.ts) in `AppSetting`
+    / `SocialAccount.tokens`, never returned or logged; platform errors are
+    built without the request URL (Graph API tokens ride in the query).
+    A post moves scheduled > posting > processing > published | failed |
+    cancelled; `startSocialTicker()` (instrumentation, every 30 s) runs due
+    posts one at a time and follows processing ones; a post left `posting` by
+    a restart is failed, not resent. Championship rule: a clip, or a file with
+    the same sha256, gets at most one live post per platform (server-side, in
+    `createPosts` and on retry). MCP: `list_social_accounts`, `post_clip`,
+    `get_post_status`. Unaudited apps: YouTube uploads are locked private,
+    TikTok only SELF_ONLY; Instagram dev mode is fine for the owner. Setup
+    guide: `docs/SOCIAL_POSTING.md`. Not yet tried against the live APIs: no
+    developer apps existed when it was built.
+    Revisão (`/review`, `src/social/review.ts`, tables `ReviewItem` (one per
+    clip) and `ReviewNote`): Claude submits a rendered clip with per-platform
+    texts (`submit_for_review`); the owner edits the texts, adds notes (at the
+    player's current time or general) and asks for a fix (status
+    `fix_requested`). Claude lists them (`list_review_items`), fixes with
+    `update_clip` / `reframe_clip` / `edit_clip_captions` / `render_clip`, and
+    `resolve_review_notes` hands the item back (`pending`) once no note is
+    open. Posting is the owner's click (per platform or "Postar em todas" =
+    connected platforms without a live post), blocked while fixes are pending
+    or the render is unfinished. The owner's rule: Claude never posts unless
+    the owner clicks or explicitly says so in chat.
 
 ## Open items (in rough order of value)
 

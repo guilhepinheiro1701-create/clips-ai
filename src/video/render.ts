@@ -21,6 +21,7 @@ import {
   remapCues,
   remapOverlays,
   remapZoomKeyframes,
+  toOutputTime,
   toSourceTime,
   type TimeRange,
 } from '@/lib/pauses';
@@ -237,6 +238,24 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
       label = 'trimmed';
     }
 
+    // --- 0c. Wide shots ---------------------------------------------------
+    // Spans the plan shows whole: an untouched copy of the frame is kept
+    // aside here and laid over the cropped canvas during those spans (step 3b).
+    const wide = (plan?.wide ?? [])
+      .map((w) => ({
+        start: toOutputTime(clamp(w.start - spec.start, 0, duration), removed),
+        end: toOutputTime(clamp(w.end - spec.start, 0, duration), removed),
+        fill: Boolean(w.fill),
+        centerX: clamp(w.centerX ?? 0.5, 0, 1),
+        box: w.box,
+      }))
+      .filter((w) => w.end - w.start > 0.05)
+      .slice(0, 12);
+    if (wide.length) {
+      filters.push(`[${label}]split=2[framesrc][widesrc]`);
+      label = 'framesrc';
+    }
+
     // --- 1. Reframe -------------------------------------------------------
     if (layout.kind === 'split' && panels) {
       filters.push(`[${label}]split=2[gamesrc][camsrc]`);
@@ -365,6 +384,39 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     }
     label = 'canvas';
 
+    // --- 3b. Wide and full-frame shots ----------------------------------
+    // Inside each span the canvas is replaced by the whole frame: fitted to
+    // the width over a blurred fill of itself (a wide shot, to show everyone),
+    // or filling the canvas around centerX (for a stream that switched to a
+    // full-screen camera, where the split layout has nothing to show).
+    if (wide.length) {
+      const { width: W, height: H } = target;
+      const names = wide.map((_, i) => `ws${i}`);
+      filters.push(wide.length > 1 ? `[widesrc]split=${wide.length}${names.map((n) => `[${n}]`).join('')}` : `[widesrc]null[ws0]`);
+      wide.forEach((w, i) => {
+        const shot = `shot${i}`;
+        const box = w.box
+          ? `crop=w='trunc(iw*${round(w.box.w, 4)}/2)*2':h='trunc(ih*${round(w.box.h, 4)}/2)*2':x='iw*${round(w.box.x, 4)}':y='ih*${round(w.box.y, 4)}',`
+          : '';
+        if (w.fill) {
+          filters.push(
+            `[ws${i}]${box}scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,` +
+              `crop=${W}:${H}:x='(iw-${W})*${round(w.centerX, 4)}':y=0,setsar=1,fps=${fps}[${shot}]`,
+          );
+        } else {
+          filters.push(`[ws${i}]${box}split=2[wb${i}][wf${i}]`);
+          filters.push(
+            `[wb${i}]scale=${W}:${H}:force_original_aspect_ratio=increase:flags=bilinear,crop=${W}:${H},boxblur=24:2,setsar=1,fps=${fps}[wbo${i}]`,
+          );
+          filters.push(`[wf${i}]scale=${W}:-2:flags=lanczos,setsar=1,fps=${fps}[wfo${i}]`);
+          filters.push(`[wbo${i}][wfo${i}]overlay=x=0:y=(H-h)/2[${shot}]`);
+        }
+        const next = `withshot${i}`;
+        filters.push(`[${label}][${shot}]overlay=x=0:y=0:enable='between(t,${round(w.start, 3)},${round(w.end, 3)})'[${next}]`);
+        label = next;
+      });
+    }
+
     // --- 4. Captions ------------------------------------------------------
     const captions = remapCues(spec.captions, removed);
     if (captions.length) {
@@ -482,7 +534,10 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     // Under the voice, dipping where the words are (src/lib/music.ts — the
     // editor plays the same curve). The voice chain above runs first, so the
     // clip's loudness is set by the voice and the music sits under it.
-    let audioMap = ['-map', '0:a?', ...(audioFilter ? ['-af', audioFilter] : [])];
+    // The first audio track only. `0:a?` would map every one, and iPhone
+    // files carry a spatial-audio track ffmpeg cannot decode ("Decoder
+    // (codec none) not found"), which fails the whole render.
+    let audioMap = ['-map', '0:a:0?', ...(audioFilter ? ['-af', audioFilter] : [])];
     if (spec.music && options.musicPath) {
       const hasVoice = (await probeMedia(inputPath, { signal }).catch(() => null))?.hasAudio ?? false;
       const musicInput = inputs.filter((a) => a === '-i').length;
@@ -494,7 +549,7 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
           `volume=eval=frame:volume='${gain}'[music]`,
       );
       if (hasVoice) {
-        filters.push(`[0:a]${audioFilter ?? 'anull'},aresample=48000,aformat=channel_layouts=stereo[voice]`);
+        filters.push(`[0:a:0]${audioFilter ?? 'anull'},aresample=48000,aformat=channel_layouts=stereo[voice]`);
         // normalize=0: amix would otherwise halve both; the limiter catches
         // the rare peak where a loud word meets a loud beat.
         filters.push('[voice][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=0[aout]');

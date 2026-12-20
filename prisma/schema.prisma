@@ -145,6 +145,11 @@ model UserSettings {
   autoApplyBrandKit  Boolean @default(true)
   /// Off: no clip gets punch-in zooms, planned or already planned.
   autoZoom           Boolean @default(true)
+  /// ntfy topic URL (https://ntfy.sh/<topic> or a self-hosted server) that
+  /// gets phone notifications; null = off.
+  pushUrl            String?
+  /// What src/social/progress.ts already announced: { sent: string[], summaryDay?: "YYYY-MM-DD" }.
+  pushState          Json?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -761,6 +766,9 @@ model SocialPost {
   externalId  String?
   url         String?
   error       String?
+  /// Views the platform last reported (YouTube only for now) and when.
+  views       Int?
+  viewsAt     DateTime?
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 

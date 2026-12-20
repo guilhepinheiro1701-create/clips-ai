@@ -322,8 +322,135 @@ function shotPath(
     return path;
   }
 
-  const main = tracks[0];
+  // Whoever talks most in this stretch is the subject. Speaker changes are
+  // already cuts (speakerTurnCuts), so this is usually the only one talking;
+  // with nobody marked speaking, the most prominent person.
+  const speakingCount = (tr: Track) => tr.faces.filter((f) => f.speaking).length;
+  const main = tracks.reduce((best, tr) => (speakingCount(tr) > speakingCount(best) ? tr : best), tracks[0]);
   return main.faces.map((f) => ({ t: round(f.t, 2), x: (f.x + f.w / 2) * sourceWidth, y: centreY(f) }));
+}
+
+/** A speaker has to hold the floor this long before the crop cuts to them. */
+export const MIN_TURN_SEC = 1.5;
+
+/**
+ * When the person talking changes, inside one shot.
+ *
+ * Follows each person (buildTracks) and reads who is speaking sample by
+ * sample. A new speaker only counts once they have spoken for MIN_TURN_SEC:
+ * a one-word interjection, or a sample where the mouth detector flickers,
+ * does not make the crop jump there and back. Samples where nobody is marked
+ * speaking keep the current speaker. The cut lands a beat before the new
+ * speaker's first word is detected, so the frame is on them as they start.
+ */
+export function speakerTurnCuts(faces: DetectedFace[], from: number, to: number): number[] {
+  if (faces.length < 2) return [];
+  const tracks = buildTracks(faces);
+  if (tracks.length < 2) return [];
+  const trackOf = new Map<DetectedFace, number>();
+  tracks.forEach((tr, i) => tr.faces.forEach((f) => trackOf.set(f, i)));
+
+  const times = [...new Set(faces.map((f) => round(f.t, 2)))].sort((a, b) => a - b);
+  const speakerAt = times.map((t) => {
+    const face = faces.find((f) => round(f.t, 2) === t && f.speaking);
+    return face ? (trackOf.get(face) ?? null) : null;
+  });
+
+  const cuts: number[] = [];
+  let current: number | null = null;
+  let candidate: number | null = null;
+  let candidateSince = 0;
+  for (let i = 0; i < times.length; i++) {
+    const who = speakerAt[i];
+    if (who === null || who === current) {
+      if (who === current) candidate = null;
+      continue;
+    }
+    if (who !== candidate) {
+      candidate = who;
+      candidateSince = times[i];
+    }
+    if (current === null) {
+      // The first speaker of the shot needs no cut: the shot starts on them.
+      current = who;
+      candidate = null;
+      continue;
+    }
+    if (times[i] - candidateSince >= MIN_TURN_SEC - 0.01) {
+      const at = round(Math.max(from + 0.5, candidateSince - 0.25), 3);
+      if (at < to - 0.5 && (!cuts.length || at - cuts[cuts.length - 1] >= MIN_TURN_SEC)) cuts.push(at);
+      current = who;
+      candidate = null;
+    }
+  }
+  return cuts;
+}
+
+/** How much the largest face has to grow or shrink between samples to count as a new shot. */
+export const SHOT_SIZE_JUMP = 1.6;
+
+/**
+ * Shot changes that the scene detector misses: an edited video often zooms in
+ * on one person (a quick push-in) instead of cutting, and a zoom barely moves
+ * ffmpeg's scene score. The faces give it away: the largest one suddenly
+ * grows (or shrinks back), so the shot is new and should be framed on its own.
+ */
+export function framingCuts(faces: DetectedFace[], from: number, to: number): number[] {
+  const largest = new Map<number, number>();
+  for (const f of faces) {
+    const t = round(f.t, 2);
+    largest.set(t, Math.max(largest.get(t) ?? 0, f.h));
+  }
+  const times = [...largest.keys()].sort((a, b) => a - b);
+  const cuts: number[] = [];
+  for (let i = 1; i < times.length; i++) {
+    const before = largest.get(times[i - 1])!;
+    const after = largest.get(times[i])!;
+    if (before <= 0 || after <= 0) continue;
+    const ratio = after > before ? after / before : before / after;
+    if (ratio < SHOT_SIZE_JUMP) continue;
+    const at = round((times[i - 1] + times[i]) / 2, 3);
+    if (at > from + 0.25 && at < to - 0.25 && (!cuts.length || at - cuts[cuts.length - 1] >= 0.5)) cuts.push(at);
+  }
+  return cuts;
+}
+
+/**
+ * Drops a detection nothing backs up: no face near the same place within a
+ * second either side. Seen once and never again, it is almost always a false
+ * hit (a face drawn on a poster, a pattern in the background) and would pull
+ * the crop off the people for the whole stretch around it. Samples with
+ * several faces back each other up only through their own tracks, so a real
+ * face seen on two samples in a row always survives.
+ */
+export function dropLoneDetections(faces: DetectedFace[]): DetectedFace[] {
+  if (faces.length < 2) return faces;
+  const centre = (f: DetectedFace) => f.x + f.w / 2;
+  return faces.filter((f) =>
+    faces.some((o) => o !== f && o.t !== f.t && Math.abs(o.t - f.t) <= 1.01 && Math.abs(centre(o) - centre(f)) <= Math.max(f.w, o.w) * 1.5),
+  );
+}
+
+/** A stretch at least this long without any face found is framed on its own. */
+export const FACE_GAP_SEC = 3;
+
+/**
+ * Bounds around long stretches with no face found, so the planner frames them
+ * as a shot of their own instead of stretching the last face's window across
+ * them. The detector misses a cut or zoom as often as it misses the face in
+ * the new shot, so a long silence from it is the best sign the shot changed.
+ */
+export function faceGapCuts(faces: DetectedFace[], from: number, to: number): number[] {
+  const seen = [...new Set(faces.map((f) => round(f.t, 2)))].filter((t) => t >= from - 0.5 && t <= to + 0.5).sort((a, b) => a - b);
+  const points = [from - 0.75, ...seen, to + 0.25];
+  const cuts: number[] = [];
+  for (let i = 1; i < points.length; i++) {
+    const gapStart = round(points[i - 1] + 0.75, 3);
+    const gapEnd = round(points[i] - 0.25, 3);
+    if (points[i] - points[i - 1] < FACE_GAP_SEC || gapEnd - gapStart < FACE_GAP_SEC - 1) continue;
+    for (const c of [gapStart, gapEnd]) if (c > from + 0.25 && c < to - 0.25) cuts.push(c);
+  }
+  return cuts;
 }
 
 export interface ReframeOptions {
@@ -362,14 +489,15 @@ export function planReframe(options: ReframeOptions): ReframePlan {
   } = options;
 
   const crop = cropSizeFor(sourceWidth, sourceHeight, aspectRatio);
+  const range = { start: round(start, 3), end: round(end, 3) };
   const tolerance = tolerancePx ?? Math.max(4, crop.width * 0.012);
 
   // No crop needed: the source already matches the target aspect.
   const needsCrop = crop.width < sourceWidth - 1 || crop.height < sourceHeight - 1;
 
-  const inRange = detections
-    .filter((d) => d.t >= start - 0.5 && d.t <= end + 0.5)
-    .sort((a, b) => a.t - b.t);
+  const inRange = dropLoneDetections(
+    detections.filter((d) => d.t >= start - 0.5 && d.t <= end + 0.5).sort((a, b) => a.t - b.t),
+  );
 
   if (!needsCrop || !inRange.length) {
     const centerY = sourceHeight * (needsCrop ? 0.44 : 0.5);
@@ -380,16 +508,26 @@ export function planReframe(options: ReframeOptions): ReframePlan {
       sourceHeight,
       strategy: 'center',
       keyframes: [{ t: round(start, 3), x, y, w: crop.width, h: crop.height }],
+      range,
     };
   }
 
   // Each shot (the stretch between two scene cuts) is framed on its own, and
   // the crop jumps at the cut instead of gliding into the next shot: a pan
   // across a cut reads as a mistake, and the people are somewhere else anyway.
-  const cuts = [...new Set(sceneCuts.filter((c) => c > start + 0.25 && c < end - 0.25))].sort((a, b) => a - b);
+  const zoomCuts = framingCuts(inRange, start, end).filter((z) => sceneCuts.every((c) => Math.abs(c - z) > 0.6));
+  const shotCuts = [...sceneCuts, ...zoomCuts, ...faceGapCuts(inRange, start, end)];
+  const sceneBounds = [start, ...[...new Set(shotCuts.filter((c) => c > start + 0.25 && c < end - 0.25))].sort((a, b) => a - b), end];
+  // Inside a shot, a change of speaker is a cut too: the crop jumps to
+  // whoever is talking, the way an editor would cut a podcast.
+  const turnCuts = sceneBounds
+    .slice(0, -1)
+    .flatMap((from, i) => speakerTurnCuts(inRange.filter((d) => d.t >= from && d.t < sceneBounds[i + 1]), from, sceneBounds[i + 1]));
+  const cuts = [...new Set([...sceneBounds.slice(1, -1), ...turnCuts])].sort((a, b) => a - b);
   const bounds = [start, ...cuts, end];
   const perShotMax = Math.max(4, Math.floor(60 / (bounds.length - 1)));
 
+  const faceTimes = [...new Set(inRange.map((d) => d.t))].sort((a, b) => a - b);
   const keyframes: ReframeKeyframe[] = [];
   let previous: { x: number; y: number } | null = null;
   for (let i = 0; i < bounds.length - 1; i++) {
@@ -399,9 +537,17 @@ export function planReframe(options: ReframeOptions): ReframePlan {
     const rawPath = shotPath(shot, sourceWidth, sourceHeight, crop.width);
     let path: Array<{ t: number; x: number; y: number }>;
     if (!rawPath.length) {
-      // Nobody found in this shot: hold where the last shot was, or sit just
-      // above centre.
-      const hold = previous ?? { x: sourceWidth / 2, y: sourceHeight * 0.44 };
+      // Nobody found in this shot. A short one holds where the last shot was.
+      // A long one is usually a shot the detector cannot read (a close-up
+      // turned three-quarters, a hand over the face) after a cut or a zoom it
+      // also missed: holding there leaves the crop on the wall where the last
+      // face was, while an edited show puts its close-ups in the middle.
+      // The whole face-less stretch counts, not this shot alone: scene cuts
+      // often chop one long stretch into short shots.
+      const centre = { x: sourceWidth / 2, y: sourceHeight * 0.44 };
+      const seenBefore = faceTimes.filter((t) => t < from).pop() ?? start - FACE_GAP_SEC;
+      const seenAfter = faceTimes.find((t) => t >= to) ?? end + FACE_GAP_SEC;
+      const hold = seenAfter - seenBefore >= FACE_GAP_SEC ? centre : (previous ?? centre);
       path = [{ t: from, ...hold }];
     } else {
       if (rawPath[0].t > from) rawPath.unshift({ ...rawPath[0], t: from });
@@ -437,7 +583,7 @@ export function planReframe(options: ReframeOptions): ReframePlan {
   }
 
   if (!inRange.some((d) => d.t >= start && d.t <= end) && keyframes.every((k) => k.x === keyframes[0].x)) {
-    return { aspectRatio, sourceWidth, sourceHeight, strategy: 'center', keyframes: keyframes.slice(0, 1) };
+    return { aspectRatio, sourceWidth, sourceHeight, strategy: 'center', keyframes: keyframes.slice(0, 1), range };
   }
 
   const speaking = inRange.some((d) => d.speaking);
@@ -447,7 +593,27 @@ export function planReframe(options: ReframeOptions): ReframePlan {
     sourceHeight,
     strategy: speaking ? 'speaker-tracking' : 'face-tracking',
     keyframes,
+    range,
   };
+}
+
+/**
+ * Whether an automatic plan no longer covers the clip it belongs to.
+ *
+ * A plan is detected over the clip's range at the time. When the clip is
+ * later extended (a trim in the editor, a timeline import), the new seconds
+ * have no detections behind them and `windowAt` just holds the nearest
+ * keyframe, which can leave the subject half out of frame. Manual plans are
+ * the user's own choice and never go stale; shrinking a clip is harmless.
+ */
+export function isPlanStale(plan: ReframePlan | null | undefined, start: number, end: number): boolean {
+  if (!plan || plan.strategy === 'manual' || !plan.keyframes.length) return false;
+  const covered = plan.range ?? {
+    start: plan.keyframes[0].t,
+    end: plan.keyframes[plan.keyframes.length - 1].t,
+  };
+  const slack = 0.3;
+  return start < covered.start - slack || end > covered.end + slack;
 }
 
 /** The interpolated crop window at time `t`. Used by preview and renderer alike. */

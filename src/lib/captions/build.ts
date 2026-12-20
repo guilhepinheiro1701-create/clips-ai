@@ -261,18 +261,18 @@ export function estimateWords(tokens: string[], start: number, end: number): Tra
 export const WORD_MIN_SEC = 0.12;
 
 /**
- * Which word is lit at `t`. Karaoke: the last word that has started — it
+ * Which word is lit at `t`. Karaoke and active-word: the last word that has started — it
  * stays lit through the pause after it, so the highlight never blinks off
  * between words. Word-by-word: the word on screen, or -1 in a gap. The ASS
  * export is built from the same rule (see ass.ts).
  */
-export function activeWord(words: TranscriptWord[], t: number, mode: 'karaoke' | 'word-by-word'): number {
+export function activeWord(words: TranscriptWord[], t: number, mode: 'karaoke' | 'active-word' | 'word-by-word'): number {
   let last = -1;
   for (let i = 0; i < words.length; i++) {
     if (words[i].s <= t) last = i;
     else break;
   }
-  if (mode === 'karaoke' || last < 0) return last;
+  if (mode !== 'word-by-word' || last < 0) return last;
   const w = words[last];
   return t < Math.max(w.e, w.s + WORD_MIN_SEC) ? last : -1;
 }

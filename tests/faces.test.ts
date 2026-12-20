@@ -128,10 +128,11 @@ describe('tracking a face through a clip', () => {
     const last = ordered[ordered.length - 1];
     expect(last.x).toBeGreaterThan(first.x + 0.25);
 
-    // And each one must land on the head, not merely somewhere to its right.
+    // And each one must land on the head, not merely somewhere to its right:
+    // the box is reported by its top-left corner, so its centre is the head's.
     for (const d of ordered) {
       const expected = (120 + (1280 - 260 - 240) * (d.t / 8) + 130) / 1280;
-      expect(Math.abs(d.x - expected)).toBeLessThan(0.12);
+      expect(Math.abs(d.x + d.w / 2 - expected)).toBeLessThan(0.12);
     }
   }, 180_000);
 

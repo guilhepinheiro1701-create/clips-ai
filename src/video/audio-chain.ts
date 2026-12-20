@@ -124,7 +124,8 @@ export async function measureLoudness(options: {
         '-ss', String(options.start),
         '-t', String(options.duration),
         '-i', options.inputPath,
-        '-vn',
+        // The track the render keeps (see render.ts): the first one.
+        '-map', '0:a:0',
         '-af', chain,
         '-f', 'null', '-',
       ],

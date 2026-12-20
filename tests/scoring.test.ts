@@ -208,3 +208,30 @@ describe('v3 factors', () => {
     expect(score(segs, { scenes: [{ start: 0, end: 60, score: 1 }] }).visualPace).toBeLessThan(0.45);
   });
 });
+
+describe('v4 short-form rules', () => {
+  const BODY =
+    'Quantas peças tem um dominó de zero a seis? Vinte e oito peças, e ninguém acertou. ' +
+    'Ele chutou trinta e dois, ela chutou vinte, e a resposta certa era vinte e oito.';
+
+  it('prefers 20-40 s over long clips', async () => {
+    const { lengthFit } = await import('@/ai/scoring');
+    expect(lengthFit(30)).toBe(1);
+    expect(lengthFit(60)).toBeLessThan(lengthFit(30));
+    expect(lengthFit(10)).toBeLessThan(1);
+  });
+
+  it('penalises silence before the first word', () => {
+    const tight = scoreCandidate({ text: BODY, segments: [seg(0.1, 25, BODY)], start: 0, end: 25, videoDurationSec: 600 });
+    const late = scoreCandidate({ text: BODY, segments: [seg(2.5, 25, BODY)], start: 0, end: 25, videoDurationSec: 600 });
+    expect(late.factors.hook).toBeLessThan(tight.factors.hook);
+  });
+
+  it('penalises a clip that runs into the next question', () => {
+    const spill = `${BODY} Beleza, vamos pra próxima pergunta.`;
+    const clean = scoreCandidate({ text: BODY, segments: [seg(0, 25, BODY)], start: 0, end: 25, videoDurationSec: 600 });
+    const dirty = scoreCandidate({ text: spill, segments: [seg(0, 25, spill)], start: 0, end: 25, videoDurationSec: 600 });
+    expect(dirty.factors.payoff).toBeLessThan(clean.factors.payoff);
+    expect(dirty.highlights).toContain('Ends into the next topic');
+  });
+});

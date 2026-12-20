@@ -41,7 +41,8 @@ export async function sampleAudioEnergy(options: {
     '-ss', String(start),
     ...(options.duration ? ['-t', String(duration)] : []),
     '-i', options.filePath,
-    '-vn',
+    // First audio track only; phone files can carry an undecodable second one.
+    '-map', '0:a:0',
     '-ac', '1',
     '-ar', String(SAMPLE_RATE),
     '-f', 's16le',

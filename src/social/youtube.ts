@@ -202,3 +202,18 @@ export async function searchChannels(tokens: Tokens, q: string, max = 5): Promis
       followers: c!.statistics?.hiddenSubscriberCount ? null : Number(c!.statistics?.subscriberCount ?? NaN) || null,
     }));
 }
+
+/** View counts of up to 50 of the channel's videos (videos.list, 1 quota unit). */
+export async function videoViews(tokens: Tokens, ids: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (!ids.length) return out;
+  const { data } = await request<{ items?: Array<{ id: string; statistics?: { viewCount?: string } }> }>(
+    `${API}/videos?part=statistics&id=${ids.slice(0, 50).map(encodeURIComponent).join(',')}`,
+    { headers: bearer(tokens) },
+  );
+  for (const item of data.items ?? []) {
+    const n = Number(item.statistics?.viewCount);
+    if (Number.isFinite(n)) out.set(item.id, n);
+  }
+  return out;
+}

@@ -11,6 +11,7 @@ import { AppError, errors } from '@/lib/errors';
 import { getStorage, storageKeys } from '@/storage';
 import { hasFfmpeg, probeMedia } from '@/video/ffmpeg';
 import { renderClip, renderPoster } from '@/video/render';
+import { isPlanStale } from '@/video/reframe';
 import { resolveAIProvider } from '@/ai/registry';
 import { unloadOllamaModel } from '@/ai/providers/ollama';
 import { outputFps } from '@/video/encoder';
@@ -22,6 +23,7 @@ import { resolveMusic, speechRanges } from '@/lib/music';
 import { cueWords } from '@/lib/captions/build';
 import { fromJson, fromJsonOr, toJson } from '@/lib/json';
 import { captionService } from './caption';
+import { autoReframe } from './reframe';
 import { renderDedupeKey } from './jobs';
 
 export class RenderingService {
@@ -167,7 +169,7 @@ export class RenderingService {
     });
     if (!job) throw errors.notFound('Render job');
 
-    const spec = job.spec as unknown as RenderSpec;
+    let spec = job.spec as unknown as RenderSpec;
     const storage = getStorage();
     const userId = job.clip.project.userId;
     const projectId = job.clip.projectId;
@@ -191,6 +193,8 @@ export class RenderingService {
       // leaves it none: the encode then fails over to the CPU. Hand it back
       // first, as before whisper; it reloads in seconds when next needed.
       if (resolveAIProvider().provider.id === 'ollama') await unloadOllamaModel();
+
+      spec = await this.refreshStaleReframe(spec, source.path, options.signal);
 
       await renderClip({
         inputPath: source.path,
@@ -243,6 +247,39 @@ export class RenderingService {
       await source.cleanup();
       await watermark?.cleanup();
       await music?.cleanup();
+    }
+  }
+
+  /**
+   * Re-plan an automatic crop that no longer covers the clip — the clip was
+   * extended after it was framed — so the new seconds are not rendered with
+   * the subject half out of frame. The fresh plan is saved on the clip too,
+   * unless the clip has been edited again since the render was queued.
+   * Failing here keeps the old plan: a slightly off crop beats no render.
+   */
+  private async refreshStaleReframe(spec: RenderSpec, sourcePath: string, signal?: AbortSignal): Promise<RenderSpec> {
+    const width = spec.sourceWidth ?? spec.reframe?.sourceWidth;
+    const height = spec.sourceHeight ?? spec.reframe?.sourceHeight;
+    if (!width || !height || !isPlanStale(spec.reframe, spec.start, spec.end)) return spec;
+    try {
+      const { plan } = await autoReframe({
+        filePath: sourcePath,
+        sourceWidth: width,
+        sourceHeight: height,
+        aspectRatio: spec.aspectRatio,
+        start: spec.start,
+        end: spec.end,
+        facecam: spec.layout?.kind === 'split' ? spec.layout.cam : null,
+        signal,
+      });
+      await prisma.clip.updateMany({
+        where: { id: spec.clipId, start: spec.start, end: spec.end },
+        data: { reframe: toJson(plan) },
+      });
+      return { ...spec, reframe: plan };
+    } catch (err) {
+      if (err instanceof CommandCancelledError) throw err;
+      return spec;
     }
   }
 

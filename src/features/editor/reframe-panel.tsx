@@ -19,6 +19,7 @@ import { Hint } from '@/components/ui/tooltip';
 import { useAsync } from '@/hooks/use-async';
 import { api } from '@/lib/client/api';
 import { cropSizeFor, manualPlan, windowAt } from '@/video/reframe';
+import type { LayoutRect } from '@/lib/layout';
 import { ASPECT_RATIOS, type AspectRatio, type ReframePlan } from '@/types';
 import { clamp, cn } from '@/lib/utils';
 
@@ -44,6 +45,7 @@ export function ReframePanel({
   onAspectRatio,
   onZoom,
   onReframe,
+  facecam = null,
 }: {
   clipId: string;
   aspectRatio: AspectRatio;
@@ -60,6 +62,8 @@ export function ReframePanel({
   onAspectRatio: (ratio: AspectRatio) => void;
   onZoom: (zoom: number) => void;
   onReframe: (plan: ReframePlan | null) => void;
+  /** The gameplay layout's webcam: the auto crop follows what is outside it. */
+  facecam?: LayoutRect | null;
 }) {
   const [dragging, setDragging] = useState(false);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -68,7 +72,7 @@ export function ReframePanel({
     async () => {
       const data = await api.post<{ clip: { reframe: ReframePlan | null }; detections: number }>(
         `/api/clips/${clipId}/reframe`,
-        { mode: 'auto', aspectRatio },
+        { mode: 'auto', aspectRatio, facecam },
         { timeoutMs: 5 * 60_000 },
       );
       onReframe(data.clip.reframe);

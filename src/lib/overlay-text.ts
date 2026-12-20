@@ -57,46 +57,52 @@ export function wrapOverlayText(text: string, maxChars: number, maxLines = 3): s
   const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
   if (!words.length) return '';
   const total = words.join(' ').length;
-  const lines = Math.min(maxLines, Math.max(1, Math.ceil(total / maxChars)));
-  // Aim for equal lines rather than full ones.
-  const target = Math.ceil(total / lines);
-  const out: string[] = [];
-  let line = '';
-  for (const w of words) {
-    const next = line ? `${line} ${w}` : w;
-    if (line && next.length > target && out.length < lines - 1) {
-      out.push(line);
-      line = w;
-    } else {
-      line = next;
+  // Aim for equal lines rather than full ones; add a line when balancing
+  // would push the last one past the width.
+  let best: string[] = [];
+  for (let lines = Math.min(maxLines, Math.max(1, Math.ceil(total / maxChars))); lines <= maxLines; lines++) {
+    const target = Math.ceil(total / lines);
+    const out: string[] = [];
+    let line = '';
+    for (const w of words) {
+      const next = line ? `${line} ${w}` : w;
+      if (line && next.length > target && out.length < lines - 1) {
+        out.push(line);
+        line = w;
+      } else {
+        line = next;
+      }
     }
+    if (line) out.push(line);
+    best = out;
+    if (Math.max(...out.map((l) => l.length)) <= maxChars) break;
   }
-  if (line) out.push(line);
-  return out.join('\n');
+  return best.join('\n');
 }
 
 /**
- * The headline: the clip's hook on screen over its first seconds, the way
- * OpusClip's "auto headline" and Submagic's "hook title" do it. A plain
- * overlay, so the editor can move, restyle, retime or delete it like any other.
+ * The headline: the clip's title on screen for its first 7 seconds, as a
+ * bold yellow bar in capitals — the look the leading clippers use, long
+ * enough to read and set up the clip, then out of the way. A plain overlay, so
+ * the editor can move, restyle, retime or delete it like any other.
  */
 export function headlineOverlay(text: string, aspectRatio: AspectRatio, clipDurationSec: number): TextOverlay | null {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = text.replace(/\s+/g, ' ').trim().toLocaleUpperCase('pt-BR');
   if (!clean || clipDurationSec < 3) return null;
   const canvas = ASPECT_DIMENSIONS[aspectRatio] ?? ASPECT_DIMENSIONS['9:16'];
-  const fontSize = Math.round(Math.min(canvas.width, canvas.height) * 0.06);
-  // ~0.58 em per character for Inter ExtraBold; 86% of the width.
-  const maxChars = Math.max(12, Math.floor((canvas.width * 0.86) / (fontSize * 0.58)));
+  const fontSize = Math.round(Math.min(canvas.width, canvas.height) * 0.078);
+  // ~0.6 em per capital for Inter Black; 90% of the width.
+  const maxChars = Math.max(10, Math.floor((canvas.width * 0.9) / (fontSize * 0.6)));
   return {
     id: 'headline',
-    text: wrapOverlayText(clean, maxChars, 3),
+    text: wrapOverlayText(clean, maxChars, 4),
     start: 0,
-    end: Math.min(3.5, Math.max(2, clipDurationSec * 0.25)),
+    end: Math.min(7, Math.round(clipDurationSec * 100) / 100),
     x: 0.5,
-    y: aspectRatio === '16:9' ? 0.15 : 0.2,
+    y: 0.15,
     fontSize,
-    color: '#ffffff',
-    backgroundColor: '#000000',
-    fontWeight: 800,
+    color: '#0A0A0A',
+    backgroundColor: '#FFD400',
+    fontWeight: 900,
   };
 }

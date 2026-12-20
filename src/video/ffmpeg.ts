@@ -65,7 +65,7 @@ export function drawtextFeatures(): Promise<DrawtextFeatures> {
 // Probing
 // ---------------------------------------------------------------------------
 
-interface FfprobeStream {
+export interface FfprobeStream {
   codec_type?: string;
   codec_name?: string;
   width?: number;
@@ -73,6 +73,8 @@ interface FfprobeStream {
   r_frame_rate?: string;
   avg_frame_rate?: string;
   duration?: string;
+  tags?: { rotate?: string };
+  side_data_list?: Array<{ side_data_type?: string; rotation?: number }>;
 }
 
 interface FfprobeOutput {
@@ -86,6 +88,21 @@ function parseFrameRate(value: string | undefined): number {
   if (!Number.isFinite(num)) return 0;
   if (!den) return num;
   return den === 0 ? 0 : round(num / den, 3);
+}
+
+/**
+ * The size a video is shown at. Phones store portrait video as landscape
+ * frames plus a rotation tag, and ffmpeg turns the frames upright when it
+ * decodes them, so every crop and frame we take is in the rotated size: the
+ * coded width and height are swapped for a quarter turn.
+ */
+export function displaySize(stream: FfprobeStream): { width: number; height: number } {
+  const width = stream.width ?? 0;
+  const height = stream.height ?? 0;
+  const matrix = stream.side_data_list?.find((d) => d.side_data_type === 'Display Matrix')?.rotation;
+  const rotation = Number(matrix ?? stream.tags?.rotate ?? 0);
+  const quarterTurn = Number.isFinite(rotation) && Math.abs(Math.round(rotation)) % 180 === 90;
+  return quarterTurn ? { width: height, height: width } : { width, height };
 }
 
 export async function probeMedia(filePath: string, options: RunOptions = {}): Promise<MediaProbe> {
@@ -106,11 +123,12 @@ export async function probeMedia(filePath: string, options: RunOptions = {}): Pr
   const audio = parsed.streams?.find((s) => s.codec_type === 'audio');
 
   const duration = Number(parsed.format?.duration ?? video?.duration ?? 0);
+  const size = video ? displaySize(video) : { width: 0, height: 0 };
 
   return {
     durationSec: Number.isFinite(duration) ? round(duration, 3) : 0,
-    width: video?.width ?? 0,
-    height: video?.height ?? 0,
+    width: size.width,
+    height: size.height,
     fps: parseFrameRate(video?.avg_frame_rate) || parseFrameRate(video?.r_frame_rate),
     videoCodec: video?.codec_name ?? null,
     audioCodec: audio?.codec_name ?? null,
@@ -238,7 +256,9 @@ export async function extractAudio(
 ): Promise<void> {
   const { durationSec = 0, onProgress, ...rest } = options;
   await runFfmpeg(
-    ['-i', inputPath, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', outputPath],
+    // The first audio track only: iPhone files carry a second spatial-audio
+    // track ffmpeg cannot decode, which "best stream" selection may pick.
+    ['-i', inputPath, '-map', '0:a:0', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', outputPath],
     {
       ...rest,
       totalDurationSec: durationSec,
@@ -337,7 +357,32 @@ export async function detectScenes(
   durationSec: number,
   options: { threshold?: number } & RunOptions = {},
 ): Promise<Scene[]> {
+  const cuts = await detectSceneCuts(inputPath, 0, durationSec, options);
+  const scenes: Scene[] = [];
+  let start = 0;
+  for (const cut of cuts) {
+    if (cut - start < 0.6) continue;
+    scenes.push({ start, end: cut, score: 0.8 });
+    start = cut;
+  }
+  if (durationSec - start > 0.6) scenes.push({ start, end: round(durationSec, 3), score: 0.6 });
+
+  return scenes;
+}
+
+/**
+ * The times (in seconds of the source) where the picture cuts to another shot,
+ * between `start` and `start + durationSec`. Reading only that range keeps a
+ * single clip's re-framing quick on a long source.
+ */
+export async function detectSceneCuts(
+  inputPath: string,
+  start: number,
+  durationSec: number,
+  options: { threshold?: number } & RunOptions = {},
+): Promise<number[]> {
   const { threshold = 0.32, ...rest } = options;
+  const range = start > 0 ? ['-ss', start.toFixed(3), '-t', durationSec.toFixed(3)] : [];
   let stdout = '';
 
   await runCommand(
@@ -347,6 +392,7 @@ export async function detectScenes(
       // Decode on the graphics card when there is one; ffmpeg falls back to
       // the CPU by itself when it cannot.
       '-hwaccel', 'auto',
+      ...range,
       '-i', inputPath,
       // Cuts are found just as well on small frames: comparing full 1080p
       // frames for every one of 70,000 frames cost a 40-minute video 10 to 14
@@ -365,20 +411,10 @@ export async function detectScenes(
   let m: RegExpExecArray | null;
   while ((m = re.exec(stdout))) {
     const t = parseFloat(m[1]);
-    if (Number.isFinite(t) && t > 0.2 && t < durationSec) times.push(round(t, 3));
+    if (Number.isFinite(t) && t > 0.2 && t < durationSec) times.push(round(start + t, 3));
   }
 
-  const cuts = [...new Set(times)].sort((a, b) => a - b);
-  const scenes: Scene[] = [];
-  let start = 0;
-  for (const cut of cuts) {
-    if (cut - start < 0.6) continue;
-    scenes.push({ start, end: cut, score: 0.8 });
-    start = cut;
-  }
-  if (durationSec - start > 0.6) scenes.push({ start, end: round(durationSec, 3), score: 0.6 });
-
-  return scenes;
+  return [...new Set(times)].sort((a, b) => a - b);
 }
 
 // ---------------------------------------------------------------------------
@@ -568,6 +604,9 @@ export async function createPreviewProxy(
         // GPU decode when available; ffmpeg falls back to the CPU on its own.
         '-hwaccel', 'auto',
         '-i', inputPath,
+        // First video and audio only; extra phone tracks (spatial audio,
+        // metadata) can be undecodable and would fail the command.
+        '-map', '0:v:0', '-map', '0:a:0?',
         '-vf', scale,
         ...codecArgs(enc),
         '-ac', '2',

@@ -43,7 +43,7 @@ export const scoreWeightsSchema = z
   .partial()
   .default({});
 
-const layoutRectSchema = z.object({
+export const layoutRectSchema = z.object({
   x: z.number().min(0).max(20000),
   y: z.number().min(0).max(20000),
   w: z.number().min(1).max(20000),
@@ -104,6 +104,7 @@ export const processingOptionsSchema = z.object({
   rangeStartSec: z.number().min(0).max(24 * 3600).nullable().optional(),
   rangeEndSec: z.number().min(0).max(24 * 3600).nullable().optional(),
   headline: z.boolean().optional(),
+  cutPauses: z.boolean().optional(),
   // A learning preset (Settings > Learning) to score and judge by.
   learningPreset: z.string().cuid().nullable().optional(),
 });
@@ -178,7 +179,7 @@ export const captionStyleConfigSchema = z.object({
   lineHeight: z.number().min(0.8).max(3),
   letterSpacing: z.number().min(-5).max(30),
   textCase: z.enum(['none', 'upper', 'lower']),
-  animation: z.enum(['none', 'fade', 'pop', 'slide-up', 'karaoke', 'word-by-word']),
+  animation: z.enum(['none', 'fade', 'pop', 'slide-up', 'karaoke', 'active-word', 'word-by-word']),
   highlightKeywords: z.boolean(),
   uppercaseKeywords: z.boolean(),
   wordsPerCue: z.number().int().min(0).max(20),
@@ -226,6 +227,27 @@ export const updateClipSchema = z.object({
       sourceHeight: z.number().min(2),
       strategy: z.enum(['face-tracking', 'speaker-tracking', 'motion', 'center', 'manual']),
       keyframes: z.array(reframeKeyframeSchema).min(1).max(400),
+      range: z.object({ start: z.number().min(0), end: z.number().min(0) }).optional(),
+      wide: z
+        .array(z
+            .object({
+              start: z.number().min(0).max(86_400),
+              end: z.number().min(0).max(86_400),
+              fill: z.boolean().optional(),
+              centerX: z.number().min(0).max(1).optional(),
+              box: z
+                .object({
+                  x: z.number().min(0).max(1),
+                  y: z.number().min(0).max(1),
+                  w: z.number().min(0.05).max(1),
+                  h: z.number().min(0.05).max(1),
+                })
+                .refine((b) => b.x + b.w <= 1.0001 && b.y + b.h <= 1.0001)
+                .optional(),
+            })
+            .refine((w) => w.end > w.start))
+        .max(50)
+        .optional(),
     })
     .nullable()
     .optional(),

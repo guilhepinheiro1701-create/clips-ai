@@ -134,13 +134,14 @@ describe('the request, the vocabulary and the timeframe', () => {
 });
 
 describe('the headline and overlays drawn alike', () => {
-  it('wraps into balanced lines and sits in the upper part over the first seconds', () => {
+  it('wraps into balanced lines and shows a bold bar over the first 7 seconds', () => {
     const lines = wrapOverlayText('Ele errou o pulo no último segundo e perdeu tudo', 22).split('\n');
     expect(lines.length).toBe(3);
     expect(Math.max(...lines.map((l) => l.length))).toBeLessThanOrEqual(22);
     const h = headlineOverlay('Faltou um pixel', '9:16', 40)!;
-    expect(h).toMatchObject({ start: 0, x: 0.5, y: 0.2, fontWeight: 800, backgroundColor: '#000000' });
-    expect(h.end).toBe(3.5);
+    expect(h).toMatchObject({ text: 'FALTOU UM PIXEL', start: 0, end: 7, x: 0.5, fontWeight: 900, backgroundColor: '#FFD400' });
+    const long = wrapOverlayText('SE EU FOSSE ADOLESCENTE, COLOCARIA 100% EM BITCOIN', 18, 4).split('\n');
+    expect(Math.max(...long.map((l) => l.length))).toBeLessThanOrEqual(18);
     expect(headlineOverlay('', '9:16', 40)).toBeNull();
     expect(headlineOverlay('x', '9:16', 2)).toBeNull();
     expect(overlayLines({ text: 'a\n\n b \n' })).toEqual(['a', 'b']);

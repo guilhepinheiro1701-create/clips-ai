@@ -30,7 +30,7 @@ import { nicheProfile } from '@/ai/niche';
 import { settleEdges, skipLeadIn, wordsBetween } from '@/ai/edges';
 import { resolveAIProvider, resolveTranscriptionProvider } from '@/ai/registry';
 import { ollamaHealth, unloadOllamaModel } from '@/ai/providers/ollama';
-import { sampleAudioEnergy, type EnergyEnvelope } from '@/video/audio-energy';
+import { energyAt, sampleAudioEnergy, type EnergyEnvelope } from '@/video/audio-energy';
 import { detectFacecam, type FacecamRegion } from '@/video/facecam';
 import { CommandCancelledError } from '@/video/process';
 import { getPresetConfig } from '@/lib/captions/presets';
@@ -40,9 +40,11 @@ import {
   type ProcessingOptions,
   type Scene,
   type TranscriptSegmentData,
+  type TranscriptWord,
 } from '@/types';
 import { round } from '@/lib/utils';
 import { headlineOverlay } from '@/lib/overlay-text';
+import { AUTO_MIN_PAUSE_SEC, findPauses, type PauseSettings } from '@/lib/pauses';
 import { formatClock, processingRange, rangeCovers, segmentsInRange, whisperPrompt } from '@/ai/instructions';
 import { toJson } from '@/lib/json';
 import { readVodState, vodBounds } from '@/vod/state';
@@ -551,10 +553,19 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
         section ? { start: section.start, end: section.end } : { start: 0, end: durationSec || candidate.end + 2 },
       );
       if (edges.start !== candidate.start || edges.end !== candidate.end) settled++;
-      // The hook on screen over the first seconds, when the project asks for it.
+      // The title on screen over the first seconds, when the project asks for it.
+      // The title states what the clip is about; the hook is a quote and often
+      // makes no sense out of context.
       const headline = options.headline
-        ? headlineOverlay(candidate.hook || candidate.title, options.aspectRatio, edges.end - edges.start)
+        ? headlineOverlay(candidate.title || candidate.hook, options.aspectRatio, edges.end - edges.start)
         : null;
+      // Dead air between words goes, as an editor would cut it; laughs and
+      // gunshots in a gap stay (findPauses keeps loud gaps).
+      const pauses = options.cutPauses !== false ? autoPauses(near, edges, energy) : null;
+      const editorState = {
+        ...(headline ? { overlays: [headline] } : {}),
+        ...(pauses ? { pauses } : {}),
+      };
 
       const clip = await prisma.clip.create({
         data: {
@@ -573,7 +584,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           keywords: candidate.keywords,
           aspectRatio: options.aspectRatio,
           thumbnailTime: candidate.thumbnailTime,
-          ...(headline ? { editorState: toJson({ overlays: [headline] }) } : {}),
+          ...(Object.keys(editorState).length ? { editorState: toJson(editorState) } : {}),
           status: ClipStatus.DRAFT,
           score: {
             create: {
@@ -784,4 +795,34 @@ async function saveBrief(videoId: string, brief: ContentBrief | null, jobId: str
   if (!brief) return;
   await prisma.video.update({ where: { id: videoId }, data: { brief: toJson(brief) } });
   await logJob(jobId, 'info', `The AI read the whole video first: ${brief.summary}`, 'analyze');
+}
+
+/**
+ * The pauses a new clip starts with cut. Loudness is measured against the
+ * clip's own peak, as the editor's pause tool does, so a quiet stream and a
+ * loud one are judged alike. Null when there is nothing to cut.
+ */
+function autoPauses(
+  words: TranscriptWord[],
+  range: { start: number; end: number },
+  energy: EnergyEnvelope | undefined,
+): PauseSettings | null {
+  let loudness: ((a: number, b: number) => number) | undefined;
+  if (energy) {
+    let peak = 0;
+    for (let t = range.start; t < range.end; t += 1 / energy.hz) peak = Math.max(peak, energyAt(energy, t));
+    if (peak > 0) {
+      loudness = (a, b) => {
+        let sum = 0;
+        let n = 0;
+        for (let t = a; t < b; t += 1 / energy.hz) {
+          sum += energyAt(energy, t);
+          n++;
+        }
+        return n ? sum / n / peak : 0;
+      };
+    }
+  }
+  const ranges = findPauses({ words, clipStart: range.start, clipEnd: range.end, minPauseSec: AUTO_MIN_PAUSE_SEC, loudness });
+  return ranges.length ? { enabled: true, minPauseSec: AUTO_MIN_PAUSE_SEC, ranges } : null;
 }

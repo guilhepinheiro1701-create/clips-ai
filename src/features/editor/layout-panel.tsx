@@ -1,11 +1,15 @@
 'use client';
 
 /**
- * Full frame, or webcam and game stacked.
+ * Full frame, or the gameplay layout: webcam fixed on top, game below.
  *
- * Only offered where it can work: a split needs a webcam region, which the
- * pipeline finds in gameplay recordings, and a vertical canvas to stack into.
+ * The webcam region is the one the pipeline found, or one marked by hand
+ * (CamPicker) when it found none or the wrong one. The game panel follows the
+ * crop plan, which is re-planned around the cam when the cam changes.
  */
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { CamPicker } from './cam-picker';
 import { Label } from '@/components/ui/label';
 import { Slider } from '@/components/ui/slider';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
@@ -23,21 +27,17 @@ interface LayoutPanelProps {
   aspectRatio: AspectRatio;
   layout: ClipLayout;
   facecam: LayoutRect | null;
+  /** The source video, to mark the webcam on. */
+  source: { url: string; width: number; height: number } | null;
+  /** Source time shown while marking, in seconds. */
+  time: number;
   onChange: (layout: ClipLayout, tag?: string) => void;
+  /** A webcam area was marked by hand: switch to the gameplay layout around it. */
+  onCamPicked: (cam: LayoutRect) => void;
 }
 
-export function LayoutPanel({ aspectRatio, layout, facecam, onChange }: LayoutPanelProps) {
-  if (!facecam) {
-    return (
-      <section className="space-y-1.5 border-t border-border pt-4">
-        <Label>Layout</Label>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          No webcam overlay was found in this video. When a gameplay recording has one, clips can put the
-          player&apos;s face in its own panel above the game.
-        </p>
-      </section>
-    );
-  }
+export function LayoutPanel({ aspectRatio, layout, facecam, source, time, onChange, onCamPicked }: LayoutPanelProps) {
+  const [picking, setPicking] = useState(false);
 
   if (!layoutSupported(aspectRatio)) {
     return (
@@ -50,10 +50,32 @@ export function LayoutPanel({ aspectRatio, layout, facecam, onChange }: LayoutPa
     );
   }
 
+  const canPick = Boolean(source && source.width > 0 && source.height > 0);
+  if (picking && source && canPick) {
+    return (
+      <section className="space-y-3 border-t border-border pt-4">
+        <Label>Webcam area</Label>
+        <CamPicker
+          src={source.url}
+          sourceWidth={source.width}
+          sourceHeight={source.height}
+          time={time}
+          initial={layout.kind === 'split' ? layout.cam : facecam}
+          onConfirm={(cam) => {
+            setPicking(false);
+            onCamPicked(cam);
+          }}
+          onCancel={() => setPicking(false)}
+        />
+      </section>
+    );
+  }
+
   const split = layout.kind === 'split' ? layout : null;
+  const cam = split?.cam ?? facecam;
   const toSplit = (patch: Partial<Extract<ClipLayout, { kind: 'split' }>> = {}): ClipLayout => ({
     kind: 'split',
-    cam: facecam,
+    cam: cam!,
     camShare: split?.camShare ?? DEFAULT_CAM_SHARE,
     camPosition: split?.camPosition ?? 'top',
     ...patch,
@@ -70,9 +92,9 @@ export function LayoutPanel({ aspectRatio, layout, facecam, onChange }: LayoutPa
           diagram={<div className="h-full w-full rounded-sm bg-muted-foreground/30" />}
         />
         <LayoutOption
-          label="Facecam + game"
+          label="Gameplay (cam + game)"
           active={Boolean(split)}
-          onClick={() => onChange(toSplit())}
+          onClick={() => (cam ? onChange(toSplit()) : setPicking(true))}
           diagram={
             <div className="flex h-full w-full flex-col gap-0.5">
               <div className="h-[36%] rounded-sm bg-primary/50" />
@@ -82,8 +104,19 @@ export function LayoutPanel({ aspectRatio, layout, facecam, onChange }: LayoutPa
         />
       </div>
 
+      {!cam && (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          No webcam was found automatically. Pick Gameplay to mark it yourself.
+        </p>
+      )}
+
       {split && (
         <div className="space-y-3">
+          {canPick && (
+            <Button size="sm" variant="outline" className="w-full" onClick={() => setPicking(true)}>
+              Change webcam area
+            </Button>
+          )}
           <ToggleGroup
             type="single"
             variant="outline"

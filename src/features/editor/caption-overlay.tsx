@@ -107,8 +107,8 @@ export function CaptionOverlay({
   // Karaoke and word-by-word key off the word timings, by the same rule the
   // export uses: karaoke keeps the last spoken word lit through the pause
   // after it; word-by-word shows nothing in a gap.
-  const timedMode = style.animation === 'karaoke' || style.animation === 'word-by-word';
-  const activeWordIndex = timedMode ? activeWord(timed, time, style.animation as 'karaoke' | 'word-by-word') : -1;
+  const timedMode = style.animation === 'karaoke' || style.animation === 'active-word' || style.animation === 'word-by-word';
+  const activeWordIndex = timedMode ? activeWord(timed, time, style.animation as 'karaoke' | 'active-word' | 'word-by-word') : -1;
   if (style.animation === 'word-by-word' && activeWordIndex < 0) return null;
 
   return (
@@ -141,7 +141,9 @@ export function CaptionOverlay({
             {line.map(({ text, index }, i) => {
               // In karaoke the highlight colour means "spoken"; keywords are
               // marked by case only there, as in the export.
-              const isEmphasised = emphasis.has(index) && style.highlightKeywords && style.animation !== 'karaoke';
+              // In active-word it means "being said", so keywords are marked by case only too.
+              const isEmphasised =
+                emphasis.has(index) && style.highlightKeywords && style.animation !== 'karaoke' && style.animation !== 'active-word';
               const isActive =
                 activeWordIndex >= 0 &&
                 (style.animation === 'karaoke' ? index <= activeWordIndex : index === activeWordIndex);

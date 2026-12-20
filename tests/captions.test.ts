@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  activeWord,
   applyKeywordEmphasis,
   applyTextCase,
   buildClipCaptions,
@@ -320,5 +321,39 @@ describe('applyTextCase', () => {
     expect(applyTextCase('Hello', 'upper')).toBe('HELLO');
     expect(applyTextCase('Hello', 'lower')).toBe('hello');
     expect(applyTextCase('Hello', 'none')).toBe('Hello');
+  });
+});
+
+describe('active-word captions', () => {
+  const style = { ...getPresetConfig('viral'), animation: 'active-word' as const };
+  const cue = {
+    start: 1,
+    end: 3,
+    text: 'o harry kane',
+    words: [
+      { w: 'o', s: 1, e: 1.3 },
+      { w: 'harry', s: 1.5, e: 2 },
+      { w: 'kane', s: 2.2, e: 2.8 },
+    ],
+  };
+
+  it('keeps the whole line and lights only the word being said', () => {
+    const lines = buildAssSubtitles([cue], style, { aspectRatio: '9:16' })
+      .split('\n')
+      .filter((l) => l.startsWith('Dialogue:'));
+    expect(lines).toHaveLength(3);
+    // Back to back: each line ends where the next word starts.
+    expect(lines[0]).toContain('0:00:01.00,0:00:01.50');
+    expect(lines[1]).toContain('0:00:01.50,0:00:02.20');
+    expect(lines[2]).toContain('0:00:02.20,0:00:03.00');
+    expect(lines[1]).toMatch(/O \{\\c&H[0-9A-F]+\}HARRY\{\\c&H[0-9A-F]+\} KANE/);
+    // Only the first line pops in, and nothing fades out between words.
+    expect(lines[0]).toContain('\\fad(80,0)');
+    expect(lines[1]).not.toContain('\\fad');
+  });
+
+  it('lights the last word through the pause after it in the preview', () => {
+    expect(activeWord(cue.words, 1.4, 'active-word')).toBe(0);
+    expect(activeWord(cue.words, 2.1, 'active-word')).toBe(1);
   });
 });

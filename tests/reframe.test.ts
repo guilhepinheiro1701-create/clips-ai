@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   clampWindow,
   cropSizeFor,
+  dropLoneDetections,
+  faceGapCuts,
+  framingCuts,
+  isPlanStale,
+  speakerTurnCuts,
   manualPlan,
   planReframe,
   reduceKeyframes,
@@ -11,7 +16,7 @@ import {
 } from '@/video/reframe';
 import { buildCropExpression } from '@/video/render';
 import { blur, detailMap, findBlobs, motionMap } from '@/video/saliency';
-import type { DetectedFace } from '@/types';
+import type { DetectedFace, ReframePlan } from '@/types';
 
 describe('cropSizeFor', () => {
   it('crops the sides of a wide source for 9:16', () => {
@@ -395,5 +400,155 @@ describe('planReframe at a wide table', () => {
     const plan = planReframe({ ...base, detections: [...left, ...right], sceneCuts: [5] });
     expect(windowAt(plan, 4.9).x).toBeLessThan(400);
     expect(windowAt(plan, 5.05).x).toBeGreaterThan(1200);
+  });
+});
+
+describe('isPlanStale', () => {
+  const kf = (t: number) => ({ t, x: 0, y: 0, w: 608, h: 1080 });
+  const plan = (strategy: ReframePlan['strategy'], range?: { start: number; end: number }): ReframePlan => ({
+    aspectRatio: '9:16',
+    sourceWidth: 1920,
+    sourceHeight: 1080,
+    strategy,
+    keyframes: [kf(10), kf(20)],
+    ...(range ? { range } : {}),
+  });
+
+  it('flags an automatic plan when the clip was extended past it', () => {
+    expect(isPlanStale(plan('face-tracking', { start: 10, end: 20 }), 5, 20)).toBe(true);
+    expect(isPlanStale(plan('face-tracking', { start: 10, end: 20 }), 10, 26)).toBe(true);
+  });
+
+  it('keeps a plan that still covers the clip', () => {
+    expect(isPlanStale(plan('face-tracking', { start: 10, end: 20 }), 12, 19)).toBe(false);
+    expect(isPlanStale(plan('speaker-tracking', { start: 10, end: 20 }), 9.8, 20.2)).toBe(false);
+  });
+
+  it('never re-plans a manual crop', () => {
+    expect(isPlanStale(plan('manual'), 0, 100)).toBe(false);
+  });
+
+  it('falls back to the keyframe span on plans saved without a range', () => {
+    expect(isPlanStale(plan('face-tracking'), 10, 20)).toBe(false);
+    expect(isPlanStale(plan('face-tracking'), 3, 20)).toBe(true);
+  });
+
+  it('records the planned range', () => {
+    const p = planReframe({ aspectRatio: '9:16', sourceWidth: 1920, sourceHeight: 1080, detections: [], start: 4, end: 9 });
+    expect(p.range).toEqual({ start: 4, end: 9 });
+    expect(isPlanStale(p, 4, 9)).toBe(false);
+  });
+});
+
+describe('cutting to whoever speaks', () => {
+  // Two people far apart (they do not fit in one 9:16 crop), sampled at 2 fps.
+  // `talker(t)` says who is talking at t: 0 = left, 1 = right, null = nobody.
+  const conversation = (seconds: number, talker: (t: number) => 0 | 1 | null): DetectedFace[] => {
+    const out: DetectedFace[] = [];
+    for (let i = 0; i <= seconds * 2; i++) {
+      const t = i / 2;
+      const who = talker(t);
+      out.push({ t, x: 0.1, y: 0.3, w: 0.1, h: 0.18, confidence: 0.9, speaking: who === 0 });
+      out.push({ t, x: 0.8, y: 0.3, w: 0.1, h: 0.18, confidence: 0.9, speaking: who === 1 });
+    }
+    return out;
+  };
+
+  it('cuts when the other person takes over', () => {
+    const faces = conversation(12, (t) => (t < 6 ? 0 : 1));
+    const cuts = speakerTurnCuts(faces, 0, 12);
+    expect(cuts).toHaveLength(1);
+    expect(cuts[0]).toBeGreaterThan(5);
+    expect(cuts[0]).toBeLessThan(6.1);
+  });
+
+  it('ignores a short interjection', () => {
+    const faces = conversation(12, (t) => (t >= 5 && t < 6 ? 1 : 0));
+    expect(speakerTurnCuts(faces, 0, 12)).toEqual([]);
+  });
+
+  it('frames the speaker in the middle and cuts to the other one', () => {
+    const faces = conversation(12, (t) => (t < 6 ? 0 : 1));
+    const plan = planReframe({ aspectRatio: '9:16', sourceWidth: 1920, sourceHeight: 1080, detections: faces, start: 0, end: 12 });
+    const centreAt = (t: number) => {
+      const w = windowAt(plan, t);
+      return w.x + w.w / 2;
+    };
+    // Left face centre is 0.15 * 1920 = 288, clamped by the frame edge; right is 0.85 * 1920 = 1632.
+    expect(centreAt(2)).toBeLessThan(700);
+    expect(centreAt(10)).toBeGreaterThan(1300);
+    // A cut, not a pan: half a second after the cut the crop is already there.
+    const cut = speakerTurnCuts(faces, 0, 12)[0];
+    expect(centreAt(cut + 0.5)).toBeGreaterThan(1300);
+  });
+});
+
+describe('framingCuts: a zoom on one person is a new shot', () => {
+  const face = (over: Partial<DetectedFace>): DetectedFace => ({
+    t: 0, x: 0.4, y: 0.3, w: 0.08, h: 0.15, confidence: 0.8, ...over,
+  });
+  // A wide shot of three people for 6 s, then a push-in on the one in the
+  // middle: one big face, at the centre of the source.
+  const zoomed: DetectedFace[] = [];
+  for (let t = 0; t < 12; t += 0.5) {
+    if (t < 6) {
+      zoomed.push(face({ t, x: 0.05, speaking: true }), face({ t, x: 0.46 }), face({ t, x: 0.8 }));
+    } else {
+      zoomed.push(face({ t, x: 0.4, w: 0.2, h: 0.4 }));
+    }
+  }
+
+  it('finds the cut where the largest face jumps in size', () => {
+    expect(framingCuts(zoomed, 0, 12)).toEqual([5.75]);
+  });
+
+  it('ignores the small changes of someone leaning in', () => {
+    const leaning = zoomed.map((f) => (f.t >= 6 ? { ...f, w: 0.1, h: 0.2 } : f));
+    expect(framingCuts(leaning, 0, 12)).toEqual([]);
+  });
+
+  it('frames the zoomed face after the push-in instead of holding the wide shot', () => {
+    const plan = planReframe({ aspectRatio: '9:16', sourceWidth: 1920, sourceHeight: 1080, detections: zoomed, start: 0, end: 12 });
+    const k = windowAt(plan, 9);
+    const centre = k.x + k.w / 2;
+    expect(centre).toBeGreaterThan(1920 * 0.4);
+    expect(centre).toBeLessThan(1920 * 0.6);
+  });
+});
+
+describe('long stretches without a face', () => {
+  const face = (over: Partial<DetectedFace>): DetectedFace => ({
+    t: 0, x: 0.05, y: 0.3, w: 0.08, h: 0.15, confidence: 0.8, ...over,
+  });
+  // A face on the left for 3 s, then 8 s the detector cannot read (a close-up
+  // in the middle), then the face again.
+  const faces: DetectedFace[] = [];
+  for (let t = 0; t <= 3; t += 0.5) faces.push(face({ t }));
+  for (let t = 11; t <= 14; t += 0.5) faces.push(face({ t }));
+  const plan = (detections: DetectedFace[], sceneCuts: number[] = []) =>
+    planReframe({ aspectRatio: '9:16', sourceWidth: 1920, sourceHeight: 1080, detections, start: 0, end: 14, sceneCuts });
+  const centreAt = (p: ReframePlan, t: number) => { const k = windowAt(p, t); return k.x + k.w / 2; };
+
+  it('cuts around the gap', () => {
+    expect(faceGapCuts(faces, 0, 14)).toEqual([3.75, 10.75]);
+  });
+
+  it('frames the middle during the gap instead of holding the last face', () => {
+    const p = plan(faces);
+    expect(centreAt(p, 1)).toBeLessThan(500);
+    expect(centreAt(p, 7)).toBeCloseTo(960, -1);
+    expect(centreAt(p, 13)).toBeLessThan(500);
+  });
+
+  it('still frames the middle when scene cuts chop the gap into short shots', () => {
+    const p = plan(faces, [5, 6.5, 8]);
+    for (const t of [5.5, 7, 9]) expect(centreAt(p, t)).toBeCloseTo(960, -1);
+  });
+
+  it('drops a face seen once and never near there again, keeps a steady one', () => {
+    const lone = face({ t: 7, x: 0.8 });
+    const kept = dropLoneDetections([...faces, lone]);
+    expect(kept).not.toContain(lone);
+    expect(kept).toHaveLength(faces.length);
   });
 });

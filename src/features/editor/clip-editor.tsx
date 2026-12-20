@@ -79,7 +79,7 @@ import { LayoutPanel } from './layout-panel';
 import { PausePanel } from './pause-panel';
 import { DEFAULT_MIN_PAUSE_SEC, clipRemovals, type PauseSettings } from '@/lib/pauses';
 
-import { FULL_LAYOUT, type LayoutRect } from '@/lib/layout';
+import { DEFAULT_CAM_SHARE, FULL_LAYOUT, type LayoutRect } from '@/lib/layout';
 import { DEFAULT_AUDIO_SETTINGS, resolveAudioSettings } from '@/lib/audio-settings';
 import { useKeyboardShortcuts, SHORTCUTS } from './use-keyboard-shortcuts';
 import { useAsync } from '@/hooks/use-async';
@@ -101,7 +101,7 @@ import {
 } from '@/lib/captions/operations';
 import { getPresetConfig, mergeCaptionStyle } from '@/lib/captions/presets';
 import { clamp, formatDuration } from '@/lib/utils';
-import type { AspectRatio, CaptionStyleConfig, ProcessingOptions } from '@/types';
+import type { AspectRatio, CaptionStyleConfig, ProcessingOptions, ReframePlan } from '@/types';
 import type { ClipDto } from '@/services/clips';
 import { formatStreamTime, sectionAt } from '@/vod/clock';
 import { StreamReach } from '@/features/vod/stream-reach';
@@ -276,6 +276,36 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
   }, [clipId]);
+
+  // --- Gameplay layout -----------------------------------------------------
+
+  /**
+   * A webcam area marked by hand: stack it over the game, then re-plan the
+   * game crop around it so it follows the action instead of the cam.
+   */
+  const applyCam = async (cam: LayoutRect) => {
+    setFacecam(cam);
+    commit((prev) => ({
+      ...prev,
+      layout: {
+        kind: 'split',
+        cam,
+        camShare: prev.layout.kind === 'split' ? prev.layout.camShare : DEFAULT_CAM_SHARE,
+        camPosition: prev.layout.kind === 'split' ? prev.layout.camPosition : 'top',
+      },
+    }));
+    try {
+      const data = await api.post<{ clip: { reframe: ReframePlan | null } }>(
+        `/api/clips/${clipId}/reframe`,
+        { mode: 'auto', aspectRatio: state.aspectRatio, facecam: cam },
+        { timeoutMs: 5 * 60_000 },
+      );
+      commit((prev) => ({ ...prev, reframe: data.clip.reframe }));
+      toast.success('Gameplay layout ready', { description: 'The game below now follows the action.' });
+    } catch (err) {
+      toast.error('The game framing could not be updated', { description: describeError(err).message });
+    }
+  };
 
   // --- Saving --------------------------------------------------------------
 
@@ -698,13 +728,17 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                     onAspectRatio={(ratio) => commit((prev) => ({ ...prev, aspectRatio: ratio }))}
                     onZoom={(zoom) => commit((prev) => ({ ...prev, zoom }), 'zoom')}
                     onReframe={(plan) => commit((prev) => ({ ...prev, reframe: plan }))}
+                    facecam={state.layout.kind === 'split' ? state.layout.cam : null}
                   />
                   <div className="mt-4">
                     <LayoutPanel
                       aspectRatio={state.aspectRatio}
                       layout={state.layout}
                       facecam={facecam}
+                      source={source}
+                      time={state.start + currentTime}
                       onChange={(layout, tag) => commit((prev) => ({ ...prev, layout }), tag)}
+                      onCamPicked={(cam) => void applyCam(cam)}
                     />
                   </div>
                 </TabsContent>

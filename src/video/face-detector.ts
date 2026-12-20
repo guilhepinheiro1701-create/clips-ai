@@ -137,8 +137,11 @@ function toDetections(
       if (track.missing > 0) continue; // only report what was actually seen
       out.push({
         t,
-        x: round(clamp((track.box.x + track.box.w / 2) / width, 0, 1), 4),
-        y: round(clamp((track.box.y + track.box.h / 2) / height, 0, 1), 4),
+        // The box's top-left corner, as every DetectedFace carries it (the
+        // reframer adds half the size for the centre). Reporting the centre
+        // here put every face-tracked crop half a face off to one side.
+        x: round(clamp(track.box.x / width, 0, 1), 4),
+        y: round(clamp(track.box.y / height, 0, 1), 4),
         w: round(clamp(track.box.w / width, 0, 1), 4),
         h: round(clamp(track.box.h / height, 0, 1), 4),
         // More overlapping hits means a more certain face; cap so a very

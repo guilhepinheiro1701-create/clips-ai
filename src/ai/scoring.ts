@@ -40,8 +40,11 @@ import {
 } from './linguistics';
 
 // v2 added the audio-derived `action` factor; v3 the quotable line, the
-// back-and-forth, strong opinions and visual pace.
-export const SCORER_VERSION = 'v3';
+// back-and-forth, strong opinions and visual pace; v4 the short-form study
+// (vault: "Estudo algoritmo Shorts TikTok Reels"): dead air before the first
+// word hurts the hook, retention peaks at 20-40 s, and a clip that runs into
+// the next question or topic loses its payoff.
+export const SCORER_VERSION = 'v4';
 
 /**
  * Factors an LLM cannot judge, because they are measured off the audio, the
@@ -91,6 +94,36 @@ function lastWords(text: string, n: number): string {
   return t.slice(Math.max(0, t.length - n)).join(' ');
 }
 
+/** Phrases that open the next segment of a show: a clip ending on them spills over. */
+const NEXT_TOPIC_MARKERS = [
+  'próxima pergunta', 'proxima pergunta', 'vamos pra próxima', 'vamos para a próxima',
+  'vamos pro próximo', 'vamos para o próximo', 'próximo nível', 'vamos pro nível',
+  'pergunta número', 'mudando de assunto', 'next question', 'moving on', 'next level',
+];
+
+/** True when the clip's last words already start the next question or topic. */
+export function endsIntoNextTopic(text: string): boolean {
+  return countMarkers(lastWords(text, 25), NEXT_TOPIC_MARKERS) > 0;
+}
+
+/** Seconds of silence between the window start and its first spoken word. */
+function leadSilence(input: ScoreInput): number {
+  const first = input.segments.find((s) => s.end > input.start);
+  return first ? Math.max(0, first.start - input.start) : 0;
+}
+
+/**
+ * Length fit for short-form feeds: best between 20 and 40 s, gentle below,
+ * dropping after 45 s (people swipe before a long payoff).
+ */
+export function lengthFit(duration: number): number {
+  if (duration <= 0) return 0;
+  if (duration < 20) return clamp(0.55 + (duration / 20) * 0.45, 0, 1);
+  if (duration <= 40) return 1;
+  if (duration <= 45) return 1 - ((duration - 40) / 5) * 0.1;
+  return clamp(0.9 - (duration - 45) / 50, 0.15, 0.9);
+}
+
 // ---------------------------------------------------------------------------
 // Individual factors — each returns 0..1
 // ---------------------------------------------------------------------------
@@ -105,8 +138,12 @@ function scoreHook(input: ScoreInput): number {
   const number = /\b\d+\b/.test(opening) ? 0.6 : 0;
   const secondPerson = /\b(you|your|você|seu|sua)\b/.test(opening) ? 0.5 : 0;
   const abrupt = startsAbruptly(text) ? -0.45 : 0.15;
+  // The first 1-2 s decide the swipe: silence before the first word costs.
+  const lead = leadSilence(input);
+  const deadAir = lead > 0.5 ? -clamp((lead - 0.5) / 2, 0, 0.35) : 0;
 
-  const raw = saturate(markerHits, 1.0) * 0.55 + question * 0.2 + number * 0.1 + secondPerson * 0.15 + abrupt;
+  const raw =
+    saturate(markerHits, 1.0) * 0.55 + question * 0.2 + number * 0.1 + secondPerson * 0.15 + abrupt + deadAir;
   return clamp(raw, 0, 1);
 }
 
@@ -200,8 +237,7 @@ function scoreSpeechIntensity(input: ScoreInput): number {
 
 function scoreRetention(input: ScoreInput): number {
   const duration = input.end - input.start;
-  // Shorter clips retain better, with diminishing returns below ~25s.
-  const lengthScore = duration <= 0 ? 0 : clamp(1.25 - duration / 110, 0.15, 1);
+  const lengthScore = lengthFit(duration);
   const hook = scoreHook(input);
   const emotion = scoreEmotion(input);
   const questionMarks = (input.text.match(/\?/g) ?? []).length;
@@ -213,7 +249,8 @@ function scorePayoff(input: ScoreInput): number {
   const tail = lastWords(input.text, 30);
   const hits = countMarkers(tail, PAYOFF_WORDS) * 2 + countMarkers(input.text, PAYOFF_WORDS);
   const closed = endsAbruptly(input.text) ? -0.3 : 0.3;
-  return clamp(saturate(hits, 1.4) * 0.7 + closed + 0.15, 0, 1);
+  const spills = endsIntoNextTopic(input.text) ? -0.35 : 0;
+  return clamp(saturate(hits, 1.4) * 0.7 + closed + spills + 0.15, 0, 1);
 }
 
 function scoreSelfContained(input: ScoreInput): number {
@@ -420,6 +457,7 @@ export function scoreCandidate(input: ScoreInput, weights?: Partial<ScoreWeights
       if (highlights.length >= 3) break;
     }
   }
+  if (endsIntoNextTopic(input.text)) highlights.push('Ends into the next topic');
   if (!highlights.length) highlights.push('Balanced moment');
 
   return { total, factors, highlights, weights: w, version: SCORER_VERSION };

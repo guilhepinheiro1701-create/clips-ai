@@ -76,24 +76,37 @@ export interface AssOptions {
  * Build the per-word override tags for one cue.
  * - `karaoke` uses \k timing so words light up as spoken.
  * - `word-by-word` shows one word at a time via per-word Dialogue lines.
+ * - `active-word` lights `litIndex` only (one Dialogue per word, built by the caller).
  * - everything else emphasises the marked words with the highlight colour.
  */
-function renderCueText(cue: CaptionCue, style: CaptionStyleConfig, primary: string, highlight: string): string {
+function renderCueText(
+  cue: CaptionCue,
+  style: CaptionStyleConfig,
+  primary: string,
+  highlight: string,
+  /** active-word: the word lit in this line; keywords are then marked by case only. */
+  litIndex?: number,
+): string {
   const emphasis = new Set(cue.emphasis ?? []);
-  const words = cue.words?.length ? cue.words.map((w) => w.w) : cue.text.split(/\s+/).filter(Boolean);
+  const words =
+    litIndex !== undefined
+      ? cueWords(cue).map((w) => w.w)
+      : cue.words?.length
+        ? cue.words.map((w) => w.w)
+        : cue.text.split(/\s+/).filter(Boolean);
 
   if (style.animation === 'karaoke') {
     return karaokeText(cue, style, primary, highlight);
   }
 
-  const styled = words
-    .map((word, i) => {
-      const cased = applyTextCase(word, style.textCase);
-      if (!emphasis.has(i)) return escapeAssText(cased);
-      const text = escapeAssText(style.uppercaseKeywords ? cased.toUpperCase() : cased);
-      return `{\\c${highlight}}${text}{\\c${primary}}`;
-    })
-    .join(' ');
+  const styleWord = (word: string, i: number) => {
+    const cased = applyTextCase(word, style.textCase);
+    const keyword = emphasis.has(i);
+    const text = escapeAssText(keyword && style.uppercaseKeywords ? cased.toUpperCase() : cased);
+    const lit = litIndex !== undefined ? i === litIndex : keyword;
+    return lit ? `{\\c${highlight}}${text}{\\c${primary}}` : text;
+  };
+  const styled = words.map(styleWord).join(' ');
 
   // Re-wrap onto the configured number of lines. Wrapping the *styled* string
   // would count override tags as characters, so wrap the plain text and then
@@ -101,12 +114,7 @@ function renderCueText(cue: CaptionCue, style: CaptionStyleConfig, primary: stri
   const lines = wrapText(words.map((w) => applyTextCase(w, style.textCase)).join(' '), style.maxCharsPerLine, style.maxLines);
   if (lines.length <= 1) return styled;
 
-  const styledWords = words.map((word, i) => {
-    const cased = applyTextCase(word, style.textCase);
-    if (!emphasis.has(i)) return escapeAssText(cased);
-    const text = escapeAssText(style.uppercaseKeywords ? cased.toUpperCase() : cased);
-    return `{\\c${highlight}}${text}{\\c${primary}}`;
-  });
+  const styledWords = words.map(styleWord);
 
   const out: string[] = [];
   let idx = 0;
@@ -270,6 +278,25 @@ export function buildAssSubtitles(
         const colorTag = isKey ? `{\\c${highlight}}` : '';
         events.push(
           `Dialogue: 0,${toAssTime(w.s)},${toAssTime(end)},Default,,0,0,0,,{\\fad(60,40)}${colorTag}${text}`,
+        );
+      });
+      continue;
+    }
+
+    if (style.animation === 'active-word') {
+      // The line stays put: one Dialogue per word, each with only that word
+      // lit, back to back so the text never blinks. The entrance pop plays on
+      // the first only; a pop per word would make the line jitter.
+      const timed = cueWords(cue);
+      timed.forEach((w, i) => {
+        const from = i === 0 ? cue.start : Math.max(cue.start, w.s);
+        const next = timed[i + 1];
+        const to = next ? Math.min(cue.end, Math.max(next.s, from + 0.01)) : cue.end;
+        if (to <= from) return;
+        // Pop in, no fade out: the next word's line replaces this one in place.
+        const tags = i === 0 ? '{\\fad(80,0)\\fscx80\\fscy80\\t(0,160,\\fscx100\\fscy100)}' : '';
+        events.push(
+          `Dialogue: 0,${toAssTime(from)},${toAssTime(to)},Default,,0,0,0,,${tags}${renderCueText(cue, style, primary, highlight, i)}`,
         );
       });
       continue;

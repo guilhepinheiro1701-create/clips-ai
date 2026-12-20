@@ -283,6 +283,7 @@ export function CaptionStylePanel({
                 { value: 'pop', label: 'Pop' },
                 { value: 'slide-up', label: 'Slide up' },
                 { value: 'karaoke', label: 'Karaoke (needs word timings)' },
+                { value: 'active-word', label: 'Highlight the spoken word' },
                 { value: 'word-by-word', label: 'One word at a time' },
               ].map((o) => (
                 <SelectItem key={o.value} value={o.value}>

@@ -18,7 +18,10 @@
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
+import { NotificationLevel } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { notificationService } from '@/services/notifications';
+import { push } from '@/services/push';
 import { errors } from '@/lib/errors';
 import { openKey, sealKey } from '@/ai/keys';
 import { getStorage } from '@/storage';
@@ -414,10 +417,34 @@ const PROCESSING_LIMIT_MS = 2 * 3600 * 1000;
 
 async function fail(id: string, err: unknown, accountId?: string | null) {
   const message = (err as Error).message?.slice(0, 1000) || 'Unknown error';
-  await prisma.socialPost.update({ where: { id }, data: { status: 'failed', error: message } });
+  const post = await prisma.socialPost.update({ where: { id }, data: { status: 'failed', error: message } });
   if (accountId && err instanceof PlatformError && err.authFailed) {
     await prisma.socialAccount.updateMany({ where: { id: accountId }, data: { lastError: 'The platform no longer accepts this login: connect the account again.' } });
   }
+  await announce(post);
+}
+
+/** Tell the owner (inbox and phone) that a post went live or failed. */
+async function announce(post: { userId: string; platform: string; title: string; caption: string; status: string; url: string | null; error: string | null }) {
+  const label = isPlatform(post.platform) ? CONNECTORS[post.platform].label : post.platform;
+  const what = (post.title || post.caption).split('\n')[0].slice(0, 120) || 'Clip';
+  const published = post.status === 'published';
+  const title = published ? `Postado no ${label}` : `Falhou no ${label}`;
+  const body = published ? what : `${what}\n${post.error ?? ''}`.trim();
+  await notificationService.notify({
+    userId: post.userId,
+    level: published ? NotificationLevel.SUCCESS : NotificationLevel.ERROR,
+    title,
+    body,
+    href: '/post',
+  });
+  await push(post.userId, {
+    title,
+    body,
+    click: published ? post.url : null,
+    tags: [published ? 'white_check_mark' : 'warning'],
+    priority: published ? 3 : 4,
+  });
 }
 
 /** Upload one claimed post. */
@@ -447,13 +474,14 @@ export async function runPost(id: string): Promise<void> {
         accountHandle: post.account.handle,
         durationSec: render.durationSec,
       });
-      await prisma.socialPost.update({
+      const saved = await prisma.socialPost.update({
         where: { id },
         data:
           step.status === 'published'
             ? { status: 'published', externalId: step.externalId, url: step.url, publishedAt: new Date(), error: null }
             : { status: 'processing', externalId: step.externalId, error: null },
       });
+      if (saved.status === 'published') await announce(saved);
     } finally {
       await local.cleanup();
     }
@@ -474,10 +502,12 @@ export async function checkPost(id: string): Promise<void> {
       accountHandle: post.account.handle,
     });
     if (step.status === 'published') {
-      await prisma.socialPost.update({
-        where: { id },
-        data: { status: 'published', externalId: step.externalId, url: step.url, publishedAt: new Date(), error: null },
-      });
+      await announce(
+        await prisma.socialPost.update({
+          where: { id },
+          data: { status: 'published', externalId: step.externalId, url: step.url, publishedAt: new Date(), error: null },
+        }),
+      );
     } else if (Date.now() - (post.startedAt?.getTime() ?? post.updatedAt.getTime()) > PROCESSING_LIMIT_MS) {
       throw new Error('The platform was still processing the video after 2 hours. Check the app, then retry if it is not there.');
     }

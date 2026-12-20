@@ -11,12 +11,14 @@ import { json, parseBody, route } from '@/lib/api';
 import { AppError, errors } from '@/lib/errors';
 import { requireOwnedClip } from '@/services/projects';
 import { getStorage } from '@/storage';
-import { getSubjectDetector } from '@/video/subject';
-import { manualPlan, planReframe } from '@/video/reframe';
+import { manualPlan } from '@/video/reframe';
+import { autoReframe } from '@/services/reframe';
 import { hasFfmpeg } from '@/video/ffmpeg';
 import { clipSelect, toClipDto } from '@/services/clips';
 import { toJson } from '@/lib/json';
-import { aspectRatioSchema } from '@/lib/validation';
+import { aspectRatioSchema, layoutRectSchema } from '@/lib/validation';
+import { fromJsonOr } from '@/lib/json';
+import type { EditorState } from '@/lib/editor-state';
 import type { AspectRatio } from '@/types';
 
 export const runtime = 'nodejs';
@@ -27,6 +29,9 @@ const schema = z.discriminatedUnion('mode', [
     mode: z.literal('auto'),
     aspectRatio: aspectRatioSchema.optional(),
     smoothing: z.number().min(0.02).max(0.9).optional(),
+    // The webcam panel of a gameplay layout, in source pixels: the game crop
+    // follows what is outside it. Omitted: the clip's saved split layout.
+    facecam: layoutRectSchema.nullable().optional(),
   }),
   z.object({
     mode: z.literal('manual'),
@@ -68,21 +73,15 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
   const { path: localPath, cleanup } = await storage.toLocalPath(video.storageKey);
 
   try {
-    const detections = await getSubjectDetector().detect({
+    const { plan, detections } = await autoReframe({
       filePath: localPath,
-      start: clip.start,
-      duration: Math.max(0.5, clip.end - clip.start),
-      fps: 2,
-    });
-
-    const plan = planReframe({
-      aspectRatio,
       sourceWidth: video.width,
       sourceHeight: video.height,
-      detections,
+      aspectRatio,
       start: clip.start,
       end: clip.end,
       smoothing: body.smoothing,
+      facecam: body.facecam !== undefined ? body.facecam : savedCam(clip.editorState),
     });
 
     const updated = await prisma.clip.update({
@@ -91,8 +90,14 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
       select: clipSelect,
     });
 
-    return json({ clip: toClipDto(updated), detections: detections.length });
+    return json({ clip: toClipDto(updated), detections });
   } finally {
     await cleanup();
   }
 }, { rateLimit: 'ai' });
+
+/** The cam panel of the clip's saved split layout, if it has one. */
+function savedCam(raw: unknown) {
+  const layout = fromJsonOr<EditorState>(raw, {}).layout;
+  return layout?.kind === 'split' ? layout.cam : null;
+}

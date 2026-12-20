@@ -33,6 +33,12 @@ export interface PauseSettings {
 export const DEFAULT_MIN_PAUSE_SEC = 0.6;
 
 /**
+ * The gap cut automatically when a clip is made. Shorter than the editor's
+ * default: in a Short every half-second of silence is a reason to swipe.
+ */
+export const AUTO_MIN_PAUSE_SEC = 0.5;
+
+/**
  * Speech kept either side of a cut. Word timings from a recogniser are a few
  * tens of milliseconds loose; cutting right at them clips consonants.
  */

@@ -25,6 +25,8 @@ export async function register() {
     try {
       const { startSocialTicker } = await import('@/social/service');
       startSocialTicker();
+      const { startProgressTicker } = await import('@/social/progress');
+      startProgressTicker();
     } catch (err) {
       console.warn('[startup] social posting ticker failed to start:', (err as Error).message);
     }

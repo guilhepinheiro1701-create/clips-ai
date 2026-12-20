@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.11.2"
+version: "1.11.18"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,10 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  A more polished interface: scores, progress and stats animate as they
-  change, a finished job or render pops up wherever you are in the app,
-  the command palette (Ctrl+K) lists what the current page can do, the
-  Learning screen is clearer, and missing thumbnails show a placeholder
-  instead of a broken image.
+  iPhone videos (.MOV with extra audio and data tracks, or recorded upright) now import, reframe and render correctly.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store

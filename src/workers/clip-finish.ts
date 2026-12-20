@@ -81,7 +81,7 @@ export async function frameClip(input: {
   }
 
   // The cam has a panel of its own; the crop follows everything else.
-  if (facecam) detections = detections.filter((d) => !insideRegion(d.x, d.y, facecam, sourceWidth, sourceHeight));
+  if (facecam) detections = detections.filter((d) => !insideRegion(d.x + d.w / 2, d.y + d.h / 2, facecam, sourceWidth, sourceHeight));
 
   // A talking head and a gameplay capture want opposite tracking: one
   // should hold still and ignore small movement, the other has to keep up
