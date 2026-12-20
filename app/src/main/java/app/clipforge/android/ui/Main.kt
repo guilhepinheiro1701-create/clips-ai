@@ -1,0 +1,151 @@
+/** The signed-in app: four places, the dock that moves between them, and the screens that open over them. */
+package app.clipforge.android.ui
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+
+enum class Tab(val route: String, val label: String, val icon: ImageVector, val accent: Accent) {
+    Home("home", "Home", Icons.Home, Accent.Home),
+    Review("review", "Review", Icons.Review, Accent(345f)),
+    Calendar("calendar", "Calendar", Icons.Calendar, Accent(252f)),
+    Projects("projects", "Projects", Icons.Projects, Accent(165f)),
+}
+
+val LocalNav = staticCompositionLocalOf<NavHostController> { error("No navigation") }
+
+fun NavHostController.openTab(tab: Tab) = navigate(tab.route) {
+    popUpTo(graph.findStartDestination().id) { saveState = true }
+    launchSingleTop = true
+    restoreState = true
+}
+
+/** Two quick taps on Back must not pop the last screen and leave nothing. */
+fun NavHostController.back() { if (previousBackStackEntry != null) popBackStack() }
+
+// --- A poster grows into the player it opens ----------------------------------
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+private val LocalShared = staticCompositionLocalOf<SharedTransitionScope?> { null }
+private val LocalScreen = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.shared(key: String, shape: Shape = Shapes.Inner): Modifier {
+    val scope = LocalShared.current ?: return this
+    val screen = LocalScreen.current ?: return this
+    return with(scope) {
+        this@shared.sharedBounds(
+            rememberSharedContentState(key), screen, fadeIn(tween(180)), fadeOut(tween(180)),
+            boundsTransform = { _, _ -> Motion.settle() }, resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
+            clipInOverlayDuringTransition = OverlayClip(shape),
+        )
+    }
+}
+
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Main(backdrop: HazeState) {
+    val app = LocalApp.current
+    val overview by app.overview.collectAsStateWithLifecycle()
+    val nav = rememberNavController()
+    LocalSheets.current.goTo = { nav.navigate(it) }
+    val entry by nav.currentBackStackEntryAsState()
+    val tab = Tab.entries.find { it.route == entry?.destination?.route }
+    var place by rememberSaveable { mutableStateOf(Tab.Home) } // the dock slides away still showing the tab it was on
+    LaunchedEffect(tab) { tab?.let { place = it } }
+
+    // Reviews, renders and posts move on by themselves, on the server.
+    WhileVisible(Unit, 10_000) { app.refresh() }
+
+    CompositionLocalProvider(LocalNav provides nav) {
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().hazeSource(backdrop)) {
+                Wallpaper()
+                SharedTransitionLayout(Modifier.fillMaxSize()) {
+                    CompositionLocalProvider(LocalShared provides this) {
+                        NavHost(
+                            nav, Tab.Home.route, Modifier.fillMaxSize(),
+                            enterTransition = { if (toTab) fadeIn(tween(240)) + scaleIn(tween(320, easing = Motion.Out), 0.975f) else fadeIn(tween(260)) + slideInVertically(Motion.settle()) { it / 12 } },
+                            exitTransition = { fadeOut(tween(160)) },
+                            popEnterTransition = { fadeIn(tween(240)) },
+                            popExitTransition = { fadeOut(tween(200)) + slideOutVertically(tween(260)) { it / 12 } },
+                        ) {
+                            fun screen(route: String, content: @Composable (NavBackStackEntry) -> Unit) = composable(route) {
+                                CompositionLocalProvider(LocalScreen provides this) { content(it) }
+                            }
+                            fun tab(tab: Tab, content: @Composable () -> Unit) = screen(tab.route) { Lit(tab.accent, content) }
+                            tab(Tab.Home) { Home(overview) }
+                            tab(Tab.Review) { ReviewScreen(overview) }
+                            tab(Tab.Calendar) { CalendarScreen(overview) }
+                            tab(Tab.Projects) { ProjectsScreen(overview) }
+                            screen("review/{id}") { ReviewDetail(it.arguments!!.getString("id")!!, overview) }
+                            screen("project/{id}") { ProjectScreen(it.arguments!!.getString("id")!!) }
+                            screen("clip/{id}") { ClipScreen(it.arguments!!.getString("id")!!, overview) }
+                        }
+                    }
+                }
+            }
+            AnimatedVisibility(
+                tab != null, Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(Motion.settle()) { it } + fadeIn(), exit = slideOutVertically(tween(260, easing = Motion.Out)) { it } + fadeOut(),
+            ) { Dock(place, overview.review?.count { it.needsOwner } ?: 0, nav::openTab) }
+        }
+    }
+}
+
+private val AnimatedContentTransitionScope<NavBackStackEntry>.toTab get() = Tab.entries.any { it.route == targetState.destination.route }
+
+@Composable
+private fun Dock(current: Tab, waiting: Int, onOpen: (Tab) -> Unit) {
+    val accent = LocalAccent.current
+    Row(
+        Modifier.navigationBarsPadding().padding(bottom = 12.dp).floatingGlass(LocalBackdrop.current, Shapes.Pill).padding(6.dp),
+        Arrangement.spacedBy(2.dp), Alignment.CenterVertically,
+    ) {
+        Tab.entries.forEach { tab ->
+            val on = tab == current
+            val fill by animateColorAsState(accent.color.copy(alpha = if (on) 0.16f else 0f), tween(240), label = "dock")
+            Row(
+                Modifier.pressable(role = Role.Tab, sink = 0.94f) { onOpen(tab) }
+                    .semantics { selected = on; contentDescription = if (tab == Tab.Review && waiting > 0) "${tab.label}, $waiting to review" else tab.label }
+                    .clip(Shapes.Pill).background(fill).height(54.dp).widthIn(min = 60.dp).padding(horizontal = 18.dp),
+                Arrangement.Center, Alignment.CenterVertically,
+            ) {
+                Box {
+                    Icon(tab.icon, null, Modifier.size(23.dp), if (on) accent.light else Ink.Secondary)
+                    if (tab == Tab.Review && waiting > 0) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-3).dp).size(9.dp).clip(Shapes.Pill).background(accent.color))
+                }
+                AnimatedVisibility(on, enter = expandHorizontally(Motion.settle()) + fadeIn(), exit = shrinkHorizontally(Motion.settle()) + fadeOut()) {
+                    Text(tab.label, Modifier.padding(start = 9.dp), style = Type.Subhead, color = accent.light, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,87 @@
+package app.clipforge.android
+
+import android.app.Application
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.clipforge.android.data.http
+import app.clipforge.android.ui.*
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
+
+class ClipForgeApp : Application(), SingletonImageLoader.Factory {
+    /** Posters come from ClipForge too, so they need the same login. */
+    override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(context)
+        .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }
+        .crossfade(220)
+        .build()
+}
+
+class MainActivity : ComponentActivity() {
+    private val model: AppModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        val clear = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(clear, clear)
+        super.onCreate(savedInstanceState)
+        setContent { ClipForgeTheme { Root(model) } }
+    }
+}
+
+@Composable
+private fun Root(model: AppModel) {
+    val session by model.session.collectAsStateWithLifecycle()
+    val notice by model.notice.collectAsStateWithLifecycle()
+    val sheets = remember { SheetHost() }
+    val screen = remember { HazeState() } // under the dock
+    val everything = remember { HazeState() } // under sheets and notices
+    val light = remember { mutableStateOf(Accent.Home) }
+
+    CompositionLocalProvider(LocalApp provides model, LocalSheets provides sheets, LocalLight provides light, LocalAccent provides light.value) {
+        Box(Modifier.fillMaxSize()) {
+            Box(
+                // Under a sheet, nothing takes keys or is read aloud.
+                Modifier.fillMaxSize().then(if (sheets.open) Modifier.clearAndSetSemantics {}.onPreviewKeyEvent { it.key != Key.Back } else Modifier).hazeSource(everything),
+            ) {
+                CompositionLocalProvider(LocalBackdrop provides screen) {
+                    Crossfade(session, animationSpec = tween(360, easing = Motion.Out), label = "session") { now ->
+                        when (now) {
+                            Session.NoServer -> Box(Modifier.fillMaxSize().hazeSource(screen)) { Wallpaper(); Lit(Accent.Home) { Connect() } }
+                            is Session.SignIn -> Box(Modifier.fillMaxSize().hazeSource(screen)) { Wallpaper(); Lit(Accent.Home) { SignIn(now.api) } }
+                            is Session.Ready -> CompositionLocalProvider(LocalApi provides now.api) { Main(screen) }
+                        }
+                    }
+                }
+            }
+            CompositionLocalProvider(LocalBackdrop provides everything) {
+                (session as? Session.Ready)?.let { ready ->
+                    CompositionLocalProvider(LocalApi provides ready.api) { SheetLayer(sheets, everything) }
+                }
+                NoticeBar(notice, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp)) { model.notice.value = null }
+            }
+        }
+    }
+}

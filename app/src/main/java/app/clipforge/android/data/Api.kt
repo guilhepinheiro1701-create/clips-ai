@@ -1,0 +1,123 @@
+/**
+ * The way to ClipForge. umbrelOS puts its own login in front of the app and knows a signed-in browser by a
+ * cookie, so this client shares the web view's cookie store: the owner signs in on Umbrel's own page, and the
+ * app never sees the password.
+ */
+package app.clipforge.android.data
+
+import android.webkit.CookieManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import okhttp3.Cookie
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+
+/** Umbrel wants its login again. */
+class SignInNeeded : Exception("Sign in to Umbrel again.")
+
+/** Anything else that went wrong, in words for the owner. */
+class ApiError(message: String) : Exception(message)
+
+private object WebViewCookies : CookieJar {
+    override fun loadForRequest(url: HttpUrl): List<Cookie> =
+        CookieManager.getInstance().getCookie(url.toString())?.split(';')?.mapNotNull { Cookie.parse(url, it.trim()) }.orEmpty()
+
+    override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) =
+        cookies.forEach { CookieManager.getInstance().setCookie(url.toString(), it.toString()) }
+}
+
+val http: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .cookieJar(WebViewCookies)
+        // A redirect is Umbrel's login page, never an answer.
+        .followRedirects(false)
+        .followSslRedirects(false)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        // Queueing a post makes the server hash the whole video first.
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+}
+
+val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNulls = false }
+
+class Api(val base: HttpUrl) {
+    fun fileUrl(key: String): String = base.newBuilder().addPathSegments("api/files").apply { key.split('/').forEach(::addPathSegment) }.build().toString()
+    fun sourceUrl(projectId: String): String = base.newBuilder().addPathSegments("api/projects/$projectId/source").build().toString()
+    fun cookieHeader(): String = CookieManager.getInstance().getCookie(base.toString()).orEmpty()
+
+    /** Is this ClipForge, and may we in? Throws [SignInNeeded] or [ApiError]. */
+    suspend fun check() {
+        val me = try { get<Me>("auth/me") } catch (e: SerializationException) { throw ApiError(NOT_CLIPFORGE) }
+        if (me.user == null) throw ApiError("ClipForge has its own sign-in turned on here. This app needs it behind Umbrel's login.")
+    }
+
+    suspend fun dashboard() = get<Dashboard>("dashboard")
+    suspend fun projects() = get<Page<Project>>("projects?pageSize=100")
+    suspend fun project(id: String) = get<ProjectDetail>("projects/$id")
+    suspend fun projectJob(id: String) = get<JobAnswer>("projects/$id/job").job
+    suspend fun clip(id: String) = get<ClipAnswer>("clips/$id").clip
+    suspend fun recentClips() = get<Page<Clip>>("clips?status=RENDERED&sort=recent&pageSize=12").items
+    suspend fun setFavorite(id: String, on: Boolean) = send<ClipAnswer, _>("PATCH", "clips/$id", FavoriteBody(on)).clip
+
+    suspend fun review() = get<ReviewList>("review?status=open").items
+    suspend fun reviewItem(id: String) = get<ReviewAnswer>("review/$id").item
+    suspend fun saveTexts(id: String, texts: Map<String, PlatformText>) = send<ReviewAnswer, _>("PATCH", "review/$id", TextsBody(texts)).item
+    suspend fun addNote(id: String, text: String, atSec: Double?) = send<ReviewAnswer, _>("POST", "review/$id/notes", NoteBody(text, atSec)).item
+    suspend fun deleteNote(id: String, noteId: String) = send<ReviewAnswer, Unit>("DELETE", "review/$id/notes/$noteId", null).item
+    suspend fun requestFix(id: String) = send<ReviewAnswer, Unit>("POST", "review/$id/fix", null).item
+    suspend fun approve(id: String) = send<ReviewAnswer, Unit>("POST", "review/$id/approve", null).item
+    suspend fun postReview(id: String, platforms: List<String>, at: String?) = send<ReviewAnswer, _>("POST", "review/$id/post", ReviewPostBody(platforms, at)).item
+
+    suspend fun posts() = get<PostList>("social/posts?limit=200").posts
+    suspend fun postsOf(clipId: String) = get<PostList>("social/posts?clipId=$clipId").posts
+    suspend fun createPosts(body: PostsBody) = send<PostList, _>("POST", "social/posts", body).posts
+    suspend fun changePost(id: String, action: String) = send<PostAnswer, _>("PATCH", "social/posts/$id", ActionBody(action)).post
+    suspend fun social() = get<Social>("social")
+    suspend fun tiktokPrivacy(accountId: String) = get<CreatorAnswer>("social/accounts/$accountId/creator-info").creator.privacyOptions
+
+    private suspend inline fun <reified T> get(path: String): T = json.decodeFromString(call(request(path).build()))
+
+    private suspend inline fun <reified T, reified B> send(method: String, path: String, body: B?): T {
+        val payload = if (body == null) "" else json.encodeToString(body)
+        return json.decodeFromString(call(request(path).method(method, payload.toRequestBody("application/json".toMediaType())).build()))
+    }
+
+    private fun request(path: String) = Request.Builder().url("${base}api/$path").header("Accept", "application/json")
+
+    private suspend fun call(request: Request): String = withContext(Dispatchers.IO) {
+        try {
+            http.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                when {
+                    response.isRedirect && response.header("Location").orEmpty().contains("app-auth") -> throw SignInNeeded()
+                    response.code == 401 -> throw SignInNeeded()
+                    response.isSuccessful && body.startsWith("{") -> body
+                    response.isSuccessful || response.isRedirect -> throw ApiError(NOT_CLIPFORGE)
+                    else -> throw ApiError(serverMessage(body) ?: "ClipForge answered with an error (${response.code}). It may be restarting.")
+                }
+            }
+        } catch (e: IOException) {
+            throw ApiError("Can't reach ClipForge. Check that this phone is on your home network, or on Tailscale if you use it.")
+        }
+    }
+
+    private companion object {
+        const val NOT_CLIPFORGE = "Something answered at this address, but it isn't ClipForge."
+
+        fun serverMessage(body: String) = runCatching {
+            json.parseToJsonElement(body).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
+    }
+}
