@@ -228,6 +228,15 @@ measurements; this is what an agent needs on top of it.
   on the Umbrel (`127.0.0.1:5000`, Portainer stack `registro`), and the
   compose file pins it by digest. The store is the separate repo
   `juntos-umbrel-store`; copy `umbrel/juntos-clips` there to publish.
+- **Image from GHCR (since 1.12.0):** `.github/workflows/umbrel-image.yml`
+  builds the same `--target umbrel` image on GitHub Actions and pushes
+  `ghcr.io/guilhepinheiro1701-create/clipforge:<version>`, the version read
+  from `umbrel/juntos-clips/umbrel-app.yml`. It runs when that file changes
+  on the branch, or by hand. The owner approved making this package public
+  (anyone can pull the compiled app; it holds no keys), so the Umbrel pulls
+  it with no login and no PC. Copy the digest from the run summary into
+  both image lines of the compose file. The localhost:5000 registry path
+  still works when the PC is home.
 - **No sign-in:** `SINGLE_USER=true`. Every request is one owner
   (`owner@clipforge.local`, created on first use, no usable password) and the
   sign-out controls are hidden. Umbrel's own login is the only door; never
