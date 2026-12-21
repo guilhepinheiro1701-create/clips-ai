@@ -1,0 +1,257 @@
+/**
+ * Viewx sync: the owner's login (sealed), the scraper on a timer, snapshots
+ * kept as history, and the report the Ranking screens and the MCP read.
+ *
+ * The session cookie, and the e-mail and password when the owner chose to
+ * keep them for automatic re-login, are sealed with AES-256-GCM
+ * (src/ai/keys.ts) in AppSetting and never returned to a browser, the phone,
+ * the MCP or a log.
+ */
+import 'server-only';
+import type { Prisma } from '@prisma/client';
+import { prisma } from '@/lib/db';
+import { errors } from '@/lib/errors';
+import { openKey, sealKey } from '@/ai/keys';
+import { forecast, pointOf, type ViewxForecast } from '@/lib/viewx/forecast';
+import type { ViewxData, ViewxPoint } from '@/lib/viewx/types';
+import { ViewxError, cookieFromPaste, rpc, signIn } from './client';
+import { scrapeViewx } from './scrape';
+
+const COOKIE = 'viewx:cookie';
+const LOGIN = 'viewx:login';
+const STATE = 'viewx:state';
+
+const DEFAULT_INTERVAL_H = 3;
+/** Full snapshots kept this long; older days keep one snapshot each. */
+const KEEP_ALL_DAYS = 14;
+const HISTORY_DAYS = 30;
+
+export interface ViewxState {
+  lastSyncAt: string | null;
+  lastScope: 'account' | 'public' | null;
+  lastError: string | null;
+  authExpired: boolean;
+  intervalHours: number;
+  username: string | null;
+}
+
+const initialState: ViewxState = { lastSyncAt: null, lastScope: null, lastError: null, authExpired: false, intervalHours: DEFAULT_INTERVAL_H, username: null };
+
+async function getSetting(key: string) {
+  return (await prisma.appSetting.findUnique({ where: { key } }))?.value ?? null;
+}
+async function putSetting(key: string, value: string) {
+  await prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
+}
+
+export async function viewxState(): Promise<ViewxState> {
+  const raw = await getSetting(STATE);
+  try {
+    return { ...initialState, ...(raw ? (JSON.parse(raw) as Partial<ViewxState>) : {}) };
+  } catch {
+    return initialState;
+  }
+}
+
+async function saveState(change: Partial<ViewxState>) {
+  const next = { ...(await viewxState()), ...change };
+  await putSetting(STATE, JSON.stringify(next));
+  return next;
+}
+
+/** What Settings and the phone may see: never the cookie or the password. */
+export async function viewxStatus() {
+  const [cookie, login, state] = await Promise.all([getSetting(COOKIE), getSetting(LOGIN), viewxState()]);
+  return { connected: Boolean(cookie), keepsLogin: Boolean(login), ...state, syncing: running !== null };
+}
+
+async function sessionCookie(): Promise<string | null> {
+  const sealed = await getSetting(COOKIE);
+  return sealed ? openKey(sealed) : null;
+}
+
+/**
+ * Connect the account: e-mail and password (signs in now; `remember` keeps
+ * them sealed so an expired session renews itself) or a cookie pasted from a
+ * signed-in browser. Checks the session before saving it.
+ */
+export async function connectViewx(input: { email?: string; password?: string; remember?: boolean; cookie?: string }) {
+  let cookie: string;
+  if (input.cookie?.trim()) cookie = cookieFromPaste(input.cookie);
+  else if (input.email && input.password) cookie = await signIn(input.email.trim(), input.password);
+  else throw errors.validation('Informe e-mail e senha da Viewx, ou cole o cookie da sessão.');
+
+  const user = await rpc<Record<string, unknown>>('users.getCurrentUser', {}, cookie).catch((err: Error) => {
+    throw errors.validation(err instanceof ViewxError && err.status === 401 ? 'A Viewx não aceitou essa sessão.' : err.message);
+  });
+  const u = (user?.user ?? user) as { username?: string } | null;
+
+  await putSetting(COOKIE, sealKey(cookie));
+  if (input.remember && input.email && input.password) {
+    await putSetting(LOGIN, sealKey(JSON.stringify({ email: input.email.trim(), password: input.password })));
+  } else {
+    await prisma.appSetting.deleteMany({ where: { key: LOGIN } });
+  }
+  await saveState({ authExpired: false, lastError: null, username: u?.username ?? null });
+  void syncViewx().catch(() => {});
+  return viewxStatus();
+}
+
+/** Forget the session and the login. The snapshots stay. */
+export async function disconnectViewx() {
+  await prisma.appSetting.deleteMany({ where: { key: { in: [COOKIE, LOGIN] } } });
+  await saveState({ authExpired: false, username: null });
+  return viewxStatus();
+}
+
+export async function setViewxInterval(hours: number) {
+  const h = Math.min(24, Math.max(1, Math.round(hours)));
+  await saveState({ intervalHours: h });
+  return viewxStatus();
+}
+
+/** A new session from the kept login, when the owner allowed that. */
+async function renewSession(): Promise<string | null> {
+  const sealed = await getSetting(LOGIN);
+  const plain = sealed ? openKey(sealed) : null;
+  if (!plain) return null;
+  try {
+    const { email, password } = JSON.parse(plain) as { email: string; password: string };
+    const cookie = await signIn(email, password);
+    await putSetting(COOKIE, sealKey(cookie));
+    return cookie;
+  } catch {
+    return null;
+  }
+}
+
+let running: Promise<SyncOutcome> | null = null;
+
+export interface SyncOutcome {
+  snapshotId: string;
+  takenAt: string;
+  scope: 'account' | 'public';
+  campaigns: number;
+  boards: number;
+  errors: Record<string, string>;
+  authExpired: boolean;
+}
+
+/** Run one scrape now (or join the one already running) and keep it. */
+export function syncViewx(): Promise<SyncOutcome> {
+  running ??= doSync().finally(() => {
+    running = null;
+  });
+  return running;
+}
+
+async function doSync(): Promise<SyncOutcome> {
+  let cookie = await sessionCookie();
+  let result = await scrapeViewx(cookie);
+  if (result.authExpired) {
+    cookie = await renewSession();
+    if (cookie) result = await scrapeViewx(cookie);
+  }
+  const saved = await prisma.viewxSnapshot.create({
+    data: {
+      takenAt: new Date(result.data.takenAt),
+      scope: result.scope,
+      data: result.data as unknown as Prisma.InputJsonValue,
+      errors: Object.keys(result.errors).length ? result.errors : undefined,
+      point: pointOf(result.data) as unknown as Prisma.InputJsonValue,
+    },
+    select: { id: true },
+  });
+  const failed = Object.keys(result.errors).length;
+  await saveState({
+    lastSyncAt: result.data.takenAt,
+    lastScope: result.scope,
+    authExpired: result.authExpired,
+    lastError: result.authExpired
+      ? 'A sessão da Viewx expirou. Entre de novo no Ranking ou em Configurações.'
+      : failed && result.data.campaigns.length === 0
+        ? Object.values(result.errors)[0]!
+        : null,
+    ...(result.data.account ? { username: result.data.account.user.username } : {}),
+  });
+  await prune().catch(() => {});
+  return {
+    snapshotId: saved.id,
+    takenAt: result.data.takenAt,
+    scope: result.scope,
+    campaigns: result.data.campaigns.length,
+    boards: Object.keys(result.data.boards).length,
+    errors: result.errors,
+    authExpired: result.authExpired,
+  };
+}
+
+/** Keep two weeks whole; before that, the last snapshot of each day. */
+async function prune() {
+  const cutoff = new Date(Date.now() - KEEP_ALL_DAYS * 86_400_000);
+  const old = await prisma.viewxSnapshot.findMany({ where: { takenAt: { lt: cutoff } }, select: { id: true, takenAt: true }, orderBy: { takenAt: 'desc' } });
+  const seen = new Set<string>();
+  const drop: string[] = [];
+  for (const s of old) {
+    const day = s.takenAt.toISOString().slice(0, 10);
+    if (seen.has(day)) drop.push(s.id);
+    else seen.add(day);
+  }
+  if (drop.length) await prisma.viewxSnapshot.deleteMany({ where: { id: { in: drop } } });
+}
+
+export async function latestSnapshot(): Promise<{ id: string; takenAt: Date; scope: string; data: ViewxData; errors: Record<string, string> | null } | null> {
+  const row = await prisma.viewxSnapshot.findFirst({ orderBy: { takenAt: 'desc' } });
+  if (!row) return null;
+  return { id: row.id, takenAt: row.takenAt, scope: row.scope, data: row.data as unknown as ViewxData, errors: (row.errors as Record<string, string> | null) ?? null };
+}
+
+export async function history(days = HISTORY_DAYS, before?: Date): Promise<ViewxPoint[]> {
+  const rows = await prisma.viewxSnapshot.findMany({
+    where: { takenAt: { gte: new Date(Date.now() - days * 86_400_000), ...(before ? { lt: before } : {}) } },
+    select: { point: true },
+    orderBy: { takenAt: 'asc' },
+  });
+  return rows.map((r) => r.point as unknown as ViewxPoint | null).filter((p): p is ViewxPoint => Boolean(p));
+}
+
+export interface ViewxReport {
+  status: Awaited<ReturnType<typeof viewxStatus>>;
+  takenAt: string | null;
+  data: ViewxData | null;
+  forecast: ViewxForecast | null;
+}
+
+/** The latest snapshot, its forecast for the window asked, and the sync status. */
+export async function viewxReport(options: { horizonDays?: number; monthlyCost?: number } = {}): Promise<ViewxReport> {
+  const [status, latest] = await Promise.all([viewxStatus(), latestSnapshot()]);
+  if (!latest) return { status, takenAt: null, data: null, forecast: null };
+  const past = await history(HISTORY_DAYS, latest.takenAt);
+  return { status, takenAt: latest.takenAt.toISOString(), data: latest.data, forecast: forecast(latest.data, past, options) };
+}
+
+/** A read-only Viewx procedure with the owner's session, for the MCP. */
+export async function queryViewx(path: string, input: unknown) {
+  return rpc(path, input ?? {}, await sessionCookie());
+}
+
+let timer: NodeJS.Timeout | null = null;
+
+/** Sync on the owner's interval (default every 3 h), checked every 10 minutes. */
+export function startViewxTicker(checkEveryMs = 10 * 60_000): void {
+  if (timer) return;
+  const tick = async () => {
+    try {
+      const state = await viewxState();
+      // Nothing to follow until the owner connects Viewx or syncs once.
+      if (!state.lastSyncAt && !(await getSetting(COOKIE))) return;
+      const due = !state.lastSyncAt || Date.now() - Date.parse(state.lastSyncAt) >= state.intervalHours * 3_600_000;
+      if (due && running === null) await syncViewx();
+    } catch (err) {
+      console.warn('[viewx] sync failed:', (err as Error).message);
+    }
+  };
+  setTimeout(() => void tick(), 60_000).unref?.();
+  timer = setInterval(() => void tick(), checkEveryMs);
+  timer.unref?.();
+}

@@ -12,6 +12,8 @@ import 'server-only';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { DEFAULT_PROCESSING_OPTIONS } from '@/types';
+import { isReadProcedure } from '@/viewx/client';
+import { queryViewx, viewxReport } from '@/viewx/service';
 
 const TOKEN_KEY = 'mcpTokenHash';
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -592,6 +594,132 @@ export const TOOLS: Tool[] = [
       }));
     },
   },
+  // --- Viewx championships (src/viewx) -------------------------------------
+  {
+    name: 'viewx_sync',
+    description:
+      "Read the owner's Viewx account now (campaigns, leaderboards, balance, statement, daily views, positions, posts) and keep the snapshot. It also runs by itself every few hours; call it when fresh numbers matter.",
+    inputSchema: obj({}),
+    run: async () => (await call<{ sync: unknown }>('POST', '/api/viewx/sync')).sync,
+  },
+  {
+    name: 'viewx_overview',
+    description:
+      "The owner's Viewx account from the latest snapshot: balance (available, incoming, paid), recent earnings and withdrawals, current position and prize in each joined campaign, views in the last 7 and 30 days, and the sync status.",
+    inputSchema: obj({}),
+    run: async () => {
+      const r = await viewxReport({ horizonDays: 30 });
+      const a = r.data?.account;
+      const days = a?.viewsByDay ?? [];
+      const sum = (n: number) => days.slice(-n).reduce((s, d) => s + d.views, 0);
+      return {
+        status: r.status,
+        taken_at: r.takenAt,
+        user: a?.user ?? null,
+        balance: a?.balance ?? null,
+        views_last_7_days: sum(7),
+        views_last_30_days: sum(30),
+        positions: (r.forecast?.campaigns ?? []).map((c) => ({ campaign: c.name, slug: c.slug, position: c.position, views: c.views, prize_now: c.prizeNow, days_left: c.daysLeft })),
+        earnings: (a?.earnings ?? []).slice(0, 30),
+        withdrawals: (a?.withdrawals ?? []).slice(0, 10),
+        connected_accounts: a?.connectedAccounts ?? [],
+      };
+    },
+  },
+  {
+    name: 'viewx_campaigns',
+    description:
+      'Viewx campaigns from the latest snapshot: payout model (LEADERBOARD prizes per position, or CPM pay per 1000 views), dates, platforms, required hashtags and mentions, participants, and whether the owner joined.',
+    inputSchema: obj({ joined_only: { type: 'boolean', description: 'Only campaigns the owner takes part in.' } }),
+    run: async (a) => {
+      const r = await viewxReport({ horizonDays: 30 });
+      return (r.data?.campaigns ?? [])
+        .filter((c) => !a.joined_only || c.joined)
+        .map((c) => ({
+          slug: c.slug,
+          name: c.name,
+          joined: c.joined,
+          status: c.status,
+          model: c.model,
+          start: c.startDate,
+          end: c.periodEnd ?? c.endDate,
+          prizes: c.prizes,
+          cpm: c.cpm,
+          platforms: c.platforms,
+          hashtags: c.hashtags,
+          mentions: c.mentions,
+          participants: c.participantCount,
+          active_posters: c.activePosterCount,
+          url: `https://viewx.com.br/campanhas/${c.slug}`,
+        }));
+    },
+  },
+  {
+    name: 'viewx_campaign_ranking',
+    description:
+      "One campaign's leaderboard from the latest snapshot (top 100: position, clipper, views, views gained, posts), the owner's own row, and the forecast for it: pace, projected final views, position and prize (low/base/high), and the views still needed for the next paid position.",
+    inputSchema: obj({ slug: str('Campaign slug (viewx_campaigns).'), limit: num('Rows to return, default 20.') }, ['slug']),
+    run: async (a) => {
+      const r = await viewxReport({ horizonDays: 365 });
+      const c = r.data?.campaigns.find((x) => x.slug === a.slug || x.id === a.slug);
+      if (!c) throw new Error(`No Viewx campaign "${String(a.slug)}" in the latest snapshot. Try viewx_campaigns or viewx_sync.`);
+      const board = r.data?.boards[c.id];
+      return {
+        campaign: { slug: c.slug, name: c.name, model: c.model, end: c.periodEnd ?? c.endDate, prizes: c.prizes },
+        me: board?.me ?? null,
+        outlook: r.forecast?.campaigns.find((o) => o.campaignId === c.id) ?? null,
+        rows: (board?.rows ?? []).slice(0, Math.min(100, Math.max(1, Number(a.limit) || 20))),
+      };
+    },
+  },
+  {
+    name: 'viewx_my_posts',
+    description: "The owner's posts sent to Viewx campaigns (latest snapshot): platform, link, review status and counted views, best first.",
+    inputSchema: obj({ slug: str('Only this campaign (slug).'), limit: num('Default 30.') }),
+    run: async (a) => {
+      const r = await viewxReport({ horizonDays: 30 });
+      const byId = new Map((r.data?.campaigns ?? []).map((c) => [c.id, c]));
+      return (r.data?.account?.submissions ?? [])
+        .filter((s) => !a.slug || byId.get(s.campaignId ?? '')?.slug === a.slug)
+        .sort((x, y) => y.views - x.views)
+        .slice(0, Math.max(1, Number(a.limit) || 30))
+        .map((s) => ({ ...s, campaign: byId.get(s.campaignId ?? '')?.name ?? null }));
+    },
+  },
+  {
+    name: 'viewx_forecast',
+    description:
+      'Forecast for the next N days: daily views (low/base/high), projected leaderboard position and prize per campaign, revenue expected inside the window, and profit after a monthly cost. Use it to decide which campaign deserves the next clips.',
+    inputSchema: obj({ days: num('Window in days, 1-365. Default 30.'), monthly_cost: num('Costs per month in BRL (electricity, AI...), taken off as profit. Default 0.') }),
+    run: async (a) => {
+      const r = await viewxReport({ horizonDays: Number(a.days) || 30, monthlyCost: Number(a.monthly_cost) || 0 });
+      if (!r.forecast) throw new Error('No Viewx snapshot yet. Run viewx_sync first.');
+      const f = r.forecast;
+      return {
+        window: { from: f.from, to: f.to, days: f.horizonDays },
+        views_total: f.viewsTotal,
+        revenue: f.revenue,
+        cost: f.cost,
+        profit: f.profit,
+        recent_brl_per_day: f.recentPerDay,
+        campaigns: f.campaigns,
+        daily_views: f.views.filter((d) => d.views === null),
+        notes: f.notes,
+      };
+    },
+  },
+  {
+    name: 'viewx_query',
+    description:
+      "Call any read-only Viewx procedure with the owner's session and get Viewx's raw answer, for data the other viewx_ tools do not cover (e.g. leaderboard.listPeriods {campaignId}, leaderboard.getPeriodWinners {periodId}, campaigns.listCompletedWithWinners, connectedAccounts.getActivityHeatmap). Only get*/list*/count* procedures are allowed; payment profiles are refused.",
+    inputSchema: obj({ procedure: str('group.procedure, e.g. leaderboard.listPeriods.'), input: { type: 'object', description: 'The procedure input. Default {}.' } }, ['procedure']),
+    run: async (a) => {
+      const path = String(a.procedure ?? '');
+      if (!isReadProcedure(path)) throw new Error('Only read procedures (group.getX / group.listX / group.countX) can be called.');
+      if (/payment ?profile|pix|cpf/i.test(path)) throw new Error('Payment details are not read.');
+      return queryViewx(path, a.input ?? {});
+    },
+  },
 ];
 
 // --- JSON-RPC --------------------------------------------------------------
@@ -618,7 +746,7 @@ export async function handleRpc(msg: RpcRequest): Promise<Record<string, unknown
         capabilities: { tools: {} },
         serverInfo: { name: 'clipforge', version: '1.7.0' },
         instructions:
-          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_transcript, then create_clip for each cut you choose and render_clip. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform.',
+          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_transcript, then create_clip for each cut you choose and render_clip. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them), so you can choose which campaign the next clips should go to.',
       });
     case 'ping':
       return reply({});

@@ -844,3 +844,23 @@ model SocialHandle {
   @@unique([userId, platform, handle])
   @@index([userId, platform])
 }
+
+/// One pass of the Viewx scraper (src/viewx): the public campaigns and their
+/// leaderboards, plus the owner's account data when a Viewx session is set.
+/// Kept as history, so the Ranking screen can draw how views and positions
+/// moved and forecast from them.
+model ViewxSnapshot {
+  id        String   @id @default(cuid())
+  takenAt   DateTime @default(now())
+  /// "account" when the owner's session answered, "public" otherwise.
+  scope     String   @default("public")
+  /// The normalised snapshot (src/viewx/types.ts ViewxData).
+  data      Json
+  /// Calls that failed in this pass: procedure -> message.
+  errors    Json?
+  /// Views per clipper per campaign (src/lib/viewx/forecast.ts ViewxPoint),
+  /// small enough to read weeks of history for the paces.
+  point     Json?
+
+  @@index([takenAt])
+}

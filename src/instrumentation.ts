@@ -30,6 +30,13 @@ export async function register() {
     } catch (err) {
       console.warn('[startup] social posting ticker failed to start:', (err as Error).message);
     }
+    // Viewx championships: campaigns, leaderboards and the owner's account.
+    try {
+      const { startViewxTicker } = await import('@/viewx/service');
+      startViewxTicker();
+    } catch (err) {
+      console.warn('[startup] Viewx sync ticker failed to start:', (err as Error).message);
+    }
   }
 
   try {
