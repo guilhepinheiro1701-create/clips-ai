@@ -1,0 +1,153 @@
+/** The app's state: which server, whether Umbrel lets us in, and the lists every tab shares. */
+package app.clipforge.android
+
+import android.app.Application
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.content.edit
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.clipforge.android.data.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+sealed interface Session {
+    data object NoServer : Session
+    data class SignIn(val api: Api) : Session
+    data class Ready(val api: Api) : Session
+}
+
+/** Null lists have never loaded; [problem] is why the last refresh failed, while old data stays on screen. */
+data class Overview(
+    val dashboard: Dashboard? = null,
+    val review: List<ReviewItem>? = null,
+    val posts: List<Post>? = null,
+    val projects: List<Project>? = null,
+    val recent: List<Clip>? = null,
+    val accounts: List<Account> = emptyList(),
+    val problem: String? = null,
+)
+
+class AppModel(app: Application) : AndroidViewModel(app) {
+    private val prefs = app.getSharedPreferences("server", 0)
+
+    private val _session = MutableStateFlow(
+        prefs.getString("address", null)?.toHttpUrlOrNull()?.let { Session.Ready(Api(it)) } ?: Session.NoServer,
+    )
+    val session: StateFlow<Session> = _session.asStateFlow()
+
+    private val _overview = MutableStateFlow(Overview())
+    val overview: StateFlow<Overview> = _overview.asStateFlow()
+
+    /** One line that shows for a moment at the top of the screen. */
+    val notice = MutableStateFlow<Notice?>(null)
+
+    /** Which part of the review queue is open. Home's tiles choose it too. */
+    var reviewFilter by mutableStateOf("pending")
+
+    val lastAddress: String? get() = prefs.getString("address", null)
+
+    /** Null when the server is there; otherwise what to tell the owner. */
+    suspend fun connect(url: HttpUrl): String? {
+        val api = Api(url)
+        return try {
+            api.check()
+            enter(api)
+            null
+        } catch (_: SignInNeeded) {
+            _session.value = Session.SignIn(api)
+            null
+        } catch (e: ApiError) {
+            e.message
+        }
+    }
+
+    /** Called as Umbrel's login page moves on; true once its cookie opens ClipForge. */
+    suspend fun signedIn(api: Api): Boolean = try {
+        api.check()
+        CookieManager.getInstance().flush()
+        enter(api)
+        true
+    } catch (_: SignInNeeded) {
+        false
+    } catch (e: ApiError) {
+        tell(e.message!!, bad = true)
+        false
+    }
+
+    private fun enter(api: Api) {
+        prefs.edit { putString("address", api.base.toString()) }
+        _session.value = Session.Ready(api)
+    }
+
+    fun changeServer() { _session.value = Session.NoServer }
+
+    /** Forget the server and everything its pages stored here. */
+    fun signOut() {
+        prefs.edit { clear() }
+        CookieManager.getInstance().removeAllCookies(null)
+        WebStorage.getInstance().deleteAllData()
+        _overview.value = Overview()
+        _session.value = Session.NoServer
+    }
+
+    suspend fun refresh() {
+        val api = (_session.value as? Session.Ready)?.api ?: return
+        attempt(onError = { message -> _overview.update { it.copy(problem = message) } }) {
+            coroutineScope {
+                val dashboard = async { api.dashboard() }
+                val review = async { api.review() }
+                val posts = async { api.posts() }
+                val projects = async { api.projects().items }
+                val recent = async { api.recentClips() }
+                val social = async { api.social().accounts }
+                _overview.value = Overview(dashboard.await(), review.await(), posts.await(), projects.await(), recent.await(), social.await())
+            }
+        }
+    }
+
+    /** Put a changed item straight into the list, without waiting for the next refresh. */
+    fun replace(item: ReviewItem) = _overview.update { o -> o.copy(review = o.review?.map { if (it.id == item.id) item else it }) }
+
+    /** Run a server call. A lost login goes to Umbrel's page; any other failure goes to [onError]. */
+    suspend fun <T> attempt(onError: (String) -> Unit = { tell(it, bad = true) }, block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: SignInNeeded) {
+        (_session.value as? Session.Ready)?.let { _session.value = Session.SignIn(it.api) }
+        null
+    } catch (e: ApiError) {
+        onError(e.message!!)
+        null
+    } catch (e: kotlinx.serialization.SerializationException) {
+        onError("This version of ClipForge answers in a way the app doesn't know. One of them needs an update.")
+        null
+    }
+
+    /** An action the owner asked for: it finishes even if they leave the screen. */
+    fun act(done: String? = null, block: suspend () -> Unit) {
+        viewModelScope.launch {
+            if (attempt { block(); true } == true) {
+                done?.let { tell(it) }
+                refresh()
+            }
+        }
+    }
+
+    fun tell(text: String, bad: Boolean = false) { notice.value = Notice(text, bad) }
+}
+
+/** Not a data class: the same words twice are two notices. */
+class Notice(val text: String, val bad: Boolean)
