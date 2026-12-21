@@ -68,9 +68,10 @@ import java.util.Locale
 @Serializable data class VxSync(val scope: String = "", val campaigns: Int = 0, val boards: Int = 0, val authExpired: Boolean = false)
 @Serializable data class VxSyncAnswer(val sync: VxSync)
 
-@Serializable data class VxConnectBody(
-    val email: String? = null, val password: String? = null, val remember: Boolean? = null, val cookie: String? = null,
-)
+/** Viewx signs in with a one-time code it e-mails; there is no password. */
+@Serializable data class VxConnectBody(val email: String? = null, val code: String? = null, val cookie: String? = null)
+@Serializable data class VxCodeBody(val email: String)
+@Serializable data class VxCodeSent(val sent: Boolean = false)
 @Serializable data class VxIntervalBody(val intervalHours: Int)
 
 // --- Words for numbers --------------------------------------------------------

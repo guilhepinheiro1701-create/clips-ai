@@ -88,6 +88,7 @@ class Api(val base: HttpUrl) {
 
     suspend fun viewx(days: Int, monthlyCost: Double) = get<VxReport>("viewx?days=$days&cost=$monthlyCost")
     suspend fun syncViewx() = send<VxSyncAnswer, Unit>("POST", "viewx/sync", null).sync
+    suspend fun viewxCode(email: String) = send<VxCodeSent, _>("POST", "settings/viewx", VxCodeBody(email))
     suspend fun connectViewx(body: VxConnectBody) = send<VxStatus, _>("PUT", "settings/viewx", body)
     suspend fun viewxInterval(hours: Int) = send<VxStatus, _>("PATCH", "settings/viewx", VxIntervalBody(hours))
     suspend fun disconnectViewx() = send<VxStatus, Unit>("DELETE", "settings/viewx", null)

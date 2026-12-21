@@ -444,10 +444,16 @@ measurements; this is what an agent needs on top of it.
       MCP `viewx_query` refuses them. Calls go one at a time, 250 ms apart.
       No bot protection was found on login; if Viewx adds one, use the
       pasted browser cookie, never bypass it.
-    - **Login.** Settings API `PUT /api/settings/viewx` takes e-mail and
-      password (signs in on the server; `remember` keeps them sealed to renew
-      an expired session) or a pasted cookie. Sealed with `sealKey` in
-      AppSetting `viewx:cookie` / `viewx:login`; state in `viewx:state`.
+    - **Login.** Viewx has NO passwords (`/api/auth/sign-in/email` answers
+      404): its site signs in with an e-mailed one-time code (better-auth
+      email-OTP). `POST /api/settings/viewx {email}` asks Viewx to send it
+      (`/api/auth/email-otp/send-verification-otp`, type sign-in); `PUT
+      {email, code}` signs in (`/api/auth/sign-in/email-otp`) or `PUT
+      {cookie}` takes a pasted cookie. Nothing can sign in again by itself,
+      so each sync first calls `/api/auth/get-session`, which renews the
+      session and may set fresh cookies (merged and resealed). The session
+      is sealed with `sealKey` in AppSetting `viewx:cookie`; state in
+      `viewx:state`. `viewx:login` is legacy and only ever deleted.
     - **Sync.** `startViewxTicker()` (instrumentation) syncs every
       `intervalHours` (default 3, 1-24) once connected; `POST /api/viewx/sync`
       and MCP `viewx_sync` on demand. Each pass is a `ViewxSnapshot` with a

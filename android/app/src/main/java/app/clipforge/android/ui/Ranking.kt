@@ -311,9 +311,9 @@ private fun ColumnScope.ViewxSettings(status: VxStatus, cost: Double, onCost: (D
     val sheets = LocalSheets.current
     var byCookie by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var codeSent by remember { mutableStateOf(false) }
     var cookie by remember { mutableStateOf("") }
-    var keep by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var costText by remember { mutableStateOf(if (cost > 0) whole(cost) else "") }
 
@@ -321,7 +321,7 @@ private fun ColumnScope.ViewxSettings(status: VxStatus, cost: Double, onCost: (D
         Column(Modifier.fillMaxWidth().well().padding(18.dp), Arrangement.spacedBy(6.dp)) {
             Status(if (status.authExpired) "Session expired" else "Connected" + (status.username?.let { " as @$it" } ?: ""), if (status.authExpired) Ink.Bad else Ink.Good)
             Text(
-                if (status.keepsLogin) "Your login is kept sealed on your server, so an expired session renews itself." else "Only the session is kept. Sign in again when it expires.",
+                "Each reading keeps the session alive. If it lapses, sign in again with a new code.",
                 style = Type.Footnote, color = Ink.Secondary,
             )
         }
@@ -334,30 +334,47 @@ private fun ColumnScope.ViewxSettings(status: VxStatus, cost: Double, onCost: (D
             Field(cookie, "Cookie", hint = "__Secure-viral.session_token=…", lines = 3) { cookie = it }
             Text("On a computer signed in to viewx.com.br, copy the request's Cookie header from the browser's network tab.", style = Type.Footnote, color = Ink.Tertiary)
         } else {
-            Field(email, "E-mail", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email)) { email = it }
-            Field(password, "Password", keyboard = KeyboardOptions(keyboardType = KeyboardType.Password), secret = true) { password = it }
-            Chip("Keep the login to renew the session", keep) { keep = !keep }
-        }
-        GlassButton(
-            "Connect Viewx", Modifier.fillMaxWidth(), Look.Solid, Icons.Trophy, busy = busy,
-            enabled = if (byCookie) cookie.isNotBlank() else email.isNotBlank() && password.isNotBlank(),
-        ) {
-            busy = true
-            app.act("Viewx connected. Reading your account…") {
-                try {
-                    api.connectViewx(if (byCookie) VxConnectBody(cookie = cookie) else VxConnectBody(email = email, password = password, remember = keep))
-                    sheets.hide()
-                } finally { busy = false; password = "" }
+            Field(email, "E-mail", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email)) { email = it; codeSent = false }
+            if (codeSent) {
+                Field(code, "Code from the e-mail", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { code = it.trim() }
+                Text("Viewx sent a sign-in code to $email.", style = Type.Footnote, color = Ink.Tertiary)
             }
         }
-        Text("The login goes to your ClipForge server, which keeps it encrypted and talks to Viewx. It never leaves your server otherwise.", style = Type.Footnote, color = Ink.Tertiary)
+        if (!byCookie && !codeSent) {
+            GlassButton("Send me a code", Modifier.fillMaxWidth(), Look.Solid, Icons.Send, busy = busy, enabled = email.isNotBlank()) {
+                busy = true
+                app.act("Code sent. Check your e-mail.") {
+                    try {
+                        api.viewxCode(email.trim())
+                        codeSent = true
+                    } finally { busy = false }
+                }
+            }
+        } else {
+            GlassButton(
+                "Connect Viewx", Modifier.fillMaxWidth(), Look.Solid, Icons.Trophy, busy = busy,
+                enabled = if (byCookie) cookie.isNotBlank() else code.isNotBlank(),
+            ) {
+                busy = true
+                app.act("Viewx connected. Reading your account…") {
+                    try {
+                        api.connectViewx(if (byCookie) VxConnectBody(cookie = cookie) else VxConnectBody(email = email.trim(), code = code))
+                        sheets.hide()
+                    } finally { busy = false; code = "" }
+                }
+            }
+            if (!byCookie) GlassButton("Send a new code", Modifier.fillMaxWidth(), Look.Glass, Icons.Retry, enabled = !busy) {
+                app.act("New code sent.") { api.viewxCode(email.trim()); code = "" }
+            }
+        }
+        Text("The session goes to your ClipForge server, which keeps it encrypted and talks to Viewx. It never leaves your server otherwise.", style = Type.Footnote, color = Ink.Tertiary)
     }
     Field(costText, "Monthly costs (R$)", hint = "Electricity, AI, tools…", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) {
         costText = it.filter { c -> c.isDigit() }
         onCost(costText.toDoubleOrNull() ?: 0.0)
     }
     if (status.connected) GlassButton("Disconnect Viewx", Modifier.fillMaxWidth(), Look.Danger, Icons.SignOut) {
-        sheets.confirm("Disconnect Viewx?", "The session and any kept login are deleted from your server. The readings already taken stay.", "Disconnect", Look.Danger) {
+        sheets.confirm("Disconnect Viewx?", "The session is deleted from your server. The readings already taken stay.", "Disconnect", Look.Danger) {
             app.act("Viewx disconnected") { api.disconnectViewx() }
         }
     }
