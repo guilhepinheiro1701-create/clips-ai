@@ -19,6 +19,7 @@ import { CommandCancelledError } from '@/video/process';
 import type { AspectRatio, RenderSpec, ReframePlan } from '@/types';
 import { captionsShown, type EditorState } from '@/lib/editor-state';
 import { autoZoomEnabled } from '@/lib/user-settings';
+import { planSfx } from '@/lib/sfx';
 import { resolveMusic, speechRanges } from '@/lib/music';
 import { cueWords } from '@/lib/captions/build';
 import { fromJson, fromJsonOr, toJson } from '@/lib/json';
@@ -81,6 +82,13 @@ export class RenderingService {
           }
         : null;
 
+    const autoZoom =
+      editorState.autoZoomOff || !(await autoZoomEnabled(clip.project.userId)) ? null : (editorState.autoZoom ?? null);
+    const shownCaptions = captionsShown(editorState, options) ? captions : [];
+    const sfx = editorState.sfxOff
+      ? null
+      : planSfx({ zoomKeyframes: autoZoom?.keyframes, cues: shownCaptions, duration: clip.end - clip.start });
+
     return {
       clipId,
       sourceKey: video.storageKey,
@@ -88,14 +96,15 @@ export class RenderingService {
       end: clip.end,
       aspectRatio: aspect,
       reframe: fromJson<ReframePlan>(clip.reframe) ?? null,
-      captions: captionsShown(editorState, options) ? captions : [],
+      captions: shownCaptions,
       captionStyle,
       overlays: editorState.overlays ?? [],
       watermark,
       zoom: editorState.zoom ?? 1,
-      autoZoom: editorState.autoZoomOff || !(await autoZoomEnabled(clip.project.userId)) ? null : (editorState.autoZoom ?? null),
+      autoZoom,
       audio: editorState.audio ?? null,
       music,
+      sfx: sfx?.length ? sfx : null,
       layout: editorState.layout ?? null,
       pauses: editorState.pauses ?? null,
       sourceWidth: video.width || undefined,

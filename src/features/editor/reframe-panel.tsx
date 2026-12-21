@@ -38,6 +38,8 @@ export function ReframePanel({
   autoZoomPlanned = false,
   autoZoomOn = true,
   onAutoZoom,
+  sfxOn = true,
+  onSfx,
   reframe,
   sourceWidth,
   sourceHeight,
@@ -54,6 +56,8 @@ export function ReframePanel({
   autoZoomPlanned?: boolean;
   autoZoomOn?: boolean;
   onAutoZoom?: (on: boolean) => void;
+  sfxOn?: boolean;
+  onSfx?: (on: boolean) => void;
   reframe: ReframePlan | null;
   sourceWidth: number;
   sourceHeight: number;
@@ -238,6 +242,23 @@ export function ReframePanel({
             </p>
           </div>
           <Switch id="auto-zoom" checked={autoZoomPlanned && autoZoomOn} disabled={!autoZoomPlanned} onCheckedChange={onAutoZoom} />
+        </div>
+      )}
+
+      {/* Sound effects */}
+      {onSfx && (
+        <div className="flex items-center justify-between rounded-lg border border-border p-3">
+          <div className="pr-4">
+            <Label htmlFor="sfx" className="cursor-pointer">
+              Sound effects
+            </Label>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {sfxOn
+                ? 'A whoosh on each zoom and a soft pop on highlighted words, under the voice.'
+                : 'Off: only the voice and any music.'}
+            </p>
+          </div>
+          <Switch id="sfx" checked={sfxOn} onCheckedChange={onSfx} />
         </div>
       )}
 

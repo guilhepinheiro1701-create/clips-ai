@@ -601,6 +601,8 @@ export interface RenderSpec {
     offsetSec: number;
     speech: Array<{ start: number; end: number }>;
   } | null;
+  /** Sound effects under the voice, clip seconds before pauses are cut (src/lib/sfx.ts). */
+  sfx?: import('@/lib/sfx').SfxEvent[] | null;
   /**
    * The source's dimensions. The animated zoom and the split layout both need
    * them, and without a reframe plan to borrow them from, the zoom used to fall

@@ -18,6 +18,7 @@ import { Slider } from '@/components/ui/slider';
 import { ZOOM_ANCHOR_Y, zoomAt } from '@/lib/zoom-curve';
 import { CaptionOverlay } from './caption-overlay';
 import { musicGain, musicSpeechRanges, type MusicSettings } from '@/lib/music';
+import { dbToGain, SFX_FILES, type SfxEvent } from '@/lib/sfx';
 import { outputDuration, toOutputTime } from '@/lib/pauses';
 import { OVERLAY_FONT_BOX, OVERLAY_LINE_PITCH, overlayLines, overlayPadding } from '@/lib/overlay-text';
 import { windowAt } from '@/video/reframe';
@@ -53,6 +54,8 @@ export interface ClipPreviewProps {
   skipRanges?: Array<{ start: number; end: number }>;
   /** Music under the clip, played with the same dips the render applies. */
   music?: PreviewMusic | null;
+  /** Sound effects (clip seconds), played as the render mixes them (src/lib/sfx.ts). */
+  sfx?: SfxEvent[] | null;
   /** Clip-relative seconds, controlled by the timeline. */
   currentTime: number;
   onTimeChange: (time: number) => void;
@@ -83,6 +86,7 @@ export function ClipPreview({
   layout,
   skipRanges,
   music,
+  sfx,
   currentTime,
   onTimeChange,
   playing,
@@ -208,6 +212,24 @@ export function ClipPreview({
     if (playing && el.paused) void el.play().catch(() => {});
     if (!playing && !el.paused) el.pause();
   }, [music, currentTime, duration, skipRanges, musicRanges, outDuration, volume, muted, playing]);
+
+  // --- Sound effects: fired as the playhead passes them -------------------
+  // Only during playback and only on a small step forward, so a seek or a
+  // scrub does not set off everything it jumps over.
+  const sfxClock = useRef(currentTime);
+  useEffect(() => {
+    const before = sfxClock.current;
+    sfxClock.current = currentTime;
+    if (!sfx?.length || !playing || muted) return;
+    if (currentTime <= before || currentTime - before > 0.5) return;
+    for (const event of sfx) {
+      if (event.t <= before || event.t > currentTime) continue;
+      if ((skipRanges ?? []).some((r) => event.t > r.start && event.t < r.end)) continue;
+      const sound = new Audio(SFX_FILES[event.sound]);
+      sound.volume = clamp(dbToGain(event.gainDb) * volume, 0, 1);
+      void sound.play().catch(() => {});
+    }
+  }, [sfx, currentTime, playing, muted, volume, skipRanges]);
 
   const onLoadedMetadata = useCallback(() => {
     const video = videoRef.current;

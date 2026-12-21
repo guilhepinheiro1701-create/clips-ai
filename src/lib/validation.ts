@@ -272,6 +272,7 @@ export const updateClipSchema = z.object({
       autoZoom: z.null().optional(),
       captionsOff: z.boolean().optional(),
       autoZoomOff: z.boolean().optional(),
+      sfxOff: z.boolean().optional(),
     })
     .optional(),
 });

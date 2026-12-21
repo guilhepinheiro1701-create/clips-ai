@@ -65,6 +65,7 @@ import { useEditorState, type EditorState } from './use-editor-state';
 import { AudioPanel } from './audio-panel';
 import { useMusicLibrary } from './use-music-library';
 import { speechRanges } from '@/lib/music';
+import { planSfx } from '@/lib/sfx';
 import { cueWords } from '@/lib/captions/build';
 import {
   Breadcrumb,
@@ -166,6 +167,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
     pauses: NO_PAUSES,
     captionsOn: true,
     autoZoomOn: true,
+    sfxOn: true,
     autoZoom: null,
   });
 
@@ -190,6 +192,19 @@ export function ClipEditor({ clipId }: { clipId: string }) {
           }
         : null,
     [state.audio.music, musicTrack, musicSpeech],
+  );
+
+  // Sound effects: the same plan the render mixes (src/services/rendering.ts).
+  const previewSfx = useMemo(
+    () =>
+      state.sfxOn
+        ? planSfx({
+            zoomKeyframes: state.autoZoomOn && autoZoomAllowed ? state.autoZoom?.keyframes : null,
+            cues: state.captionsOn ? state.captions : [],
+            duration: state.end - state.start,
+          })
+        : null,
+    [state.sfxOn, state.autoZoomOn, autoZoomAllowed, state.autoZoom, state.captionsOn, state.captions, state.start, state.end],
   );
 
   // --- Loading -------------------------------------------------------------
@@ -254,6 +269,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         pauses: loaded.editorState.pauses ?? NO_PAUSES,
         captionsOn: captionsShown(loaded.editorState, project.project.options),
         autoZoomOn: !loaded.editorState.autoZoomOff,
+        sfxOn: !loaded.editorState.sfxOff,
         autoZoom: loaded.editorState.autoZoom?.keyframes?.length ? { keyframes: loaded.editorState.autoZoom.keyframes } : null,
       });
       setFacecam(loaded.editorState.facecam ?? null);
@@ -331,6 +347,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
           pauses: state.pauses,
           captionsOff: !state.captionsOn,
           autoZoomOff: !state.autoZoomOn,
+          sfxOff: !state.sfxOn,
         },
       };
       const result = await api.patch<ClipResponse>(`/api/clips/${clipId}`, payload);
@@ -721,6 +738,8 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                     autoZoomPlanned={Boolean(state.autoZoom) && autoZoomAllowed}
                     autoZoomOn={state.autoZoomOn}
                     onAutoZoom={(on) => commit((prev) => ({ ...prev, autoZoomOn: on }))}
+                    sfxOn={state.sfxOn}
+                    onSfx={(on) => commit((prev) => ({ ...prev, sfxOn: on }))}
                     reframe={state.reframe}
                     sourceWidth={source?.width ?? 0}
                     sourceHeight={source?.height ?? 0}
@@ -789,6 +808,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 layout={state.layout}
                 skipRanges={state.pauses.enabled ? clipRemovals(state.pauses.ranges, state.start, state.end) : undefined}
                 music={previewMusic}
+                sfx={previewSfx}
                 currentTime={currentTime}
                 onTimeChange={setCurrentTime}
                 playing={playing}

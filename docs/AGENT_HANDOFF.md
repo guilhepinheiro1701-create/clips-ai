@@ -76,8 +76,8 @@ were removed on purpose.
 | Prompts, schemas | `src/ai/providers/prompts.ts`, `src/ai/providers/schema.ts` |
 | User request, vocabulary, timeframe | `src/ai/instructions.ts` |
 | Learning from the user (kept, deleted, trimmed; per family and per channel) | `src/services/feedback.ts`, `src/ai/taste.ts`, `src/ai/scoreboard.ts` |
-| Render (crop/reframe, zoom, layout, captions, overlays, audio chain, music mix) | `src/video/render.ts`, `src/video/audio-chain.ts` |
-| Shared preview/export rules (client-safe) | `src/lib/captions/*`, `src/lib/overlay-text.ts`, `src/lib/music.ts`, `src/lib/zoom-curve.ts`, `src/lib/pauses.ts`, `src/lib/layout.ts` |
+| Render (crop/reframe, zoom, layout, captions, overlays, audio chain, music and sound-effect mix) | `src/video/render.ts`, `src/video/audio-chain.ts` |
+| Shared preview/export rules (client-safe) | `src/lib/captions/*`, `src/lib/overlay-text.ts`, `src/lib/music.ts`, `src/lib/sfx.ts`, `src/lib/zoom-curve.ts`, `src/lib/pauses.ts`, `src/lib/layout.ts` |
 | Editor | `src/features/editor/*` |
 | Project page (clip grid, sort/filter, montages) | `src/features/projects/*` |
 | Montage, timeline XML | `src/video/montage.ts`, `src/services/montage.ts`, `src/lib/xmeml.ts` |
@@ -497,17 +497,24 @@ measurements; this is what an agent needs on top of it.
     - **Built-in judge prompt:** the three hook types as the 0.8+ anchor;
       ads/sponsor/intro score ≤ 0.2; talk that points at the screen is not
       selfContained.
-    - Not taken yet: sound effects (whoosh on each punch, a soft pop on an
-      emphasised word). They need the editor to play them too (parity), like
-      the music bed in `src/lib/music.ts`. Next round.
+    - **Sound effects** (`src/lib/sfx.ts`, the one rule for both sides): a
+      whoosh on every auto-zoom punch-in (its peak on the middle of the ramp)
+      and a soft pop when a highlighted caption word appears (≥ 6 s apart,
+      clear of a whoosh). `planSfx` runs in `buildSpec` (spec `sfx`, clip
+      seconds) and in the editor (`previewSfx`, played as the playhead passes
+      each one); the render maps them past cut pauses (`sfxInOutput`) and
+      mixes them with the music bed under the voice (`beds` in render.ts).
+      Sounds: `public/sfx/*.wav`, made from maths by `scripts/make-sfx.mjs`
+      (no samples); `SFX_PEAK` must match the files. A missing file skips
+      the sound, not the render. Per-clip switch `editorState.sfxOff`
+      ("Sound effects" in the Frame tab). On by default.
 
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.
   A generic kill-feed motion signal would count everyone's kills, so it was
   deliberately not built.
-- **Auto SFX** (whoosh on auto-zoom punches, pop on emphasis; see item 15),
-  **B-roll from a local folder, caption translation.**
+- **B-roll from a local folder, caption translation.**
 - **Animated framing in the timeline XML.** Today it carries only the
   scale; tracking is in the rendered MP4.
 - **Durable montages.** They run in-process. A restart marks them failed;

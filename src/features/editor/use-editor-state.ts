@@ -37,6 +37,8 @@ export interface EditorState {
   captionsOn: boolean;
   /** The pipeline's auto zoom on this clip; the plan itself is read-only here. */
   autoZoomOn: boolean;
+  /** Whoosh on each punch, pop on highlighted words (src/lib/sfx.ts). */
+  sfxOn: boolean;
   autoZoom: { keyframes: Array<{ t: number; z: number }> } | null;
 }
 

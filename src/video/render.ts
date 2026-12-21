@@ -38,6 +38,7 @@ import { OVERLAY_FONT_BOX, overlayFontFile, overlayLineTop, overlayLines, overla
 import { windowAt } from './reframe';
 import { drawtextFeatures, probeMedia, runFfmpeg, type FfmpegProgress } from './ffmpeg';
 import { musicGainExpression, musicSpeechRanges } from '@/lib/music';
+import { SFX_FILES, sfxInOutput } from '@/lib/sfx';
 import { encoderArgs, markHardwareFailed, pickEncoder, type VideoEncoder } from './encoder';
 import { CommandCancelledError } from './process';
 
@@ -158,6 +159,8 @@ export interface RenderOptions {
   watermarkPath?: string | null;
   /** Local path to the music track of `spec.music`, if any. */
   musicPath?: string | null;
+  /** Folder holding the sound effects' sfx/ (public/ by default). */
+  sfxDir?: string;
   onProgress?: (p: FfmpegProgress) => void;
   signal?: AbortSignal;
   /** ffmpeg preset — faster for previews, slower for exports. */
@@ -538,8 +541,9 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     // files carry a spatial-audio track ffmpeg cannot decode ("Decoder
     // (codec none) not found"), which fails the whole render.
     let audioMap = ['-map', '0:a:0?', ...(audioFilter ? ['-af', audioFilter] : [])];
+    // What goes under the voice: the music bed and the sound effects.
+    const beds: string[] = [];
     if (spec.music && options.musicPath) {
-      const hasVoice = (await probeMedia(inputPath, { signal }).catch(() => null))?.hasAudio ?? false;
       const musicInput = inputs.filter((a) => a === '-i').length;
       inputs.push('-stream_loop', '-1', '-ss', String(round(spec.music.offsetSec, 3)), '-i', options.musicPath);
       const speech = musicSpeechRanges(spec.music.speech, removed);
@@ -548,13 +552,40 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
         `[${musicInput}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration=${round(outDuration, 3)},asetpts=N/SR/TB,` +
           `volume=eval=frame:volume='${gain}'[music]`,
       );
+      beds.push('[music]');
+    }
+    // --- 7c. Sound effects (src/lib/sfx.ts — the editor plays the same) ---
+    const sfxDir = options.sfxDir ?? path.join(process.cwd(), 'public');
+    // A missing sound file costs that sound, never the render.
+    const sfx = sfxInOutput(spec.sfx ?? [], removed).filter(
+      (e) => e.t < outDuration - 0.05 && existsSync(path.join(sfxDir, SFX_FILES[e.sound])),
+    );
+    if (sfx.length) {
+      sfx.forEach((event, i) => {
+        const input = inputs.filter((a) => a === '-i').length;
+        inputs.push('-i', path.join(sfxDir, SFX_FILES[event.sound]));
+        const ms = Math.round(event.t * 1000);
+        filters.push(
+          `[${input}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${event.gainDb}dB,adelay=${ms}|${ms}[sfx${i}]`,
+        );
+        beds.push(`[sfx${i}]`);
+      });
+    }
+    if (beds.length) {
+      const hasVoice = (await probeMedia(inputPath, { signal }).catch(() => null))?.hasAudio ?? false;
       if (hasVoice) {
         filters.push(`[0:a:0]${audioFilter ?? 'anull'},aresample=48000,aformat=channel_layouts=stereo[voice]`);
-        // normalize=0: amix would otherwise halve both; the limiter catches
-        // the rare peak where a loud word meets a loud beat.
-        filters.push('[voice][music]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95:level=0[aout]');
+        // normalize=0: amix would otherwise lower everything; the limiter
+        // catches the rare peak where a loud word meets a beat or a whoosh.
+        // duration=first: the voice sets the length, not a looping bed.
+        filters.push(
+          `[voice]${beds.join('')}amix=inputs=${beds.length + 1}:duration=first:normalize=0,alimiter=limit=0.95:level=0[aout]`,
+        );
+      } else if (beds.length === 1) {
+        filters.push(`${beds[0]}anull[aout]`);
       } else {
-        filters.push('[music]anull[aout]');
+        // No voice to set the length: the music, or failing that the longest effect, does.
+        filters.push(`${beds.join('')}amix=inputs=${beds.length}:duration=longest:normalize=0,alimiter=limit=0.95:level=0[aout]`);
       }
       audioMap = ['-map', '[aout]'];
     }
