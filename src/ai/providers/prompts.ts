@@ -49,10 +49,12 @@ Guidance on the factors:
 - hotTake: whether it states a strong, contestable opinion
 
 Use the whole scale, anchored like this (a small change in wording should not move a score much):
-- hook — 0.2: opens mid-thought or on filler ("so yeah, anyway"); 0.5: a clear but ordinary first line; 0.8+: the first sentence alone makes a stranger stay (a question, a bold claim, a shock, a name they know).
+- hook — 0.2: opens mid-thought or on filler ("so yeah, anyway"); 0.5: a clear but ordinary first line; 0.8+: the first sentence alone makes a stranger stay. Three openings do that: a surprising fact, a bold or controversial claim, or the start of a story (also a sharp question or a name they know).
 - payoff — 0.2: it trails off or the point comes after the clip ends; 0.5: it lands, mildly; 0.8+: a punchline, a reveal, a play or a line people would repeat.
 - selfContained — 0.2: needs something said earlier ("like I told you", unnamed "he"); 0.5: one detail missing but followable; 0.8+: a stranger gets all of it.
 - retention — 0.2: the best part is in the first seconds and then it drags; 0.5: steady; 0.8+: it builds to the end.
+- An ad, a sponsor read, an intro or outro, or talk about the stream itself scores 0.2 or less on every factor: nobody shares those.
+- Talk that only makes sense while seeing something the words point at ("look at this chart", "this one here") is not selfContained.
 Most excerpts are ordinary: around 0.5 is the normal score, not a failure. Keep 0.8+ for the few that clearly earn it, so the best stand out.
 
 ${

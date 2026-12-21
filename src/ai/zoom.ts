@@ -17,6 +17,7 @@
  */
 import { energyAt, smoothEnvelope, type EnergyEnvelope } from '@/video/audio-energy';
 import { round } from '@/lib/utils';
+import type { TranscriptWord } from '@/types';
 
 export interface ZoomKeyframe {
   /** Seconds from the start of the clip. */
@@ -52,6 +53,14 @@ export interface ZoomStyle {
   minGapSec: number;
   /** Most of the clip that may be zoomed, 0-1. */
   maxCoverage: number;
+  /**
+   * The longest the picture may stay still, in seconds, while someone talks.
+   * Loudness alone leaves a calm talking head without a single punch for a
+   * whole minute, and a still frame is where viewers swipe away. Longer
+   * stretches get a punch on a sentence end (the beat short-form editors cut
+   * on). 0 or unset: loudness only.
+   */
+  maxQuietSec?: number;
 }
 
 /** Seconds the level must stay above the trigger for a punch to count. */
@@ -64,7 +73,12 @@ export const NO_ZOOM: ZoomStyle = {
   rampSec: 0,
   minGapSec: 0,
   maxCoverage: 0,
+  maxQuietSec: 0,
 };
+
+/** A beat punch never comes closer than this to another punch. */
+export const BEAT_MIN_GAP_SEC = 3;
+const SENTENCE_END = /[.!?…]["')»]*$/;
 
 export interface PlanAutoZoomOptions {
   /** Clip bounds in source time. */
@@ -74,6 +88,8 @@ export interface PlanAutoZoomOptions {
   style: ZoomStyle;
   /** Scene cut times in source seconds. A punch never spans one. */
   sceneCuts?: number[];
+  /** The clip's words (source seconds), for the sentence-end beats of `style.maxQuietSec`. */
+  words?: TranscriptWord[];
 }
 
 export function planAutoZoom(options: PlanAutoZoomOptions): ZoomPlan {
@@ -84,6 +100,43 @@ export function planAutoZoom(options: PlanAutoZoomOptions): ZoomPlan {
     return { keyframes: [], punches: [], coverage: 0 };
   }
 
+  const punchSpan = style.rampSec * 2 + style.holdSec;
+  const loud = loudPunches(options, punchSpan);
+  const punches = [...loud, ...beatPunches(options, loud, punchSpan)].sort((a, b) => a - b);
+
+  if (!punches.length) return { keyframes: [], punches: [], coverage: 0 };
+
+  const keyframes: ZoomKeyframe[] = [{ t: 0, z: 1 }];
+  for (const at of punches) {
+    keyframes.push({ t: round(at, 3), z: 1 });
+    keyframes.push({ t: round(at + style.rampSec, 3), z: style.maxZoom });
+    keyframes.push({ t: round(at + style.rampSec + style.holdSec, 3), z: style.maxZoom });
+    keyframes.push({ t: round(at + punchSpan, 3), z: 1 });
+  }
+  keyframes.push({ t: round(duration, 3), z: 1 });
+
+  // Times must be strictly increasing for the renderer's interpolation.
+  const deduped: ZoomKeyframe[] = [];
+  for (const kf of keyframes) {
+    const previous = deduped[deduped.length - 1];
+    if (previous && kf.t <= previous.t) {
+      previous.z = Math.max(previous.z, kf.z);
+      continue;
+    }
+    deduped.push(kf);
+  }
+
+  return {
+    keyframes: deduped,
+    punches: punches.map((at) => round(at, 3)),
+    coverage: round((punches.length * punchSpan) / duration, 3),
+  };
+}
+
+/** Punches the voice earns: louder than this clip's own typical level, held for a moment. Clip seconds. */
+function loudPunches(options: PlanAutoZoomOptions, punchSpan: number): number[] {
+  const { start, end, style, sceneCuts = [] } = options;
+  const duration = end - start;
   const envelope = smoothEnvelope(options.envelope, 0.4);
 
   // A punch is judged against this clip, not against an absolute level: a
@@ -92,7 +145,7 @@ export function planAutoZoom(options: PlanAutoZoomOptions): ZoomPlan {
   for (let t = 0; t < duration; t += 1 / envelope.hz) {
     samples.push(energyAt(envelope, start + t));
   }
-  if (samples.length < 4) return { keyframes: [], punches: [], coverage: 0 };
+  if (samples.length < 4) return [];
 
   const sorted = [...samples].sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)];
@@ -107,11 +160,9 @@ export function planAutoZoom(options: PlanAutoZoomOptions): ZoomPlan {
   // (already smoothed) peak is what says whether anything happened.
   const loud = p90 - median >= 0.05 ? p90 : peak;
   // A clip with no dynamics at all has nothing to emphasise.
-  if (loud - median < 0.05) return { keyframes: [], punches: [], coverage: 0 };
+  if (loud - median < 0.05) return [];
 
   const trigger = median + (loud - median) * style.threshold;
-
-  const punchSpan = style.rampSec * 2 + style.holdSec;
   const budgetSec = duration * style.maxCoverage;
 
   const punches: number[] = [];
@@ -145,34 +196,58 @@ export function planAutoZoom(options: PlanAutoZoomOptions): ZoomPlan {
     lastStart = at;
     spent += punchSpan;
   }
+  return punches;
+}
 
-  if (!punches.length) return { keyframes: [], punches: [], coverage: 0 };
+/**
+ * Punches on the beat of the speech, for stretches the voice alone left
+ * still: where more than `maxQuietSec` passes without a punch, one lands as
+ * a sentence ends (failing that, on a comma or a breath), as near the middle
+ * of the stretch as it can, until no stretch is that long. Clip seconds.
+ */
+export function beatPunches(options: PlanAutoZoomOptions, taken: number[], punchSpan: number): number[] {
+  const { start, end, style, words = [], sceneCuts = [] } = options;
+  const quiet = style.maxQuietSec ?? 0;
+  const duration = end - start;
+  if (!(quiet > 0) || !words.length) return [];
 
-  const keyframes: ZoomKeyframe[] = [{ t: 0, z: 1 }];
-  for (const at of punches) {
-    keyframes.push({ t: round(at, 3), z: 1 });
-    keyframes.push({ t: round(at + style.rampSec, 3), z: style.maxZoom });
-    keyframes.push({ t: round(at + style.rampSec + style.holdSec, 3), z: style.maxZoom });
-    keyframes.push({ t: round(at + punchSpan, 3), z: 1 });
-  }
-  keyframes.push({ t: round(duration, 3), z: 1 });
+  // Where a sentence (2), a clause or a breath (1) ends, in clip seconds.
+  const inClip = words.filter((w) => w.s >= start - 0.05 && w.e <= end + 0.05);
+  const candidates: Array<{ at: number; strength: number }> = [];
+  inClip.forEach((w, i) => {
+    const next = inClip[i + 1];
+    if (!next) return;
+    const pause = next.s - w.e;
+    const strength = SENTENCE_END.test(w.w) ? 2 : (w.w.endsWith(',') && pause >= 0.2) || pause >= 0.35 ? 1 : 0;
+    if (strength) candidates.push({ at: w.e - start, strength });
+  });
 
-  // Times must be strictly increasing for the renderer's interpolation.
-  const deduped: ZoomKeyframe[] = [];
-  for (const kf of keyframes) {
-    const previous = deduped[deduped.length - 1];
-    if (previous && kf.t <= previous.t) {
-      previous.z = Math.max(previous.z, kf.z);
-      continue;
+  const fits = (at: number, all: number[]) =>
+    at >= BEAT_MIN_GAP_SEC - 1 &&
+    at + punchSpan <= duration - 0.3 &&
+    !crossesCut(start + at, start + at + punchSpan, sceneCuts) &&
+    all.every((p) => Math.abs(p - at) >= Math.max(BEAT_MIN_GAP_SEC, punchSpan + 0.5));
+
+  const beats: number[] = [];
+  for (let guard = 0; guard < 200; guard++) {
+    const marks = [0, ...taken, ...beats, duration].sort((a, b) => a - b);
+    let added = false;
+    for (let k = 0; k + 1 < marks.length; k++) {
+      const [a, b] = [marks[k], marks[k + 1]];
+      if (b - a <= quiet) continue;
+      const middle = (a + b) / 2;
+      const all = [...taken, ...beats];
+      const open = candidates.filter((c) => c.at > a && c.at < b && fits(c.at, all));
+      if (!open.length) continue;
+      const best = Math.max(...open.map((c) => c.strength));
+      const pick = open.filter((c) => c.strength === best).sort((x, y) => Math.abs(x.at - middle) - Math.abs(y.at - middle))[0];
+      beats.push(pick.at);
+      added = true;
+      break;
     }
-    deduped.push(kf);
+    if (!added) break;
   }
-
-  return {
-    keyframes: deduped,
-    punches: punches.map((at) => round(at, 3)),
-    coverage: round(spent / duration, 3),
-  };
+  return beats.sort((a, b) => a - b);
 }
 
 function crossesCut(from: number, to: number, cuts: number[]): boolean {

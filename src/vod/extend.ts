@@ -33,6 +33,7 @@ import { getSubjectDetector } from '@/video/subject';
 import type { FacecamRegion } from '@/video/facecam';
 import { getPresetConfig } from '@/lib/captions/presets';
 import { nicheProfile } from '@/ai/niche';
+import { wordsBetween } from '@/ai/edges';
 import { videoService } from '@/services/video';
 import { inferSpeakerTurns, transcriptionService } from '@/services/transcription';
 import { usageService } from '@/services/usage';
@@ -456,6 +457,7 @@ async function finishOne(clipId: string, state: VodState, ctx: EditContext, opts
         profile: nicheProfile(niche.niche === 'unknown' ? 'gameplay' : niche.niche),
         facecam,
         scenes: [],
+        words: wordsBetween(await transcriptionService.load(video.id), clip.start, clip.end),
         detector: getSubjectDetector(),
         signal: ctx.signal,
         noteDegraded: ctx.noteDegraded,

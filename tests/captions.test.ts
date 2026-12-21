@@ -135,6 +135,12 @@ describe('applyKeywordEmphasis', () => {
     expect(cues[0].emphasis?.length).toBe(1);
     expect(cues[0].text.split(' ')[cues[0].emphasis![0]]).toBe('experimentation');
   });
+
+  it('always marks numbers, and every word of a keyword phrase', () => {
+    const cues: CaptionCue[] = [{ start: 0, end: 2, text: 'ganhei 300 mil com a Ana Clara' }];
+    applyKeywordEmphasis(cues, ['a Ana Clara']);
+    expect(cues[0].emphasis).toEqual([1, 5, 6]);
+  });
 });
 
 describe('cueAt', () => {

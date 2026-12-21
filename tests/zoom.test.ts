@@ -72,6 +72,28 @@ describe('choosing when to punch in', () => {
     expect(planAutoZoom({ start: 0, end: 12, envelope: flat, style: PUNCHY }).keyframes).toEqual([]);
   });
 
+  it('keeps a calm talking head moving: a punch on a sentence end at least every few seconds', () => {
+    const flat: EnergyEnvelope = { values: new Float32Array(1200).fill(0.6), hz: 20, startSec: 0, durationSec: 60 };
+    // A sentence of eight words ends every 4 s.
+    const words = Array.from({ length: 120 }, (_, i) => ({ w: i % 8 === 7 ? 'fim.' : 'palavra', s: i * 0.5, e: i * 0.5 + 0.4 }));
+    const style = { ...nicheProfile('podcast').zoom };
+    const plan = planAutoZoom({ start: 0, end: 60, envelope: flat, style, words });
+    expect(plan.punches.length).toBeGreaterThanOrEqual(7);
+    const marks = [0, ...plan.punches, 60];
+    for (let i = 1; i < marks.length; i++) expect(marks[i] - marks[i - 1]).toBeLessThanOrEqual(style.maxQuietSec! + 4);
+    // Each lands where a sentence ends, never mid-sentence, and never crowds the one before.
+    for (const at of plan.punches) expect(words.some((w) => w.w === 'fim.' && Math.abs(w.e - at) < 0.01)).toBe(true);
+    for (let i = 1; i < plan.punches.length; i++) expect(plan.punches[i] - plan.punches[i - 1]).toBeGreaterThanOrEqual(3);
+  });
+
+  it('adds no beat punches when the style does not ask for them, or across a scene cut', () => {
+    const flat: EnergyEnvelope = { values: new Float32Array(400).fill(0.6), hz: 20, startSec: 0, durationSec: 20 };
+    const words = Array.from({ length: 40 }, (_, i) => ({ w: i % 8 === 7 ? 'fim.' : 'x', s: i * 0.5, e: i * 0.5 + 0.4 }));
+    expect(planAutoZoom({ start: 0, end: 20, envelope: flat, style: PUNCHY, words }).punches).toEqual([]);
+    const cuts = Array.from({ length: 40 }, (_, i) => i * 0.5 + 0.2);
+    expect(planAutoZoom({ start: 0, end: 20, envelope: flat, style: { ...PUNCHY, maxQuietSec: 5 }, words, sceneCuts: cuts }).punches).toEqual([]);
+  });
+
   it('does nothing at all when the style disables it', () => {
     const plan = planAutoZoom({
       start: 0, end: 12, envelope: envelopeWithBurst(12, 5), style: NO_ZOOM,

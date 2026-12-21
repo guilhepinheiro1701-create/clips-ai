@@ -680,6 +680,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           profile,
           facecam,
           scenes,
+          words: wordsBetween(segments, clip.start, clip.end),
           detector,
           signal: ctx.signal,
           noteDegraded,

@@ -99,6 +99,33 @@ export function applyCaptionEdits(cues: CaptionCueLike[], edits: Array<{ index: 
   return out;
 }
 
+/**
+ * How to pick and edit a clip that holds a stranger: what get_editing_guide
+ * answers and the server instructions point to. Written for Claude cutting
+ * through the MCP; the built-in AI follows the same ideas in its prompts.
+ */
+export const EDITING_GUIDE = `How to cut clips that travel (Shorts, Reels, TikTok)
+
+Read the whole transcript first (get_transcript, every page), then pick.
+
+A clip is worth making only if all of this holds:
+1. It stands alone. A stranger who never saw the rest of the video understands all of it: no "like I said", no unnamed "he", nothing that depends on what is on screen (a chart, an object, gameplay you cannot hear).
+2. The first sentence is a hook, and the clip starts ON it. Three hooks work: a surprising fact, a bold or controversial claim, or the start of a story. If the speaker warms up first ("so, uh, as I was saying"), start after the warm-up, on the hook's first word.
+3. It ends on the conclusion: the last sentence closes the thought (the punchline, the answer, the lesson). Never end mid-idea, and never run on past it.
+4. 30 to 75 seconds for talk; shorter only when the moment is complete sooner.
+5. Not an ad, a sponsor read, an intro, an outro or backstage talk.
+
+How many: 5 to 8 from a long video (2 to 4 under 20 minutes), each on a different subject. Score each 0-10 (hook strength + makes sense alone + would someone share it) and make the best first. Fewer good clips beat more weak ones: skip what fails a rule above.
+
+For each clip:
+- create_clip with start_sec on the hook's first word and end_sec just after the conclusion's last word (the transcript gives word times).
+- title: 3 to 8 words, the hook in a line, no lies.
+- emphasis_words: 4 to 10 words or short phrases exactly as spoken that carry the point (the number, the name, the word that turns the argument). The captions paint them in the accent colour; numbers are always painted.
+- Read the captions back (get_clip_captions). Fix only what the transcription misheard and the viewer will read: proper names, broken numbers, obvious mistakes (edit_clip_captions). When unsure, leave it.
+- render_clip, then submit_for_review with a title, a one-to-three-sentence description (no hashtags in it) and hashtags per platform.
+
+The render already keeps the picture moving (a punch-in on sentence ends every few seconds, around the face) and loud for phones (-14 LUFS): you do not need to ask for that.`;
+
 // --- Tools -----------------------------------------------------------------
 
 interface Tool {
@@ -111,6 +138,17 @@ interface Tool {
 const str = (description: string) => ({ type: 'string', description });
 const num = (description: string) => ({ type: 'number', description });
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
+const EMPHASIS_SCHEMA = {
+  type: 'array',
+  items: { type: 'string' },
+  description: '4 to 10 words or short phrases, exactly as spoken, that the captions paint in the accent colour (numbers always are).',
+};
+/** The emphasis words given to a tool, trimmed and capped as the clip API takes them; null when none. */
+function emphasisOf(a: Record<string, unknown>): string[] | null {
+  if (!Array.isArray(a.emphasis_words)) return null;
+  const words = a.emphasis_words.map((w) => String(w).trim().slice(0, 60)).filter(Boolean).slice(0, 30);
+  return words.length ? words : null;
+}
 
 type ProjectDto = { id: string; name: string; status: string; clips?: Array<Record<string, unknown>>; video?: { durationSec?: number } | null };
 /** GET /api/projects/:id answers { project, clips, ... }: the clips sit next to the project, not in it. */
@@ -118,6 +156,12 @@ type ProjectResponse = { project?: ProjectDto; clips?: Array<Record<string, unkn
 const clipsOf = (r: ProjectResponse) => r.clips ?? r.project?.clips ?? [];
 
 export const TOOLS: Tool[] = [
+  {
+    name: 'get_editing_guide',
+    description: 'How to pick and edit clips that hold a stranger: the rules to follow before calling create_clip. Read it once per session.',
+    inputSchema: obj({}),
+    run: async () => ({ guide: EDITING_GUIDE }),
+  },
   {
     name: 'list_projects',
     description: 'List the ClipForge projects, newest first.',
@@ -216,9 +260,15 @@ export const TOOLS: Tool[] = [
   {
     name: 'create_clip',
     description:
-      'Make a clip of a processed project from start_sec to end_sec, with a title. Use it after reading the transcript to pick your own cuts. Captions and framing follow the new times.',
+      'Make a clip of a processed project from start_sec to end_sec, with a title and the words its captions emphasise. Use it after reading the transcript to pick your own cuts (get_editing_guide says how). Captions and framing follow the new times.',
     inputSchema: obj(
-      { project_id: str('Project id.'), start_sec: num('Start, in seconds of the source.'), end_sec: num('End, in seconds of the source.'), title: str('Title for the clip.') },
+      {
+        project_id: str('Project id.'),
+        start_sec: num('Start, in seconds of the source: the first word of the hook.'),
+        end_sec: num('End, in seconds of the source: just after the last word of the conclusion.'),
+        title: str('Title for the clip.'),
+        emphasis_words: EMPHASIS_SCHEMA,
+      },
       ['project_id', 'start_sec', 'end_sec'],
     ),
     run: async (a) => {
@@ -229,7 +279,13 @@ export const TOOLS: Tool[] = [
       const template = clipsOf(p)[0];
       if (!template) throw new Error('The project has no clip yet to start from: process it first (create_project_from_link).');
       const copy = await call<{ clip: { id: string } }>('POST', `/api/clips/${template.id}/duplicate`, {});
-      await call('PATCH', `/api/clips/${copy.clip.id}`, { start, end, ...(a.title ? { title: String(a.title).slice(0, 200) } : {}) });
+      const emphasis = emphasisOf(a);
+      await call('PATCH', `/api/clips/${copy.clip.id}`, {
+        start,
+        end,
+        ...(a.title ? { title: String(a.title).slice(0, 200) } : {}),
+        ...(emphasis ? { keywords: emphasis } : {}),
+      });
       // The copy carries the template's crop, planned over the template's
       // seconds: frame the new range on its own. A failure here is not fatal,
       // the renderer re-plans a crop that does not cover its clip.
@@ -522,16 +578,30 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'update_clip',
-    description: 'Re-cut a clip: new start and/or end in seconds of the source, and/or a new title. Render it again afterwards (render_clip).',
-    inputSchema: obj({ clip_id: str('Clip id.'), start_sec: num('New start (source seconds).'), end_sec: num('New end (source seconds).'), title: str('New title.') }, ['clip_id']),
+    description:
+      'Re-cut a clip: new start and/or end in seconds of the source, a new title, and/or new emphasis words (which rebuilds its captions from the transcript, dropping caption edits). Render it again afterwards (render_clip).',
+    inputSchema: obj(
+      {
+        clip_id: str('Clip id.'),
+        start_sec: num('New start (source seconds).'),
+        end_sec: num('New end (source seconds).'),
+        title: str('New title.'),
+        emphasis_words: EMPHASIS_SCHEMA,
+      },
+      ['clip_id'],
+    ),
     run: async (a) => {
       const body: Record<string, unknown> = {};
       if (a.start_sec !== undefined) body.start = Number(a.start_sec);
       if (a.end_sec !== undefined) body.end = Number(a.end_sec);
       if (a.title) body.title = String(a.title).slice(0, 200);
-      if (!Object.keys(body).length) throw new Error('Give start_sec, end_sec or title.');
+      const emphasis = emphasisOf(a);
+      if (emphasis) body.keywords = emphasis;
+      if (!Object.keys(body).length) throw new Error('Give start_sec, end_sec, title or emphasis_words.');
       const r = await call<{ clip: { id: string; start: number; end: number; title: string } }>('PATCH', `/api/clips/${a.clip_id}`, body);
-      return { clip_id: r.clip.id, start: r.clip.start, end: r.clip.end, title: r.clip.title };
+      // New emphasis shows only in captions built from the transcript again.
+      if (emphasis) await call('DELETE', `/api/clips/${a.clip_id}/captions`);
+      return { clip_id: r.clip.id, start: r.clip.start, end: r.clip.end, title: r.clip.title, ...(emphasis ? { emphasis_words: emphasis } : {}) };
     },
   },
   {
@@ -746,7 +816,7 @@ export async function handleRpc(msg: RpcRequest): Promise<Record<string, unknown
         capabilities: { tools: {} },
         serverInfo: { name: 'clipforge', version: '1.7.0' },
         instructions:
-          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_transcript, then create_clip for each cut you choose and render_clip. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them), so you can choose which campaign the next clips should go to.',
+          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_editing_guide and the whole get_transcript, then create_clip for each cut you choose (start on the hook, end on the conclusion, with emphasis_words) and render_clip. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them), so you can choose which campaign the next clips should go to.',
       });
     case 'ping':
       return reply({});

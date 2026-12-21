@@ -23,7 +23,7 @@ import type { nicheProfile } from '@/ai/niche';
 import { DEFAULT_CAM_SHARE, layoutSupported } from '@/lib/layout';
 import { fromJsonOr } from '@/lib/json';
 import { buildClipCaptions } from '@/lib/captions/build';
-import type { CaptionStyleConfig, ProcessingOptions, Scene, TranscriptSegmentData } from '@/types';
+import type { CaptionStyleConfig, ProcessingOptions, Scene, TranscriptSegmentData, TranscriptWord } from '@/types';
 
 type Detector = ReturnType<typeof getSubjectDetector>;
 type Profile = ReturnType<typeof nicheProfile> | null;
@@ -51,6 +51,8 @@ export async function frameClip(input: {
   profile: Profile;
   facecam: FacecamRegion | null;
   scenes: Scene[];
+  /** The transcript's words (source seconds): auto-zoom punches on sentence ends where the voice stays level. */
+  words?: TranscriptWord[];
   detector: Detector;
   signal?: AbortSignal;
   noteDegraded: (reason: string) => Promise<void> | void;
@@ -115,6 +117,7 @@ export async function frameClip(input: {
         envelope: { ...envelope, startSec: clip.start },
         style: scaleZoom(profile.zoom, ZOOM_STRENGTH_SCALE[options.zoomStrength ?? 'normal']),
         sceneCuts: input.scenes.map((s) => s.start),
+        words: input.words,
       });
       if (planned.keyframes.length) autoZoom = planned;
     } catch (err) {
@@ -185,5 +188,6 @@ export function scaleZoom(style: ZoomStyle, scale: number): ZoomStyle {
     maxZoom: 1 + (style.maxZoom - 1) * scale,
     maxCoverage: Math.min(0.6, style.maxCoverage * Math.max(0.5, scale)),
     minGapSec: style.minGapSec / Math.max(0.5, scale),
+    ...(style.maxQuietSec ? { maxQuietSec: style.maxQuietSec / Math.max(0.5, scale) } : {}),
   };
 }

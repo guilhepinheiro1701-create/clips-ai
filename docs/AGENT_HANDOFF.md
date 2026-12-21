@@ -476,12 +476,38 @@ measurements; this is what an agent needs on top of it.
       hand-typed campaign facts (`features/plan/plan-data.ts`) that the
       snapshots could replace.
 
+15. Editing lessons from VibeClipper (a Claude Code skill the owner shared
+    because posted clips were not taking off; studied from its zip, no code
+    copied). What it does that ClipForge lacked, and what was taken:
+    - **A zoom beat on talk.** Talking-head profiles punched only on
+      loudness, 10-15 s apart at least, so a calm 60 s podcast clip barely
+      moved. `ZoomStyle.maxQuietSec` (per niche, 5.5-7 s) now fills any
+      longer still stretch with a punch on a sentence end (else a comma or
+      breath), nearest the middle, ≥ 3 s from other punches, never across a
+      scene cut (`beatPunches` in `src/ai/zoom.ts`). `frameClip` gets the
+      clip's `words`. Same keyframes, so preview = export holds.
+    - **Captions:** numbers are always emphasised, and a keyword phrase
+      marks each of its words (`applyKeywordEmphasis`).
+    - **MCP:** `get_editing_guide` (EDITING_GUIDE in `src/services/mcp.ts`):
+      stand-alone for a stranger, start ON the hook (surprising fact, bold
+      claim, start of a story), end on the conclusion, 30-75 s, no ads,
+      5-8 per long video, emphasis words. `create_clip`/`update_clip` take
+      `emphasis_words` (stored as the clip's keywords; update rebuilds the
+      captions).
+    - **Built-in judge prompt:** the three hook types as the 0.8+ anchor;
+      ads/sponsor/intro score ≤ 0.2; talk that points at the screen is not
+      selfContained.
+    - Not taken yet: sound effects (whoosh on each punch, a soft pop on an
+      emphasised word). They need the editor to play them too (parity), like
+      the music bed in `src/lib/music.ts`. Next round.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.
   A generic kill-feed motion signal would count everyone's kills, so it was
   deliberately not built.
-- **Auto SFX, B-roll from a local folder, caption translation.**
+- **Auto SFX** (whoosh on auto-zoom punches, pop on emphasis; see item 15),
+  **B-roll from a local folder, caption translation.**
 - **Animated framing in the timeline XML.** Today it carries only the
   scale; tracking is in the rendered MP4.
 - **Durable montages.** They run in-process. A restart marks them failed;

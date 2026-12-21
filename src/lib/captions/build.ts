@@ -171,13 +171,19 @@ export function buildClipCaptions(
 
 /**
  * Mark the words worth emphasising. Preference goes to the clip's own
- * keywords; failing that, the longest content word in each cue — which is a
+ * keywords and to numbers; failing those, the longest content word in each cue — which is a
  * surprisingly good proxy for the word carrying the meaning.
  */
 export function applyKeywordEmphasis(cues: CaptionCue[], keywords?: string[]) {
   // Letters of any alphabet: "ninguém" must not become "ningum".
   const bare = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-  const wanted = new Set((keywords ?? []).map(bare));
+  // A keyword may be a phrase ("dois milhões"): each of its words counts, short connectors aside.
+  const wanted = new Set(
+    (keywords ?? [])
+      .flatMap((k) => k.split(/\s+/))
+      .map(bare)
+      .filter((w) => w.length > 2 || /\p{N}/u.test(w)),
+  );
 
   for (const cue of cues) {
     const tokens = cue.words?.map((w) => w.w) ?? cue.text.split(/\s+/);
@@ -185,7 +191,8 @@ export function applyKeywordEmphasis(cues: CaptionCue[], keywords?: string[]) {
 
     tokens.forEach((token, i) => {
       const clean = bare(token);
-      if (clean && wanted.has(clean)) emphasis.push(i);
+      // Numbers always stand out: "R$ 2 mil", "300 mil views" are what a viewer remembers.
+      if (clean && (wanted.has(clean) || /\p{N}/u.test(clean))) emphasis.push(i);
     });
 
     if (!emphasis.length) {
