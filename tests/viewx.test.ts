@@ -143,7 +143,7 @@ describe('Viewx client', () => {
   it('turns 401 into a sign-in error and refuses odd paths', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ json: { code: 'UNAUTHORIZED', message: 'Não autenticado' } }), { status: 401 })));
     await expect(rpc('users.getCurrentUser')).rejects.toBeInstanceOf(ViewxAuthError);
-    await expect(rpc('../admin')).rejects.toThrow('inválido');
+    await expect(rpc('../admin')).rejects.toThrow('Not a Viewx procedure');
   });
 
   it('keeps only read procedures for the MCP', () => {
@@ -328,13 +328,13 @@ describe('the Ranking forecast', () => {
     const f = forecast(data, [], { horizonDays: 3 });
     expect(f.campaigns[0]!.endsInWindow).toBe(false);
     expect(f.revenue.base).toBe(0);
-    expect(f.notes.some((n) => n.includes('Aumente a janela'))).toBe(true);
+    expect(f.notes.some((n) => n.includes('Widen the window'))).toBe(true);
   });
 
   it('works on public data alone', () => {
     const f = forecast({ ...data, account: null, boards: {} }, [], { horizonDays: 7 });
     expect(f.campaigns).toHaveLength(1);
-    expect(f.notes.some((n) => n.includes('Sem sessão'))).toBe(true);
+    expect(f.notes.some((n) => n.includes('No Viewx session'))).toBe(true);
   });
 });
 

@@ -1,6 +1,6 @@
 # ClipForge for Android
 
-A native app for a ClipForge that runs on your own Umbrel: review clips, send them back with notes, approve or schedule them, follow the posting calendar and watch projects being processed. Kotlin and Jetpack Compose, dark glass over one coloured light, made for a tall high-refresh phone (Galaxy S26 Ultra). Android 12 or newer.
+A native app for a ClipForge that runs on your own Umbrel: review clips, send them back with notes, approve or schedule them, follow the posting calendar, watch projects being processed, and follow the Viewx championships (Ranking). Kotlin and Jetpack Compose, dark glass over one coloured light, made for a tall high-refresh phone (Galaxy S26 Ultra). Android 12 or newer.
 
 ## Build
 
@@ -31,6 +31,7 @@ With USB debugging on: `adb install -r app-release.apk`.
 - **Login.** umbrelOS puts its login in front of ClipForge and recognises a signed-in browser by a cookie. The app shows Umbrel's own page in a web view and uses that cookie for the API, the posters and the video. The password never passes through app code, and the server needs no change. When the session ends, the login page comes back.
 - **Network.** Umbrel serves apps over plain HTTP at home, so the app allows it. Use it at home or through Tailscale; don't open the port to the internet. The address is typed or found, never built in.
 - **Honest posts.** A TikTok post that ClipForge calls published but has no link shows as "Draft in TikTok": it waits in the TikTok inbox and is not public (`data/Posts.kt`).
+- **Ranking.** The server reads the owner's Viewx account and leaderboards every few hours and forecasts views, final positions and prizes (`/api/viewx`); the tab only draws what it answers, for a window of 7 to 90 days, with the monthly costs typed in its sheet taken off as profit. Connecting Viewx sends the login to the ClipForge server, which keeps it encrypted.
 - **Freshness.** Lists refresh every 10 seconds while the app is open. There are no background notifications.
 
 | Where | What |
@@ -39,7 +40,7 @@ With USB debugging on: `adb install -r app-release.apk`.
 | `AppModel.kt` | Server, session and the lists every tab shares |
 | `ui/Glass.kt`, `Theme.kt`, `Parts.kt`, `Sheet.kt` | The design: the light, panes, type, controls, sheets. Each tab and each project has one hue (`Accent`) |
 | `ui/Pip.kt` | Pip, the play mark with a face, and the glossy icon tiles |
-| `ui/Home.kt`, `Review.kt`, `Calendar.kt`, `Projects.kt`, `Schedule.kt`, `Player.kt`, `Connect.kt` | The screens |
+| `ui/Home.kt`, `Review.kt`, `Calendar.kt`, `Projects.kt`, `Ranking.kt`, `Schedule.kt`, `Player.kt`, `Connect.kt` | The screens |
 
 ## Try it without the real server
 

@@ -28,7 +28,7 @@ export class ViewxError extends Error {
 
 /** Viewx no longer accepts the session: sign in again. */
 export class ViewxAuthError extends ViewxError {
-  constructor(message = 'A sessão da Viewx expirou ou não é válida. Entre de novo.') {
+  constructor(message = 'The Viewx session expired or is not valid. Sign in again.') {
     super(message, 'UNAUTHORIZED', 401);
     this.name = 'ViewxAuthError';
   }
@@ -64,24 +64,24 @@ export function isReadProcedure(path: string): boolean {
  * Throws ViewxAuthError on 401 and ViewxError on anything else that failed.
  */
 export async function rpc<T = unknown>(path: string, input: unknown = {}, cookie?: string | null): Promise<T> {
-  if (!/^[a-zA-Z]+(\.[a-zA-Z]+)+$/.test(path)) throw new ViewxError(`Procedimento inválido: ${path}`, 'BAD_PATH', 400);
+  if (!/^[a-zA-Z]+(\.[a-zA-Z]+)+$/.test(path)) throw new ViewxError(`Not a Viewx procedure: ${path}`, 'BAD_PATH', 400);
   const url = `${VIEWX_API}/rpc/${path.split('.').join('/')}`;
   const res = await politely(() =>
     fetch(url, { method: 'POST', headers: headers(cookie), body: JSON.stringify({ json: input ?? {} }), signal: AbortSignal.timeout(TIMEOUT_MS) }),
   ).catch((err: Error) => {
-    throw new ViewxError(`Não consegui falar com a Viewx (${err.message}).`, 'NETWORK', 0);
+    throw new ViewxError(`Can't reach Viewx (${err.message}).`, 'NETWORK', 0);
   });
   const body = await res.text();
   let parsed: { json?: unknown } = {};
   try {
     parsed = body ? JSON.parse(body) : {};
   } catch {
-    throw new ViewxError(`A Viewx respondeu algo que não é JSON (${res.status}).`, 'BAD_ANSWER', res.status);
+    throw new ViewxError(`Viewx answered something that isn't JSON (${res.status}).`, 'BAD_ANSWER', res.status);
   }
   if (!res.ok) {
     const e = (parsed.json ?? {}) as { code?: string; message?: string };
     if (res.status === 401) throw new ViewxAuthError();
-    throw new ViewxError(e.message ?? `Erro ${res.status} em ${path}.`, e.code ?? 'ERROR', res.status);
+    throw new ViewxError(e.message ?? `Error ${res.status} on ${path}.`, e.code ?? 'ERROR', res.status);
   }
   return parsed.json as T;
 }
@@ -107,15 +107,15 @@ export async function signIn(email: string, password: string): Promise<string> {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     }),
   ).catch((err: Error) => {
-    throw new ViewxError(`Não consegui falar com a Viewx (${err.message}).`, 'NETWORK', 0);
+    throw new ViewxError(`Can't reach Viewx (${err.message}).`, 'NETWORK', 0);
   });
   if (res.status === 401 || res.status === 400 || res.status === 403) {
     const body = (await res.json().catch(() => ({}))) as { message?: string; code?: string };
-    throw new ViewxError(body.message ?? 'A Viewx recusou o e-mail ou a senha.', body.code ?? 'INVALID_LOGIN', res.status);
+    throw new ViewxError(body.message ?? 'Viewx refused the e-mail or password.', body.code ?? 'INVALID_LOGIN', res.status);
   }
-  if (!res.ok) throw new ViewxError(`A Viewx respondeu ${res.status} ao entrar.`, 'LOGIN_FAILED', res.status);
+  if (!res.ok) throw new ViewxError(`Viewx answered ${res.status} to the sign-in.`, 'LOGIN_FAILED', res.status);
   const cookie = cookieHeaderFrom(res.headers.getSetCookie?.() ?? []);
-  if (!cookie) throw new ViewxError('A Viewx não devolveu uma sessão. Use o cookie do navegador.', 'NO_SESSION', res.status);
+  if (!cookie) throw new ViewxError('Viewx gave no session back. Paste the browser cookie instead.', 'NO_SESSION', res.status);
   return cookie;
 }
 

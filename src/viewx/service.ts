@@ -79,10 +79,10 @@ export async function connectViewx(input: { email?: string; password?: string; r
   let cookie: string;
   if (input.cookie?.trim()) cookie = cookieFromPaste(input.cookie);
   else if (input.email && input.password) cookie = await signIn(input.email.trim(), input.password);
-  else throw errors.validation('Informe e-mail e senha da Viewx, ou cole o cookie da sessão.');
+  else throw errors.validation('Give your Viewx e-mail and password, or paste the session cookie.');
 
   const user = await rpc<Record<string, unknown>>('users.getCurrentUser', {}, cookie).catch((err: Error) => {
-    throw errors.validation(err instanceof ViewxError && err.status === 401 ? 'A Viewx não aceitou essa sessão.' : err.message);
+    throw errors.validation(err instanceof ViewxError && err.status === 401 ? 'Viewx did not accept that session.' : err.message);
   });
   const u = (user?.user ?? user) as { username?: string } | null;
 
@@ -168,7 +168,7 @@ async function doSync(): Promise<SyncOutcome> {
     lastScope: result.scope,
     authExpired: result.authExpired,
     lastError: result.authExpired
-      ? 'A sessão da Viewx expirou. Entre de novo no Ranking ou em Configurações.'
+      ? 'The Viewx session expired. Sign in again from Ranking or Settings.'
       : failed && result.data.campaigns.length === 0
         ? Object.values(result.errors)[0]!
         : null,

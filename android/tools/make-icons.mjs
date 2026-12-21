@@ -13,7 +13,7 @@ const ICONS = {
   Check: 'check', Close: 'x', Search: 'search', Clock: 'clock', Alert: 'circle-alert',
   Retry: 'rotate-cw', External: 'arrow-up-right', Trash: 'trash-2', Wand: 'wand-sparkles', Star: 'star', Server: 'server',
   WifiOff: 'wifi-off', Inbox: 'inbox', Send: 'send', Note: 'message-square-plus', Edit: 'pencil',
-  Film: 'film', SignOut: 'log-out', Scan: 'radar', Cpu: 'cpu',
+  Film: 'film', SignOut: 'log-out', Scan: 'radar', Cpu: 'cpu', Trophy: 'trophy', Trend: 'trending-up',
 };
 
 const num = (v) => Number(v);

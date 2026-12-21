@@ -1,0 +1,92 @@
+/**
+ * The Viewx championships as ClipForge reports them (GET /api/viewx): the latest scrape of the owner's Viewx account
+ * and leaderboards, and the server's forecast for the window asked. Every number is computed on the server
+ * (src/lib/viewx/forecast.ts), so the phone, the website and Claude's tools agree. Numbers are Doubles because
+ * JSON does not say which are whole.
+ */
+package app.clipforge.android.data
+
+import kotlinx.serialization.Serializable
+import java.text.NumberFormat
+import java.util.Locale
+
+@Serializable data class VxStatus(
+    val connected: Boolean = false, val keepsLogin: Boolean = false, val lastSyncAt: String? = null, val lastScope: String? = null,
+    val lastError: String? = null, val authExpired: Boolean = false, val intervalHours: Int = 3, val username: String? = null,
+    val syncing: Boolean = false,
+)
+
+@Serializable data class VxPrize(val position: Int, val amount: Double)
+@Serializable data class VxCpm(val payRate: Double = 0.0)
+@Serializable data class VxCampaign(
+    val id: String, val slug: String, val name: String = "", val image: String? = null, val status: String = "", val model: String = "",
+    val endDate: String = "", val periodEnd: String? = null, val prizes: List<VxPrize> = emptyList(), val cpm: VxCpm? = null,
+    val participantCount: Double? = null, val joined: Boolean = false, val hashtags: List<String> = emptyList(),
+) {
+    /** The name without Viewx's "Campeonato de Cortes - " prefix. */
+    val shortName get() = name.substringAfter(" - ", name)
+}
+
+@Serializable data class VxRow(
+    val position: Int = 0, val userId: String? = null, val username: String = "", val totalViews: Double = 0.0,
+    val viewsGained: Double? = null, val posts: Double? = null, val positionChange: Double? = null,
+)
+@Serializable data class VxBoard(val rows: List<VxRow> = emptyList(), val me: VxRow? = null)
+
+@Serializable data class VxBalance(val available: Double = 0.0, val incoming: Double = 0.0, val paid: Double = 0.0, val minimumWithdrawal: Double? = null)
+@Serializable data class VxEarning(val id: String, val amount: Double = 0.0, val status: String = "", val campaign: String? = null, val createdAt: String? = null)
+@Serializable data class VxUser(val id: String, val username: String = "", val name: String? = null)
+@Serializable data class VxAccount(val user: VxUser, val balance: VxBalance = VxBalance(), val earnings: List<VxEarning> = emptyList())
+
+@Serializable data class VxData(
+    val takenAt: String = "", val campaigns: List<VxCampaign> = emptyList(), val boards: Map<String, VxBoard> = emptyMap(), val account: VxAccount? = null,
+)
+
+@Serializable data class Range(val low: Double = 0.0, val base: Double = 0.0, val high: Double = 0.0)
+@Serializable data class VxDay(val date: String, val views: Double? = null, val low: Double? = null, val base: Double? = null, val high: Double? = null)
+@Serializable data class VxEarned(val date: String, val earned: Double? = null, val low: Double? = null, val base: Double? = null, val high: Double? = null)
+@Serializable data class VxProjection(val views: Double = 0.0, val position: Int? = null, val prize: Double = 0.0)
+@Serializable data class VxGoal(val position: Int, val views: Double, val perDay: Double, val prize: Double)
+@Serializable data class VxOutlook(
+    val campaignId: String, val slug: String = "", val name: String = "", val model: String = "", val endDate: String = "",
+    val daysLeft: Int = 0, val endsInWindow: Boolean = false, val views: Double = 0.0, val position: Int? = null,
+    val pace: Double = 0.0, val paceSource: String = "none", val projected: Map<String, VxProjection> = emptyMap(),
+    val nextGoal: VxGoal? = null, val prizeNow: Double = 0.0,
+) {
+    val low get() = projected["low"] ?: VxProjection()
+    val base get() = projected["base"] ?: VxProjection()
+    val high get() = projected["high"] ?: VxProjection()
+}
+@Serializable data class VxForecast(
+    val horizonDays: Int = 30, val from: String = "", val to: String = "", val views: List<VxDay> = emptyList(), val viewsTotal: Range = Range(),
+    val campaigns: List<VxOutlook> = emptyList(), val earnings: List<VxEarned> = emptyList(), val revenue: Range = Range(),
+    val cost: Double = 0.0, val profit: Range = Range(), val recentPerDay: Double = 0.0, val notes: List<String> = emptyList(),
+)
+
+@Serializable data class VxReport(val status: VxStatus = VxStatus(), val takenAt: String? = null, val data: VxData? = null, val forecast: VxForecast? = null)
+
+@Serializable data class VxSync(val scope: String = "", val campaigns: Int = 0, val boards: Int = 0, val authExpired: Boolean = false)
+@Serializable data class VxSyncAnswer(val sync: VxSync)
+
+@Serializable data class VxConnectBody(
+    val email: String? = null, val password: String? = null, val remember: Boolean? = null, val cookie: String? = null,
+)
+@Serializable data class VxIntervalBody(val intervalHours: Int)
+
+// --- Words for numbers --------------------------------------------------------
+
+private val Brl: NumberFormat = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR")).apply { maximumFractionDigits = 0 }
+private val Whole: NumberFormat = NumberFormat.getIntegerInstance(Locale.forLanguageTag("pt-BR"))
+
+/** R$ 1.234 */
+fun brl(value: Double): String = Brl.format(value).replace('\u00A0', ' ')
+
+/** 1,2M · 34,5k · 980 */
+fun compact(value: Double): String = when {
+    value >= 1_000_000 -> String.format(Locale.forLanguageTag("pt-BR"), "%.1fM", value / 1_000_000)
+    value >= 10_000 -> String.format(Locale.forLanguageTag("pt-BR"), "%.0fk", value / 1_000)
+    value >= 1_000 -> String.format(Locale.forLanguageTag("pt-BR"), "%.1fk", value / 1_000)
+    else -> Whole.format(value)
+}
+
+fun whole(value: Double): String = Whole.format(value)

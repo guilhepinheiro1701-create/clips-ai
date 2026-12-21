@@ -50,6 +50,8 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -177,7 +179,8 @@ fun ChipRow(modifier: Modifier = Modifier, content: @Composable RowScope.() -> U
 @Composable
 fun Field(
     value: String, label: String, modifier: Modifier = Modifier, hint: String = "", lines: Int = 1, focus: Boolean = false,
-    keyboard: KeyboardOptions = KeyboardOptions.Default, actions: KeyboardActions = KeyboardActions.Default, onChange: (String) -> Unit,
+    keyboard: KeyboardOptions = KeyboardOptions.Default, actions: KeyboardActions = KeyboardActions.Default, secret: Boolean = false,
+    onChange: (String) -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
     if (focus) LaunchedEffect(Unit) { focusRequester.requestFocus() }
@@ -187,6 +190,7 @@ fun Field(
             value, onChange, Modifier.fillMaxWidth().focusRequester(focusRequester).semantics { contentDescription = label },
             textStyle = Type.Body.copy(color = Ink.Primary), singleLine = lines == 1, minLines = lines, maxLines = if (lines == 1) 1 else 8,
             cursorBrush = SolidColor(LocalAccent.current.color), keyboardOptions = keyboard, keyboardActions = actions,
+            visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         ) { field ->
             Box(
                 Modifier.well().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 14.dp),

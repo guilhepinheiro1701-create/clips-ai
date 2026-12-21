@@ -26,13 +26,13 @@ export const GET = route(async () => json(await viewxStatus()));
 
 export const PUT = route(async ({ req }) => {
   const body = Connect.safeParse(await req.json().catch(() => ({})));
-  if (!body.success) throw errors.validation('Informe e-mail e senha da Viewx, ou cole o cookie da sessão.');
+  if (!body.success) throw errors.validation('Give your Viewx e-mail and password, or paste the session cookie.');
   return json(await connectViewx(body.data));
 });
 
 export const PATCH = route(async ({ req }) => {
   const body = z.object({ intervalHours: z.number().min(1).max(24) }).safeParse(await req.json().catch(() => ({})));
-  if (!body.success) throw errors.validation('O intervalo vai de 1 a 24 horas.');
+  if (!body.success) throw errors.validation('The interval is 1 to 24 hours.');
   return json(await setViewxInterval(body.data.intervalHours));
 });
 

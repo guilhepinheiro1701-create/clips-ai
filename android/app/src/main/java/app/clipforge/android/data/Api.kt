@@ -85,6 +85,12 @@ class Api(val base: HttpUrl) {
     suspend fun createPosts(body: PostsBody) = send<PostList, _>("POST", "social/posts", body).posts
     suspend fun changePost(id: String, action: String) = send<PostAnswer, _>("PATCH", "social/posts/$id", ActionBody(action)).post
     suspend fun social() = get<Social>("social")
+
+    suspend fun viewx(days: Int, monthlyCost: Double) = get<VxReport>("viewx?days=$days&cost=$monthlyCost")
+    suspend fun syncViewx() = send<VxSyncAnswer, Unit>("POST", "viewx/sync", null).sync
+    suspend fun connectViewx(body: VxConnectBody) = send<VxStatus, _>("PUT", "settings/viewx", body)
+    suspend fun viewxInterval(hours: Int) = send<VxStatus, _>("PATCH", "settings/viewx", VxIntervalBody(hours))
+    suspend fun disconnectViewx() = send<VxStatus, Unit>("DELETE", "settings/viewx", null)
     suspend fun tiktokPrivacy(accountId: String) = get<CreatorAnswer>("social/accounts/$accountId/creator-info").creator.privacyOptions
 
     private suspend inline fun <reified T> get(path: String): T = json.decodeFromString(call(request(path).build()))

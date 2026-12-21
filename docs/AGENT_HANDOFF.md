@@ -83,6 +83,8 @@ were removed on purpose.
 | Montage, timeline XML | `src/video/montage.ts`, `src/services/montage.ts`, `src/lib/xmeml.ts` |
 | Setup and update scripts (Windows `.bat` + `.mjs`) | `scripts/`, `setup*.bat`, `update.*` |
 | Social posting (YouTube, TikTok, Instagram; Postar page, Settings card, MCP tools) | `src/social/*`, `src/app/api/social/*`, `src/features/post/*`, `src/features/settings/social-card.tsx`, `docs/SOCIAL_POSTING.md` |
+| Viewx championships scraper (account, leaderboards, forecasts; Ranking tab, MCP `viewx_*`) | `src/viewx/*`, `src/lib/viewx/*`, `src/app/api/viewx/*`, `src/app/api/settings/viewx`, `android/.../ui/Ranking.kt` |
+| Android app (Kotlin, Compose) | `android/` (its own README) |
 
 ## Rules that keep it working
 
@@ -405,6 +407,59 @@ measurements; this is what an agent needs on top of it.
     connected platforms without a live post), blocked while fixes are pending
     or the render is unfinished. The owner's rule: Claude never posts unless
     the owner clicks or explicitly says so in chat.
+
+14. Viewx scraper and the phone's Ranking tab. The Android app now lives in
+    `android/` (merged from the `android-backup` branch with its history),
+    and the web code is the `pc-backup-viagem` state.
+    - **How Viewx is read.** viewx.com.br is a SPA over its own API:
+      oRPC at `https://api.viewx.com.br/rpc` (`POST /rpc/<group>/<proc>`,
+      body `{"json": input}`, answer `{"json": output}`, errors
+      `{"json": {code, status, message}}`), better-auth at `/api/auth`
+      (cookie prefix `viral`, so `__Secure-viral.session_token`). Public
+      without login: `campaigns.list` (prizes, CPM `payoutModel.cpm.payRate`,
+      `activePeriod.id`), `campaigns.getBySlug`,
+      `campaigns.listCompletedWithWinners` and
+      `leaderboard.getPeriodRankingsOptimized {periodId, limit}`. With the
+      owner's session: `users.getCurrentUser`, `payments.getMyBalance`,
+      `payments.listMyEarnings`, `withdrawals.*`, `submissions.getUserViewsByDay`
+      (`{date, views, posts, <platform>}`), `leaderboard.getMyPositions
+      {campaignIds}`, `leaderboard.getUserRank`, `submissions.listMy`,
+      `connectedAccounts.listMy` and a few extras kept raw. Procedure names
+      came from the site's public JS bundle; the account answers were never
+      seen live (no credentials in the sandbox), so `src/viewx/normalize.ts`
+      reads them with fallbacks. When the owner first connects, check
+      `ViewxSnapshot.errors` and the snapshot's `data.extra` to fix any
+      field name that differs.
+    - **Rules.** Only read procedures (`get*`/`list*`/`count*`); payment
+      details (`users.getMyPaymentProfile`, CPF, PIX) are never read, and
+      MCP `viewx_query` refuses them. Calls go one at a time, 250 ms apart.
+      No bot protection was found on login; if Viewx adds one, use the
+      pasted browser cookie, never bypass it.
+    - **Login.** Settings API `PUT /api/settings/viewx` takes e-mail and
+      password (signs in on the server; `remember` keeps them sealed to renew
+      an expired session) or a pasted cookie. Sealed with `sealKey` in
+      AppSetting `viewx:cookie` / `viewx:login`; state in `viewx:state`.
+    - **Sync.** `startViewxTicker()` (instrumentation) syncs every
+      `intervalHours` (default 3, 1-24) once connected; `POST /api/viewx/sync`
+      and MCP `viewx_sync` on demand. Each pass is a `ViewxSnapshot` with a
+      small `point` (views per clipper per campaign) for paces; 14 days kept
+      whole, then one per day.
+    - **Forecast** (`src/lib/viewx/forecast.ts`, client-safe, one source for
+      phone, MCP and any future web page): Holt damped trend on daily views
+      with an ~80 % band; each clipper's pace from snapshot history, else
+      Viewx's `viewsGained`; final position and prize per scenario; revenue
+      counts a prize on the day its campaign ends, so a short window can
+      show zero; profit = revenue − monthly cost × days / 30.
+    - **Phone.** Tab "Ranking" (`ui/Ranking.kt`): balance, window 7-90 days,
+      profit range, earnings and daily-views charts (Canvas: observed line,
+      dashed forecast inside its band), a card per joined campaign
+      (position, pace, projected position/prize, views needed for the next
+      paid place) with its leaderboard in a sheet, open campaigns not
+      joined, and a sheet to connect, set the interval and monthly costs.
+      `tools/mock-server.mjs` serves a sample report.
+    - No web page for Viewx yet beyond the API; the old Plano page still has
+      hand-typed campaign facts (`features/plan/plan-data.ts`) that the
+      snapshots could replace.
 
 ## Open items (in rough order of value)
 

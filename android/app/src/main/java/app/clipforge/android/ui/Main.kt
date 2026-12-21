@@ -36,6 +36,7 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector, val 
     Review("review", "Review", Icons.Review, Accent(345f)),
     Calendar("calendar", "Calendar", Icons.Calendar, Accent(252f)),
     Projects("projects", "Projects", Icons.Projects, Accent(165f)),
+    Ranking("ranking", "Ranking", Icons.Trophy, Accent(85f)),
 }
 
 val LocalNav = staticCompositionLocalOf<NavHostController> { error("No navigation") }
@@ -105,6 +106,7 @@ fun Main(backdrop: HazeState) {
                             tab(Tab.Review) { ReviewScreen(overview) }
                             tab(Tab.Calendar) { CalendarScreen(overview) }
                             tab(Tab.Projects) { ProjectsScreen(overview) }
+                            tab(Tab.Ranking) { RankingScreen() }
                             screen("review/{id}") { ReviewDetail(it.arguments!!.getString("id")!!, overview) }
                             screen("project/{id}") { ProjectScreen(it.arguments!!.getString("id")!!) }
                             screen("clip/{id}") { ClipScreen(it.arguments!!.getString("id")!!, overview) }
@@ -135,7 +137,7 @@ private fun Dock(current: Tab, waiting: Int, onOpen: (Tab) -> Unit) {
             Row(
                 Modifier.pressable(role = Role.Tab, sink = 0.94f) { onOpen(tab) }
                     .semantics { selected = on; contentDescription = if (tab == Tab.Review && waiting > 0) "${tab.label}, $waiting to review" else tab.label }
-                    .clip(Shapes.Pill).background(fill).height(54.dp).widthIn(min = 60.dp).padding(horizontal = 18.dp),
+                    .clip(Shapes.Pill).background(fill).height(54.dp).widthIn(min = 52.dp).padding(horizontal = 14.dp), // five tabs fit a 360 dp phone
                 Arrangement.Center, Alignment.CenterVertically,
             ) {
                 Box {

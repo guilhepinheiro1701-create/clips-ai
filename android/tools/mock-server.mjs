@@ -114,6 +114,13 @@ http.createServer(async (req, res) => {
     const of = url.searchParams.get('clipId');
     return send(res, 200, { posts: posts.filter((x) => !of || x.clipId === of) });
   }
+  // Viewx: the server's own forecast for a fixed sample account (app/src/test/resources/viewx-report.json).
+  if (a === 'viewx' || (a === 'settings' && b === 'viewx')) {
+    const report = JSON.parse(fs.readFileSync(new URL('../app/src/test/resources/viewx-report.json', import.meta.url), 'utf8'));
+    if (a === 'settings') return send(res, 200, report.status);
+    if (b === 'sync') return send(res, 200, { sync: { scope: 'account', campaigns: 1, boards: 1, authExpired: false } });
+    return send(res, 200, report);
+  }
   send(res, 404, { error: { message: 'Not found.' } });
 }).listen(PORT);
 
