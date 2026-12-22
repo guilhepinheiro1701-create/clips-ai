@@ -60,6 +60,7 @@ export interface GainRow {
   position: number;
   userId: string | null;
   username: string;
+  avatar: string | null;
   totalViews: number;
   gained: number;
   perDay: number;
@@ -120,7 +121,7 @@ export function gains(data: ViewxData, history: ViewxPoint[], days: number): Gai
         const before = useHistory ? (base!.views[c.id]?.[keyOf(r)] ?? (mine ? base!.mine[c.id] : undefined) ?? 0) : 0;
         const gained = useHistory ? Math.max(0, r.totalViews - before) : Math.max(0, (r.viewsGained ?? 0) * span);
         const d = useHistory ? Math.max(covered, 0.5) : span;
-        return { position: r.position, userId: r.userId, username: r.username, totalViews: r.totalViews, gained: round(gained), perDay: round(gained / d), mine };
+        return { position: r.position, userId: r.userId, username: r.username, avatar: r.avatar ?? null, totalViews: r.totalViews, gained: round(gained), perDay: round(gained / d), mine };
       })
       .sort((a, b) => b.gained - a.gained);
     campaigns.push({

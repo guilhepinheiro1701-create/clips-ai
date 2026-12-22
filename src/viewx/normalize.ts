@@ -113,6 +113,7 @@ export function rankRow(raw: unknown): ViewxRankRow | null {
     position: position ?? 0,
     userId: text(r.userId, user.id),
     username: username ?? String(r.userId),
+    avatar: text(r.profilePicture, r.image, r.avatar, user.profilePicture, user.image),
     totalViews: num(r.totalViews, r.views) ?? 0,
     viewsGained: num(r.viewsGained),
     posts: num(r.submissionCount, r.posts, r.postCount),

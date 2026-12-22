@@ -29,6 +29,7 @@ sealed interface Session {
 }
 
 /** Null lists have never loaded; [problem] is why the last refresh failed, while old data stays on screen. */
+@kotlinx.serialization.Serializable
 data class Overview(
     val dashboard: Dashboard? = null,
     val review: List<ReviewItem>? = null,
@@ -60,6 +61,17 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var quickPrivacy by mutableStateOf<String?>(null)
 
     val lastAddress: String? get() = prefs.getString("address", null)
+
+    init {
+        // The last lists seen, drawn at once while the first refresh runs.
+        (_session.value as? Session.Ready)?.let { ready ->
+            viewModelScope.launch {
+                Store.read(app, ready.api.base.toString(), "overview", Overview.serializer())?.let { cached ->
+                    _overview.update { now -> if (now.dashboard == null && now.review == null) cached.copy(problem = null) else now }
+                }
+            }
+        }
+    }
 
     /** Null when the server is there; otherwise what to tell the owner. */
     suspend fun connect(url: HttpUrl): String? {
@@ -99,6 +111,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Forget the server and everything its pages stored here. */
     fun signOut() {
         prefs.edit { clear() }
+        Store.clear(getApplication())
         CookieManager.getInstance().removeAllCookies(null)
         WebStorage.getInstance().deleteAllData()
         _overview.value = Overview()
@@ -115,7 +128,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val projects = async { api.projects().items }
                 val recent = async { api.recentClips() }
                 val social = async { api.social().accounts }
-                _overview.value = Overview(dashboard.await(), review.await(), posts.await(), projects.await(), recent.await(), social.await())
+                val fresh = Overview(dashboard.await(), review.await(), posts.await(), projects.await(), recent.await(), social.await())
+                _overview.value = fresh
+                Store.write(getApplication(), api.base.toString(), "overview", Overview.serializer(), fresh)
             }
         }
     }

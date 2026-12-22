@@ -45,6 +45,9 @@ private val Windows = listOf(7, 15, 30, 60, 90)
 
 private fun Context.viewxPrefs() = getSharedPreferences("viewx", 0)
 
+/** The last Viewx report this process saw. */
+object ViewxMemory { var report: VxReport? = null }
+
 @Composable
 fun RankingScreen() {
     val app = LocalApp.current
@@ -53,7 +56,10 @@ fun RankingScreen() {
     val prefs = LocalContext.current.viewxPrefs()
     var days by rememberSaveable { mutableIntStateOf(prefs.getInt("days", 30)) }
     var cost by rememberSaveable { mutableStateOf(prefs.getFloat("cost", 0f).toDouble()) }
-    var report by remember { mutableStateOf<VxReport?>(null) }
+    val context = LocalContext.current
+    // Kept across tab switches and app starts: the tab draws the last report at once and refreshes underneath.
+    var report by remember { mutableStateOf(ViewxMemory.report) }
+    LaunchedEffect(api) { if (report == null) Store.read(context, api.base.toString(), "viewx", VxReport.serializer())?.let { if (report == null) report = it } }
     var problem by remember { mutableStateOf<String?>(null) }
     var syncing by remember { mutableStateOf(false) }
     var part by rememberSaveable { mutableStateOf(prefs.getString("part", "overview")!!) }
@@ -61,7 +67,10 @@ fun RankingScreen() {
     var search by rememberSaveable { mutableStateOf("") }
 
     suspend fun load() {
-        app.attempt(onError = { problem = it }) { api.viewx(days, cost, gainDays) }?.let { report = it; problem = null }
+        app.attempt(onError = { problem = it }) { api.viewx(days, cost, gainDays) }?.let {
+            report = it; problem = null; ViewxMemory.report = it
+            Store.write(context, api.base.toString(), "viewx", VxReport.serializer(), it)
+        }
     }
     // Viewx is read on the server every few hours; this only follows the latest snapshot.
     WhileVisible(Triple(days, cost, gainDays), 60_000) { load() }
@@ -120,6 +129,7 @@ fun RankingScreen() {
             "simulate" -> SimulatePart(r.data, i, days)
             "goals" -> GoalsPart(r.data, i) { app.act { load() } }
             else -> {
+                // Money first, then what to do, then the campaigns, then the long-range charts.
                 r.data.account?.let { Balance(it) } ?: Tag("Public data only: connect your account for positions and earnings", Ink.Warn, onClick = ::settings)
                 Segments(Windows.map { it to "$it d" }, days) { days = it; prefs.edit { putInt("days", it) } }
                 if (f != null) {
@@ -128,6 +138,11 @@ fun RankingScreen() {
                     i?.progress?.takeIf { it.isNotEmpty() }?.let { goals ->
                         SectionTitle("Goals")
                         goals.forEach { GoalCard(it) }
+                    }
+                    if (f.campaigns.isNotEmpty()) SectionTitle("Your campaigns")
+                    f.campaigns.forEach { o ->
+                        val campaign = r.data.campaigns.find { it.id == o.campaignId }
+                        Outlook(o, campaign) { sheets.show(campaign?.shortName ?: o.name) { Leaderboard(o, campaign, r.data.boards[o.campaignId]) } }
                     }
                     SectionTitle("Earnings, next ${f.horizonDays} days")
                     Chart(
@@ -143,11 +158,6 @@ fun RankingScreen() {
                         }
                         Chart(f.views.map { ChartPoint(it.date, it.views, it.low, it.base, it.high) }, ::compact, Modifier.fillMaxWidth(), "Daily views and the forecast range")
                         i?.stats?.byPlatform30?.takeIf { it.isNotEmpty() }?.let { PlatformBars(it) }
-                    }
-                    if (f.campaigns.isNotEmpty()) SectionTitle("Your campaigns")
-                    f.campaigns.forEach { o ->
-                        val campaign = r.data.campaigns.find { it.id == o.campaignId }
-                        Outlook(o, campaign) { sheets.show(campaign?.shortName ?: o.name) { Leaderboard(o, campaign, r.data.boards[o.campaignId]) } }
                     }
                     f.notes.forEach { Status(it, Ink.Tertiary, Modifier.padding(horizontal = 6.dp), lines = 4) }
                 }
@@ -194,12 +204,11 @@ private fun Profit(f: VxForecast) {
 private fun Outlook(o: VxOutlook, c: VxCampaign?, onOpen: () -> Unit) {
     val accent = LocalAccent.current
     Column(Modifier.fillMaxWidth().pressable(label = "Open leaderboard") { onOpen() }.glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(c?.shortName ?: o.name, Modifier.weight(1f), style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CampaignHead(c?.image, c?.shortName ?: o.name, if (o.prizeNow > 0) "${brl(o.prizeNow)} at this place now" else "Outside the prizes now") {
             Text(o.position?.let { "#$it" } ?: "—", style = Type.Title, color = accent.light)
         }
         Status(
-            "${count(o.daysLeft, "day")} left · ${compact(o.views)} views · ${compact(o.pace)}/day" + if (o.prizeNow > 0) " · ${brl(o.prizeNow)} now" else "",
+            "${count(o.daysLeft, "day")} left · ${compact(o.views)} views · ${compact(o.pace)}/day",
             if (o.daysLeft <= 3) Ink.Warn else accent.color,
         )
         Row(Modifier.fillMaxWidth().well().padding(14.dp), Arrangement.SpaceBetween) {
@@ -249,30 +258,13 @@ internal fun BoardRow(row: VxRow, mine: Boolean, c: VxCampaign?) {
         Modifier.fillMaxWidth().clip(Shapes.Small).background(if (mine) accent.soft else Color.Transparent).padding(vertical = 9.dp, horizontal = 6.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
-        Text("${row.position}", Modifier.widthIn(min = 28.dp), style = Type.Subhead, color = if (mine) accent.light else Ink.Secondary)
+        Text("${row.position}", Modifier.widthIn(min = 26.dp), style = Type.Subhead, color = if (mine) accent.light else Ink.Secondary)
+        Avatar(row.avatar, row.username, mine)
         Column(Modifier.weight(1f)) {
             Text("@${row.username}", style = Type.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (mine) accent.light else Ink.Primary)
             Text("${compact(row.totalViews)} views" + (row.viewsGained?.let { " · +${compact(it)}" } ?: "") + (row.posts?.let { " · ${whole(it)} posts" } ?: ""), style = Type.Caption, color = Ink.Tertiary)
         }
         prize?.let { Text(brl(it), style = Type.Footnote, color = Ink.Good) }
-    }
-}
-
-@Composable
-private fun OpenCampaign(c: VxCampaign, board: VxBoard?) {
-    val links = LocalUriHandler.current
-    val leader = board?.rows?.firstOrNull()
-    Row(
-        Modifier.fillMaxWidth().pressable(label = c.shortName) { runCatching { links.openUri("https://viewx.com.br/campanhas/${c.slug}") } }.padding(vertical = 10.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
-            Text(c.shortName, style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val prize = c.prizes.firstOrNull()?.let { "1st ${brl(it.amount)}" } ?: c.cpm?.let { "${brl(it.payRate)} per 1000 views" } ?: c.model
-            val days = runCatching { java.time.Duration.between(Instant.now(), Instant.parse(c.periodEnd ?: c.endDate)).toDays().coerceAtLeast(0) }.getOrNull()
-            Text(listOfNotNull(prize, days?.let { "$it days left" }, leader?.let { "leader ${compact(it.totalViews)}" }).joinToString(" · "), style = Type.Footnote, color = Ink.Secondary, maxLines = 1)
-        }
-        Icon(Icons.External, null, Modifier.size(18.dp), Ink.Tertiary)
     }
 }
 

@@ -166,6 +166,12 @@ describe("reading Viewx answers", () => {
     expect(below.rows).toHaveLength(2);
   });
 
+  it("keeps each clipper's profile picture", () => {
+    const pic = "https://cdn.clipadas.com.br/uploads/u/p.jpg";
+    const b = board("c", "p", { rankings: [{ ...row(1, "a", 10, 1), profilePicture: pic }, row(2, "b", 5, 1)] }, {});
+    expect(b.rows.map((r) => r.avatar)).toEqual([pic, null]);
+  });
+
   it("reads daily views with each platform", () => {
     const days = viewsByDay([
       {
@@ -542,6 +548,7 @@ describe("the Ranking forecast", () => {
             position: 1,
             userId: "a",
             username: "a",
+            avatar: null,
             totalViews: 100_000,
             viewsGained: 1000,
             posts: 50,
@@ -552,6 +559,7 @@ describe("the Ranking forecast", () => {
             position: 2,
             userId: "b",
             username: "b",
+            avatar: null,
             totalViews: 60_000,
             viewsGained: 3000,
             posts: 40,
@@ -562,6 +570,7 @@ describe("the Ranking forecast", () => {
             position: 3,
             userId: "me",
             username: "eu",
+            avatar: null,
             totalViews: 50_000,
             viewsGained: 2000,
             posts: 30,
@@ -572,6 +581,7 @@ describe("the Ranking forecast", () => {
             position: 4,
             userId: "c",
             username: "c",
+            avatar: null,
             totalViews: 40_000,
             viewsGained: 500,
             posts: 20,
@@ -583,6 +593,7 @@ describe("the Ranking forecast", () => {
           position: 3,
           userId: "me",
           username: "eu",
+          avatar: null,
           totalViews: 50_000,
           viewsGained: 2000,
           posts: 30,
@@ -724,7 +735,7 @@ describe("the Ranking forecast", () => {
     const far = (id: string) => ({
       campaignId: id,
       periodId: "p",
-      rows: [{ position: 1, userId: "x", username: "x", totalViews: 5_000_000, viewsGained: 200_000, posts: 900, positionChange: 0, projectedPrize: null }],
+      rows: [{ position: 1, userId: "x", username: "x", avatar: null, totalViews: 5_000_000, viewsGained: 200_000, posts: 900, positionChange: 0, projectedPrize: null }],
       me: null,
     });
     const more: ViewxData = { ...data, campaigns: [lumo, giant, lost], boards: { ...data.boards, cmp_giant: far("cmp_giant"), cmp_lost: far("cmp_lost") } };

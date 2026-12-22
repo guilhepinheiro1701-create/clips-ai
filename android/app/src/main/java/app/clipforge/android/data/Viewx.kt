@@ -31,7 +31,7 @@ import java.util.Locale
 
 @Serializable data class VxRow(
     val position: Int = 0, val userId: String? = null, val username: String = "", val totalViews: Double = 0.0,
-    val viewsGained: Double? = null, val posts: Double? = null, val positionChange: Double? = null,
+    val viewsGained: Double? = null, val posts: Double? = null, val positionChange: Double? = null, val avatar: String? = null,
 )
 @Serializable data class VxBoard(val rows: List<VxRow> = emptyList(), val me: VxRow? = null)
 
@@ -73,7 +73,7 @@ import java.util.Locale
 )
 @Serializable data class VxGainRow(
     val position: Int = 0, val userId: String? = null, val username: String = "", val totalViews: Double = 0.0,
-    val gained: Double = 0.0, val perDay: Double = 0.0, val mine: Boolean = false,
+    val gained: Double = 0.0, val perDay: Double = 0.0, val mine: Boolean = false, val avatar: String? = null,
 )
 @Serializable data class VxCampaignGains(val campaignId: String, val since: String? = null, val days: Double = 0.0, val rows: List<VxGainRow> = emptyList(), val me: VxGainRow? = null)
 @Serializable data class VxAccountGains(val views: Double = 0.0, val posts: Double = 0.0, val perDay: Double = 0.0, val byPlatform: Map<String, Double> = emptyMap())

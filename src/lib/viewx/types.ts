@@ -47,6 +47,8 @@ export interface ViewxRankRow {
   position: number;
   userId: string | null;
   username: string;
+  /** Profile picture URL (Viewx's CDN), when the clipper has one. */
+  avatar: string | null;
   totalViews: number;
   /** Views gained since Viewx's previous count (about a day). */
   viewsGained: number | null;

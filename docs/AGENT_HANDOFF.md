@@ -603,6 +603,31 @@ measurements; this is what an agent needs on top of it.
     - Not run on a phone: build, signature, manifest and the server routes
       (download byte-identical, checksum matches) were checked.
 
+20. Faster app, pictures in Viewx (server 1.12.6, APK 1.5.0, versionCode 8).
+    - **Optimised build**: the `debug` build type (the one phones get and CI
+      bundles) is now `isDebuggable = false` with R8 (`isMinifyEnabled`,
+      same rules as release). Same package (`app.clipforge.android.debug`)
+      and key, so it installs over 1.4.0. A debuggable build ran Compose
+      several times slower and skipped the baseline profiles; the APK went
+      from 37 MB to 5.4 MB. Not run on a phone: if a screen crashes on
+      parsing, suspect R8 and check the keep rules first.
+    - **Cold start**: `data/Store.kt` keeps the last `Overview` and the last
+      Viewx report on disk per server (written only when changed, deleted on
+      sign-out); `AppModel` and the Viewx tab draw them at once and refresh
+      underneath. `ViewxMemory` keeps the report across tab switches.
+    - **Server**: `viewxReport` caches the computed report in memory by
+      (latest snapshot id, options, goals) for 10 min; it reads only the
+      newest snapshot's id first (106 ms → 8 ms locally).
+    - **Pictures**: Viewx rankings carry `profilePicture` (seen on the public
+      `leaderboard.getPeriodRankingsOptimized` answer); it is kept as
+      `ViewxRankRow.avatar` and `GainRow.avatar`. Older snapshots have none
+      until the next reading. Campaign pictures were already in
+      `ViewxCampaign.image`. App: `CampaignThumb`, `Avatar`, `CampaignHead`
+      in `ui/ViewxParts.kt`, used by every campaign card, the leaderboard
+      rows and the rankings.
+    - Overview order: balance and profit, what to do next, goals, your
+      campaigns, then the charts.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

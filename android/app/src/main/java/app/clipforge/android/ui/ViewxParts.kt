@@ -3,6 +3,8 @@ package app.clipforge.android.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -11,10 +13,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import app.clipforge.android.data.*
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -32,6 +37,40 @@ private fun VxCampaign.matches(q: String): Boolean {
 
 private fun dec(value: Double) = String.format(Locale.forLanguageTag("pt-BR"), "%.1f", value)
 
+// --- Pictures ----------------------------------------------------------------------------
+
+/** The campaign's picture, a rounded square at the left of its name; its first letter when it has none. */
+@Composable
+fun CampaignThumb(url: String?, name: String, size: Dp = 44.dp) {
+    Box(Modifier.size(size).clip(RoundedCornerShape(size / 4)).background(Color.White.copy(alpha = 0.08f)), Alignment.Center) {
+        Text(name.trim().take(1).uppercase(), style = Type.Headline, color = Ink.Tertiary)
+        if (!url.isNullOrBlank()) AsyncImage(url, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+    }
+}
+
+/** A clipper's profile picture, round; their initial when they have none. */
+@Composable
+fun Avatar(url: String?, name: String, mine: Boolean = false, size: Dp = 34.dp) {
+    val accent = LocalAccent.current
+    Box(Modifier.size(size).clip(CircleShape).background(if (mine) accent.soft else Color.White.copy(alpha = 0.08f)), Alignment.Center) {
+        Text(name.trim().removePrefix("@").take(1).uppercase(), style = Type.Footnote, color = if (mine) accent.light else Ink.Tertiary)
+        if (!url.isNullOrBlank()) AsyncImage(url, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+    }
+}
+
+/** Picture, name and what goes on the right: the head of every campaign card. */
+@Composable
+fun CampaignHead(image: String?, name: String, subtitle: String? = null, trailing: @Composable RowScope.() -> Unit = {}) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        CampaignThumb(image, name)
+        Column(Modifier.weight(1f)) {
+            Text(name, style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            subtitle?.let { Text(it, style = Type.Caption, color = Ink.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+        trailing()
+    }
+}
+
 // --- Overview pieces -------------------------------------------------------------------
 
 /** The two or three moves worth making now: campaigns to join or leave, best first. */
@@ -43,12 +82,15 @@ fun NextSteps(i: VxInsights, data: VxData, onAll: () -> Unit) {
     Column(Modifier.fillMaxWidth().glass().padding(horizontal = 18.dp, vertical = 10.dp)) {
         moves.forEach { a ->
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Tag(verdictWord(a.verdict), verdictColor(a.verdict))
+                CampaignThumb(data.campaigns.find { it.id == a.campaignId }?.image, a.shortName, 40.dp)
                 Column(Modifier.weight(1f)) {
                     Text(a.shortName, style = Type.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(a.reasons.firstOrNull() ?: "", style = Type.Caption, color = Ink.Tertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
-                if (a.expected > 0) Text(brl(a.expected), style = Type.Footnote, color = Ink.Good)
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Tag(verdictWord(a.verdict), verdictColor(a.verdict))
+                    if (a.expected > 0) Text(brl(a.expected), style = Type.Footnote, color = Ink.Good)
+                }
             }
         }
         Text("All campaigns", Modifier.pressable(label = "All campaigns", onClick = onAll).padding(vertical = 8.dp), style = Type.Subhead, color = LocalAccent.current.light)
@@ -141,16 +183,12 @@ fun ColumnScope.CampaignsPart(data: VxData, f: VxForecast?, i: VxInsights?, sear
 @Composable
 private fun AdviceCard(c: VxCampaign, a: VxAdvice?, onOpen: () -> Unit) {
     Column(Modifier.fillMaxWidth().pressable(label = c.shortName, onClick = onOpen).glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(c.shortName, Modifier.weight(1f), style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val prize = if (c.model == "CPM") c.cpm?.let { "${brl(it.payRate)} / 1000 views" } else c.prizes.firstOrNull()?.let { "1st ${brl(it.amount)} · ${c.prizes.size} paid" }
+        CampaignHead(c.image, c.shortName, listOfNotNull(prize, a?.let { "${count(it.daysLeft, "day")} left" }).joinToString(" · ")) {
             if (c.joined) Tag("In", Ink.Secondary)
             a?.let { Tag(verdictWord(it.verdict), verdictColor(it.verdict)) }
         }
-        val prize = if (c.model == "CPM") c.cpm?.let { "${brl(it.payRate)} / 1000 views" } else c.prizes.firstOrNull()?.let { "1st ${brl(it.amount)} · ${c.prizes.size} paid" }
-        Text(
-            listOfNotNull(prize, a?.let { "${count(it.daysLeft, "day")} left" }, c.participantCount?.let { "${whole(it)} clippers" }).joinToString(" · "),
-            style = Type.Footnote, color = Ink.Secondary, maxLines = 2,
-        )
+        c.participantCount?.let { Text("${whole(it)} clippers" + (c.hashtags.takeIf { h -> h.isNotEmpty() }?.let { h -> " · " + h.take(3).joinToString(" ") { t -> "#$t" } } ?: ""), style = Type.Footnote, color = Ink.Tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         if (a != null) {
             Row(Modifier.fillMaxWidth().well().padding(14.dp), Arrangement.SpaceBetween) {
                 Figure("Expected", brl(a.expected), a.position?.let { "ends #$it" }, if (a.expected > 0) Ink.Good else Ink.Primary)
@@ -166,6 +204,7 @@ private fun AdviceCard(c: VxCampaign, a: VxAdvice?, onOpen: () -> Unit) {
 private fun ColumnScope.CampaignSheet(c: VxCampaign, a: VxAdvice?, o: VxOutlook?, board: VxBoard?, goTo: (String) -> Unit) {
     val links = LocalUriHandler.current
     val sheets = LocalSheets.current
+    CampaignHead(c.image, c.shortName, if (c.model == "CPM") "Paid per view" else "Leaderboard · ${c.prizes.size} paid places")
     if (a != null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Tag(verdictWord(a.verdict), verdictColor(a.verdict))
@@ -230,7 +269,7 @@ fun ColumnScope.RankingsPart(data: VxData, i: VxInsights?, gainDays: Int, search
         )
     }
     val accent = LocalAccent.current
-    val rows: List<VxGainRow> = (g?.rows ?: data.boards[c.id]?.rows.orEmpty().map { VxGainRow(it.position, it.userId, it.username, it.totalViews, it.viewsGained ?: 0.0, it.viewsGained ?: 0.0, it.userId != null && it.userId == data.boards[c.id]?.me?.userId) })
+    val rows: List<VxGainRow> = (g?.rows ?: data.boards[c.id]?.rows.orEmpty().map { VxGainRow(it.position, it.userId, it.username, it.totalViews, it.viewsGained ?: 0.0, it.viewsGained ?: 0.0, it.userId != null && it.userId == data.boards[c.id]?.me?.userId, it.avatar) })
         .let { list -> if (byGain) list.sortedByDescending { it.gained } else list.sortedBy { it.position } }
         .filter { q.isBlank() || c.matches(search) || it.username.lowercase().contains(q) }
     Column(Modifier.fillMaxWidth().glass().padding(horizontal = 14.dp, vertical = 8.dp)) {
@@ -240,7 +279,8 @@ fun ColumnScope.RankingsPart(data: VxData, i: VxInsights?, gainDays: Int, search
                 Modifier.fillMaxWidth().clip(Shapes.Small).background(if (row.mine) accent.soft else Color.Transparent).padding(vertical = 9.dp, horizontal = 6.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
-                Text("${if (byGain) n + 1 else row.position}", Modifier.widthIn(min = 28.dp), style = Type.Subhead, color = if (row.mine) accent.light else Ink.Secondary)
+                Text("${if (byGain) n + 1 else row.position}", Modifier.widthIn(min = 26.dp), style = Type.Subhead, color = if (row.mine) accent.light else Ink.Secondary)
+                Avatar(row.avatar, row.username, row.mine)
                 Column(Modifier.weight(1f)) {
                     Text("@${row.username}", style = Type.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (row.mine) accent.light else Ink.Primary)
                     Text("#${row.position} · ${compact(row.totalViews)} total" + (prize?.let { " · ${brl(it)}" } ?: ""), style = Type.Caption, color = Ink.Tertiary)
@@ -309,19 +349,18 @@ fun ColumnScope.SimulatePart(data: VxData, i: VxInsights?, window: Int) {
             Figure("Per 1000 views", brl(if (r.totalViews > 0) r.earnings / r.totalViews * 1000 else 0.0), null)
         }
     }
-    r.campaigns.forEach { run -> RunCard(run) }
+    r.campaigns.forEach { run -> RunCard(run, data.campaigns.find { it.id == run.campaignId }?.image) }
 }
 
 @Composable
-private fun RunCard(run: VxRun) {
+private fun RunCard(run: VxRun, image: String?) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().pressable(label = run.shortName) { open = !open }.glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(run.shortName, Modifier.weight(1f), style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        CampaignHead(image, run.shortName, "${count(run.daysLeft, "day")} left") {
             Text(run.position?.let { "#$it" } ?: "—", style = Type.Title, color = LocalAccent.current.light)
         }
         Text(
-            "${compact(run.viewsNow)} → ${compact(run.viewsAtEnd)} views · ${count(run.daysLeft, "day")} left" + if (!run.paidInWindow) " · paid after the window" else "",
+            "${compact(run.viewsNow)} → ${compact(run.viewsAtEnd)} views" + if (!run.paidInWindow) " · paid after the window" else "",
             style = Type.Footnote, color = Ink.Secondary,
         )
         Text(if (run.prize > 0) brl(run.prize) else "No prize", style = Type.Subhead, color = if (run.prize > 0) Ink.Good else Ink.Tertiary)
@@ -368,6 +407,7 @@ fun ColumnScope.GoalsPart(data: VxData, i: VxInsights?, reload: () -> Unit) {
         campaigns.forEach { c ->
             val target = positions[c.id]
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                CampaignThumb(c.image, c.shortName, 36.dp)
                 Text(c.shortName, Modifier.weight(1f), style = Type.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 RoundButton(Icons.Back, "One place lower", size = 40.dp) {
                     positions = when (val t = target) { null -> positions; else -> if (t >= c.prizes.size.coerceAtLeast(1)) positions - c.id else positions + (c.id to t + 1) }

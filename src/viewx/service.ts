@@ -361,17 +361,37 @@ export async function simulateViewx(input: SimulationInput): Promise<Simulation 
 }
 
 /** The latest snapshot, its forecast for the window asked, and the sync status. */
+/**
+ * The newest snapshot's id alone: cheap, so a report can be served from
+ * `reports` until a new reading lands instead of loading weeks of history.
+ */
+async function latestId(): Promise<string | null> {
+  const row = await prisma.viewxSnapshot.findFirst({ orderBy: { takenAt: "desc" }, select: { id: true } });
+  return row?.id ?? null;
+}
+
+type Body = Omit<ViewxReport, "status">;
+/** Reports by snapshot, options and goals. A new snapshot or goal makes a new key; old ones age out. */
+const reports = new Map<string, { at: number; body: Body }>();
+const REPORT_TTL_MS = 10 * 60_000;
+
 export async function viewxReport(
   options: { horizonDays?: number; monthlyCost?: number; gainDays?: number } = {},
 ): Promise<ViewxReport> {
-  const [status, latest, goals] = await Promise.all([viewxStatus(), latestSnapshot(), viewxGoals()]);
-  if (!latest) return { status, takenAt: null, data: null, forecast: null, insights: null };
+  const [status, id, goals] = await Promise.all([viewxStatus(), latestId(), viewxGoals()]);
+  if (!id) return { status, takenAt: null, data: null, forecast: null, insights: null };
   // Gains may look further back than the forecast needs.
   const gainDays = Math.min(365, Math.max(1, Math.round(options.gainDays ?? 7)));
+  const key = JSON.stringify([id, options.horizonDays ?? null, options.monthlyCost ?? null, gainDays, goals]);
+  const now = Date.now();
+  const hit = reports.get(key);
+  if (hit && now - hit.at < REPORT_TTL_MS) return { status, ...hit.body };
+
+  const latest = await latestSnapshot();
+  if (!latest) return { status, takenAt: null, data: null, forecast: null, insights: null };
   const past = await history(Math.max(HISTORY_DAYS, gainDays + 1), latest.takenAt);
   const outlook = forecast(latest.data, past, options);
-  return {
-    status,
+  const body: Body = {
     takenAt: latest.takenAt.toISOString(),
     data: latest.data,
     forecast: outlook,
@@ -383,6 +403,9 @@ export async function viewxReport(
       progress: goalProgress(goals, latest.data, past, outlook),
     },
   };
+  for (const [k, v] of reports) if (now - v.at >= REPORT_TTL_MS || reports.size > 30) reports.delete(k);
+  reports.set(key, { at: now, body });
+  return { status, ...body };
 }
 
 /** A read-only Viewx procedure with the owner's session, for the MCP. */
