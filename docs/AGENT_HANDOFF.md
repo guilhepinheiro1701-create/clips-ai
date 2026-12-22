@@ -665,6 +665,11 @@ measurements; this is what an agent needs on top of it.
       `https://maven-central.storage-download.googleapis.com/maven2/`
       first, plus `-ProbolectricRepo=<same url>`. Look at the PNGs after
       any layout change.
+22. First release with the phone app inside (server 1.12.8, APK 1.6.1,
+    versionCode 10). The owner added the `ANDROID_DEBUG_KEYSTORE` secret on
+    2026-12-22, so CI now signs the APK with the same key as the phones and
+    bundles it: from here on phones update themselves from the server. The
+    owner keeps a copy of the keystore; never commit it.
 
 ## Open items (in rough order of value)
 
