@@ -489,6 +489,13 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'list_quick_responses',
+    description:
+      "The owner's quick responses: the fix notes they send most often, each a short title and the full note. They show what the owner keeps asking for, so avoid those problems before you submit_for_review.",
+    inputSchema: obj({}),
+    run: async () => (await call<{ notes: unknown[] }>('GET', '/api/review/quick-notes')).notes,
+  },
+  {
     name: 'get_review_item',
     description: 'One review item in full: the clip (start/end in the source), its latest render, the proposed texts, every note (open and resolved) and the posts per platform.',
     inputSchema: obj({ review_id: str('Review item id.') }, ['review_id']),
@@ -976,7 +983,7 @@ export async function handleRpc(msg: RpcRequest): Promise<Record<string, unknown
         capabilities: { tools: {} },
         serverInfo: { name: 'clipforge', version: '1.7.0' },
         instructions:
-          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_editing_guide and the whole get_transcript, then create_clip for each cut you choose (start on the hook, end on the conclusion, with emphasis_words) and render_clip. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them); viewx_advice says which campaigns to join or leave, viewx_gains who gained most views lately, viewx_simulate runs "what if" paces and viewx_goals tracks their goals, so you can choose which campaign the next clips should go to. get_metrics and list_top_videos show views per channel and the videos that worked best; get_dashboard, list_posts and list_clips show where everything stands.',
+          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_editing_guide and the whole get_transcript, then create_clip for each cut you choose (start on the hook, end on the conclusion, with emphasis_words) and render_clip. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. list_quick_responses shows the fixes the owner asks for most, so avoid them up front. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them); viewx_advice says which campaigns to join or leave, viewx_gains who gained most views lately, viewx_simulate runs "what if" paces and viewx_goals tracks their goals, so you can choose which campaign the next clips should go to. get_metrics and list_top_videos show views per channel and the videos that worked best; get_dashboard, list_posts and list_clips show where everything stands.',
       });
     case 'ping':
       return reply({});

@@ -81,6 +81,13 @@ class ScreensTest {
         }
     }
 
+    @Test fun quickNotes() = shoot("quick-notes") {
+        val notes = listOf("Corta o silêncio", "Legenda maior", "Zoom no rosto", "Começa no gancho", "Tira a música alta", "Mais curto")
+            .map { QuickNote(it, it, "Texto completo da correção: $it") }
+        QuickNoteBalloons(notes, enabled = true) {}
+        Field("", "O que deve mudar?", lines = 3, hint = "Corte o silêncio antes da piada") {}
+    }
+
     @Test fun home() = shoot("home") {
         Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(10.dp)) {
             Cell(Icons.Wand, "Ajustando", "12 com o Claude") {}

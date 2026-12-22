@@ -20,8 +20,8 @@ android {
         applicationId = "app.clipforge.android"
         minSdk = 31 // Real backdrop blur (RenderEffect) starts here.
         targetSdk = 36
-        versionCode = 10
-        versionName = "1.6.1"
+        versionCode = 11
+        versionName = "1.7.0"
     }
 
     testOptions.unitTests {

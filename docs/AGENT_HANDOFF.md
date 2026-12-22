@@ -674,17 +674,22 @@ measurements; this is what an agent needs on top of it.
     for the owner's Windows PC; on Linux it breaks every download ("Could not
     initialize SSL context", plugin not found). CI overrides
     `org.gradle.jvmargs` on the command line; do the same on any Linux box.
+23. Quick responses (server 1.12.9, APK 1.7.0, versionCode 11), asked by the
+    owner. Ajustes › Respostas rápidas (`ui/QuickNotes.kt`, `QuickNotesCard`)
+    keeps the owner's ready-made fix notes: a balloon title (≤ 40) and the
+    note (≤ 2000), at most 40, add / edit / move up / delete, saved at once.
+    `NoteSheet` (Revisão and Revisão rápida) shows them as balloons above
+    the field; one tap adds that note (pinned to the player's time if that
+    chip is on) and calls `requestFix`, so the clip goes back to Claude;
+    Revisão rápida then moves to the next clip. Server:
+    `src/social/quick-notes.ts`, AppSetting `review:quickNotes:<userId>`,
+    `GET/PUT /api/review/quick-notes` (PUT replaces the list; blanks and
+    repeated ids are dropped). MCP `list_quick_responses` lets Claude read
+    them and avoid those problems before `submit_for_review`. The app keeps
+    the last list on disk (`Store`, kind `quick-notes`).
 
 ## Open items (in rough order of value)
 
-- **Quick responses for fix requests (owner asked, 2026-12-22, next
-  release).** In the app's Settings the owner adds any number of quick
-  responses, each a short balloon title and the full note it sends. When
-  asking for fixes (the note sheet in Revisão and Revisão rápida), the
-  balloons show above the text field; one tap adds that note and sends the
-  clip back for fixes (to Claude), no typing. Store them on the server
-  (e.g. AppSetting `review:quickNotes`, GET/PUT route) so the web and MCP
-  see the same list; edit, delete and reorder in Settings.
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.
   A generic kill-feed motion signal would count everyone's kills, so it was
   deliberately not built.

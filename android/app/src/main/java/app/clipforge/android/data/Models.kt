@@ -109,6 +109,9 @@ fun platformName(id: String) = when (id.lowercase()) {
 @Serializable data class TextsBody(val texts: Map<String, PlatformText>)
 @Serializable data class StatusBody(val status: String)
 @Serializable data class NoteBody(val text: String, val atSec: Double? = null)
+/** A ready-made fix note: the balloon's title and the note it sends. */
+@Serializable data class QuickNote(val id: String = "", val title: String, val text: String)
+@Serializable data class QuickNotesBody(val notes: List<QuickNote>)
 @Serializable data class ReviewPostBody(val platforms: List<String>, val scheduleAt: String? = null)
 @Serializable data class PostTarget(
     val accountId: String, val title: String, val caption: String, val hashtags: List<String>, val privacy: String? = null,

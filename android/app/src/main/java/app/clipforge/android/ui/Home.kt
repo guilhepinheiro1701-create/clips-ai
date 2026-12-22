@@ -272,6 +272,7 @@ private fun ColumnScope.Settings() {
         }
         Text("As contas são conectadas no ClipForge pelo computador, em Configurações.", style = Type.Footnote, color = Ink.Tertiary)
     }
+    QuickNotesCard()
     UpdatesCard()
     GlassButton("Trocar servidor", Modifier.fillMaxWidth(), icon = Icons.Server) { sheets.hide(); app.changeServer() }
     GlassButton("Sair", Modifier.fillMaxWidth(), Look.Danger, Icons.SignOut) { sheets.hide(); app.signOut() }

@@ -79,6 +79,8 @@ class Api(val base: HttpUrl) {
     suspend fun addNote(id: String, text: String, atSec: Double?) = send<ReviewAnswer, _>("POST", "review/$id/notes", NoteBody(text, atSec)).item
     suspend fun deleteNote(id: String, noteId: String) = send<ReviewAnswer, Unit>("DELETE", "review/$id/notes/$noteId", null).item
     suspend fun requestFix(id: String) = send<ReviewAnswer, Unit>("POST", "review/$id/fix", null).item
+    suspend fun quickNotes() = get<QuickNotesBody>("review/quick-notes").notes
+    suspend fun setQuickNotes(notes: List<QuickNote>) = send<QuickNotesBody, _>("PUT", "review/quick-notes", QuickNotesBody(notes)).notes
     suspend fun approve(id: String) = send<ReviewAnswer, Unit>("POST", "review/$id/approve", null).item
     /** Back to "pending" (undo an approval) or "archived". */
     suspend fun setReviewStatus(id: String, status: String) = send<ReviewAnswer, _>("PATCH", "review/$id", StatusBody(status)).item

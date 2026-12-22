@@ -274,13 +274,26 @@ private fun NotesPanel(item: ReviewItem, player: ClipPlayer?, keep: (ReviewItem)
 }
 
 @Composable
-internal fun ColumnScope.NoteSheet(item: ReviewItem, at: Double?, keep: (ReviewItem) -> Unit) {
+/** [onSent]: after a quick response sent the clip back to Claude (Revisão rápida moves to the next clip). */
+internal fun ColumnScope.NoteSheet(item: ReviewItem, at: Double?, keep: (ReviewItem) -> Unit, onSent: () -> Unit = {}) {
     val app = LocalApp.current
     val api = LocalApi.current
     val sheets = LocalSheets.current
     var text by remember { mutableStateOf("") }
     var pinned by remember { mutableStateOf(at != null) }
     var busy by remember { mutableStateOf(false) }
+    val quick = rememberQuickNotes()
+    QuickNoteBalloons(quick, enabled = !busy) { n ->
+        busy = true
+        app.act("Enviado ao Claude: ${n.title}") {
+            try {
+                api.addNote(item.id, n.text, at.takeIf { pinned })
+                keep(api.requestFix(item.id))
+                sheets.hide()
+                onSent()
+            } finally { busy = false }
+        }
+    }
     Field(
         text, "O que deve mudar?", lines = 3, hint = "Corte o silêncio antes da piada", focus = true,
         keyboard = KeyboardOptions(KeyboardCapitalization.Sentences),

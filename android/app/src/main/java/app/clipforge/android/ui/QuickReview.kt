@@ -131,7 +131,7 @@ private fun QuickPage(item: ReviewItem, player: ClipPlayer?, page: Int, count: I
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).widthIn(max = 560.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             RoundButton(Icons.Note, "Adicionar nota", size = 56.dp) {
                 player?.exo?.pause()
-                sheets.show("Adicionar nota") { NoteSheet(item, player?.seconds?.takeIf { player.drawn }, keep) }
+                sheets.show("Adicionar nota") { NoteSheet(item, player?.seconds?.takeIf { player.drawn }, keep, onSent = { next() }) }
             }
             when {
                 item.status == "approved" -> GlassButton("Desfazer", Modifier.weight(1f), icon = Icons.Retry) {
