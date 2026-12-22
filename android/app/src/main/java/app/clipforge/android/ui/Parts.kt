@@ -302,7 +302,7 @@ fun Loading(problem: String?, modifier: Modifier = Modifier, retry: () -> Unit) 
 @Composable
 fun NoticeBar(notice: Notice?, modifier: Modifier = Modifier, onGone: () -> Unit) {
     var last by remember { mutableStateOf(notice) }
-    LaunchedEffect(notice) { if (notice != null) { last = notice; delay(if (notice.bad) 5200 else 2600); onGone() } }
+    LaunchedEffect(notice) { if (notice != null) { last = notice; delay(if (notice.bad || notice.action != null) 5200 else 2600); onGone() } }
     AnimatedVisibility(
         notice != null, modifier, enter = slideInVertically(Motion.settle()) { -it * 2 } + fadeIn(), exit = slideOutVertically(tween(260)) { -it * 2 } + fadeOut(),
     ) {
@@ -313,7 +313,12 @@ fun NoticeBar(notice: Notice?, modifier: Modifier = Modifier, onGone: () -> Unit
                 Arrangement.spacedBy(11.dp), Alignment.CenterVertically,
             ) {
                 Icon(if (it.bad) Icons.Alert else Icons.Check, null, Modifier.size(19.dp), if (it.bad) Ink.Bad else Ink.Good)
-                Text(it.text, style = Type.Subhead)
+                Text(it.text, Modifier.weight(1f, fill = false), style = Type.Subhead)
+                if (it.action != null) Text(
+                    it.action,
+                    Modifier.pressable(label = it.action) { it.onAction?.invoke(); onGone() }.padding(horizontal = 6.dp, vertical = 4.dp),
+                    style = Type.Headline, color = LocalAccent.current.light,
+                )
             }
         }
     }

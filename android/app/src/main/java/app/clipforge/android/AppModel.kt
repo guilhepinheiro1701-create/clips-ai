@@ -56,6 +56,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Which part of the review queue is open. Home's tiles choose it too. */
     var reviewFilter by mutableStateOf("pending")
 
+    /** TikTok's "who can see it", chosen once in a quick review and used for the rest of it. */
+    var quickPrivacy by mutableStateOf<String?>(null)
+
     val lastAddress: String? get() = prefs.getString("address", null)
 
     /** Null when the server is there; otherwise what to tell the owner. */
@@ -146,8 +149,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun tell(text: String, bad: Boolean = false) { notice.value = Notice(text, bad) }
+    fun tell(text: String, bad: Boolean = false, action: String? = null, onAction: (() -> Unit)? = null) {
+        notice.value = Notice(text, bad, action, onAction)
+    }
 }
 
-/** Not a data class: the same words twice are two notices. */
-class Notice(val text: String, val bad: Boolean)
+/** Not a data class: the same words twice are two notices. [action] is a button on it, such as Undo. */
+class Notice(val text: String, val bad: Boolean, val action: String? = null, val onAction: (() -> Unit)? = null)

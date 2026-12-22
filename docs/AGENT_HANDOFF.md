@@ -521,6 +521,32 @@ measurements; this is what an agent needs on top of it.
     cause (HTTP code, sign-in redirect, missing file, timeout). If it still
     spins or shows a message, that message is the next clue.
 
+17. Review on the phone, fast (server 1.12.4, APK 1.3.0). After 1.2.2 the
+    video loaded but stalled halfway: a full render (1080×1920, often
+    6–10 Mbit/s) is more than Tailscale on mobile data carries.
+    - **Light copies** (`src/services/review-copy.ts`): `clip-9x16.mp4` →
+      `clip-9x16.light.mp4` next to it (720 px short side, x264 veryfast
+      crf 27, maxrate 1200k, AAC 96k, faststart). `listReview` asks for every
+      open item's copy (pending first) and returns it as `render.lightKey`
+      once made; copies are made one at a time in the background, a failure
+      waits 10 min before another try. Deleting the render folder deletes it.
+      The web review still plays the full render.
+    - **Phone player** (`ui/Media.kt`, `ui/Player.kt`): reads go through an
+      800 MB on-disk cache (SimpleCache, LRU) over the API's OkHttp client;
+      the load control fetches the whole clip ahead and waits for 8 s in
+      hand after a stall. `Render.watch` = light copy else render, fixed per
+      render so a copy appearing mid-watch does not restart the video.
+      `Media.prefetch` fetches the next two waiting clips once the one on
+      screen has fully arrived (never competing with it).
+    - **Quick review** (`ui/QuickReview.kt`, route `quick-review`, button on
+      the Review tab): vertical pager over the pending queue as it was on
+      opening; plays on arrival; Approve is one tap and moves on, with Undo
+      in the notice (PATCH status back to pending); Skip; note; Ask for
+      fixes. TikTok privacy, when a clip has none, is asked once per quick
+      review (`AppModel.quickPrivacy`). Notices can carry one action button.
+    - Not run on a phone (no emulator here): compile, unit tests and the
+      server path (copy made, served, listed) were checked.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

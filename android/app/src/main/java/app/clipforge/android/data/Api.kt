@@ -78,6 +78,8 @@ class Api(val base: HttpUrl) {
     suspend fun deleteNote(id: String, noteId: String) = send<ReviewAnswer, Unit>("DELETE", "review/$id/notes/$noteId", null).item
     suspend fun requestFix(id: String) = send<ReviewAnswer, Unit>("POST", "review/$id/fix", null).item
     suspend fun approve(id: String) = send<ReviewAnswer, Unit>("POST", "review/$id/approve", null).item
+    /** Back to "pending" (undo an approval) or "archived". */
+    suspend fun setReviewStatus(id: String, status: String) = send<ReviewAnswer, _>("PATCH", "review/$id", StatusBody(status)).item
     suspend fun postReview(id: String, platforms: List<String>, at: String?) = send<ReviewAnswer, _>("POST", "review/$id/post", ReviewPostBody(platforms, at)).item
 
     suspend fun posts() = get<PostList>("social/posts?limit=200").posts

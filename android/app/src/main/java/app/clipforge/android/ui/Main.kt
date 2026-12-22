@@ -107,6 +107,7 @@ fun Main(backdrop: HazeState) {
                             tab(Tab.Calendar) { CalendarScreen(overview) }
                             tab(Tab.Projects) { ProjectsScreen(overview) }
                             tab(Tab.Ranking) { RankingScreen() }
+                            screen("quick-review") { QuickReview(overview) }
                             screen("review/{id}") { ReviewDetail(it.arguments!!.getString("id")!!, overview) }
                             screen("project/{id}") { ProjectScreen(it.arguments!!.getString("id")!!) }
                             screen("clip/{id}") { ClipScreen(it.arguments!!.getString("id")!!, overview) }

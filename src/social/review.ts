@@ -15,6 +15,7 @@ import { prisma } from '@/lib/db';
 import { errors } from '@/lib/errors';
 import { ACTIVE, createPosts, listPosts, type PostDto, type PostTarget } from './service';
 import { PLATFORMS, type Platform } from './types';
+import { lightCopyOf } from '@/services/review-copy';
 
 export interface PlatformText {
   title: string;
@@ -80,7 +81,7 @@ function mergeTexts(old: ReviewTexts | null, change: ReviewTexts | undefined): R
   return out;
 }
 
-function itemDto(row: ItemRow, posts: PostDto[]) {
+function itemDto(row: ItemRow, posts: PostDto[], lightKey: string | null = null) {
   const render = row.clip.renderJobs[0] ?? null;
   const live = posts.filter((p) => ACTIVE.includes(p.status));
   return {
@@ -100,7 +101,8 @@ function itemDto(row: ItemRow, posts: PostDto[]) {
       momentKind: row.clip.momentKind,
       score: row.clip.score?.total ?? null,
     },
-    render: render ? { ...render, ready: render.status === 'COMPLETED' && Boolean(render.outputKey) } : null,
+    /** `lightKey`: a small copy for watching on the phone (services/review-copy.ts), once it is made. */
+    render: render ? { ...render, ready: render.status === 'COMPLETED' && Boolean(render.outputKey), lightKey } : null,
     notes: row.notes.map((n) => ({ id: n.id, atSec: n.atSec, text: n.text, status: n.status, resolution: n.resolution, createdAt: n.createdAt, resolvedAt: n.resolvedAt })),
     /** The live (or last failed) post per platform. */
     posts: Object.fromEntries(PLATFORMS.map((p) => [p, live.find((x) => x.platform === p) ?? posts.find((x) => x.platform === p) ?? null])) as Record<
@@ -114,7 +116,26 @@ function itemDto(row: ItemRow, posts: PostDto[]) {
 export type ReviewItemDto = ReturnType<typeof itemDto>;
 
 async function withPosts(userId: string, rows: ItemRow[]) {
-  return Promise.all(rows.map(async (r) => itemDto(r, await listPosts(userId, { clipId: r.clipId }))));
+  const light = await lightKeys(rows);
+  return Promise.all(rows.map(async (r) => itemDto(r, await listPosts(userId, { clipId: r.clipId }), light.get(r.id) ?? null)));
+}
+
+const WATCH_ORDER: Record<string, number> = { pending: 0, fix_requested: 1, approved: 2 };
+
+/**
+ * The light copies the open items have, asking for the missing ones in the
+ * order the owner will watch them: waiting for review first.
+ */
+async function lightKeys(rows: ItemRow[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const order = rows.filter((r) => r.status in WATCH_ORDER).sort((a, b) => WATCH_ORDER[a.status]! - WATCH_ORDER[b.status]!);
+  for (const row of order) {
+    const render = row.clip.renderJobs[0];
+    if (render?.status !== 'COMPLETED' || !render.outputKey) continue;
+    const key = await lightCopyOf(render.outputKey);
+    if (key) out.set(row.id, key);
+  }
+  return out;
 }
 
 async function owned(userId: string, id: string): Promise<ItemRow> {

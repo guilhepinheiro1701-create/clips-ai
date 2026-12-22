@@ -51,6 +51,10 @@ fun ReviewScreen(o: Overview) {
                     listOf("pending" to label("To review", "pending"), "fix_requested" to label("Fixing", "fix_requested"), "approved" to label("Approved", "approved")),
                     filter,
                 ) { app.reviewFilter = it }
+                val ready = items.count { it.needsOwner && it.render?.file != null }
+                if (filter == "pending" && ready > 0) GlassButton(
+                    "Quick review · $ready", Modifier.fillMaxWidth().padding(top = 12.dp), Look.Solid, Icons.Play,
+                ) { app.quickPrivacy = null; nav.navigate("quick-review") }
             }
         }
         val shown = items.filter { it.status == filter }
@@ -116,7 +120,18 @@ fun ReviewDetail(id: String, o: Overview) {
 
     val sheets = LocalSheets.current
     val file = item.render?.file
-    val player = rememberClipPlayer(remember(file) { file?.let { Footage(api.fileUrl(it)) } })
+    // The light copy when there is one; fixed for this render, so one that appears later does not restart the video.
+    val player = rememberClipPlayer(remember(file) { item.render?.watch?.let { Footage(api.fileUrl(it)) } })
+    // Once this clip is here, fetch the next ones waiting, so opening them is instant.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val settled = player == null || player.loaded >= 100 || player.problem != null
+    LaunchedEffect(id, settled) {
+        if (!settled) return@LaunchedEffect
+        val queue = o.review.orEmpty().filter { it.needsOwner && it.render?.watch != null }
+        val after = queue.dropWhile { it.id != id }.drop(1).ifEmpty { queue.filter { it.id != id } }
+        Media.prefetch(context, after.take(2).mapNotNull { it.render?.watch?.let(api::fileUrl) })
+    }
+    DisposableEffect(Unit) { onDispose { Media.stop() } }
     val tiktok = o.accounts.find { it.platform == "tiktok" }
     val noteHere = {
         player?.exo?.pause()
@@ -259,7 +274,7 @@ private fun NotesPanel(item: ReviewItem, player: ClipPlayer?, keep: (ReviewItem)
 }
 
 @Composable
-private fun ColumnScope.NoteSheet(item: ReviewItem, at: Double?, keep: (ReviewItem) -> Unit) {
+internal fun ColumnScope.NoteSheet(item: ReviewItem, at: Double?, keep: (ReviewItem) -> Unit) {
     val app = LocalApp.current
     val api = LocalApi.current
     val sheets = LocalSheets.current

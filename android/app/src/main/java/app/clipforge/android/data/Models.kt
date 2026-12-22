@@ -37,9 +37,14 @@ import kotlinx.serialization.Serializable
 @Serializable data class Score(val total: Double = 0.0)
 @Serializable data class Render(
     val id: String, val status: String = "", val progress: Double = 0.0, val outputKey: String? = null, val errorMessage: String? = null,
+    /** A small copy made for watching on the phone, once the server has made it. */
+    val lightKey: String? = null,
 ) {
     /** The rendered MP4, once there is one. */
     val file get() = outputKey.takeIf { status == "COMPLETED" }
+
+    /** What to play: the light copy when there is one, which arrives several times faster. */
+    val watch get() = file?.let { lightKey ?: it }
 }
 @Serializable data class Clip(
     val id: String, val projectId: String, val projectName: String = "", val status: String = "DRAFT",
@@ -99,6 +104,7 @@ fun platformName(id: String) = when (id) { "youtube" -> "YouTube"; "tiktok" -> "
 // --- What the app sends -----------------------------------------------------
 
 @Serializable data class TextsBody(val texts: Map<String, PlatformText>)
+@Serializable data class StatusBody(val status: String)
 @Serializable data class NoteBody(val text: String, val atSec: Double? = null)
 @Serializable data class ReviewPostBody(val platforms: List<String>, val scheduleAt: String? = null)
 @Serializable data class PostTarget(

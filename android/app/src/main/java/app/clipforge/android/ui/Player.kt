@@ -44,10 +44,9 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import app.clipforge.android.data.http
 import kotlinx.coroutines.delay
 
 /** What to play: a rendered file, or a stretch of the source video when the clip isn't rendered. */
@@ -63,6 +62,8 @@ class ClipPlayer(val exo: ExoPlayer) {
     var position by mutableLongStateOf(0L); internal set
     var duration by mutableLongStateOf(0L); internal set
     var muted by mutableStateOf(false); private set
+    /** How much of the video has arrived, 0–100. */
+    var loaded by mutableIntStateOf(0); internal set
 
     val seconds get() = position / 1000.0
     val fraction get() = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -77,11 +78,13 @@ class ClipPlayer(val exo: ExoPlayer) {
 
 @OptIn(UnstableApi::class)
 private fun open(context: Context, footage: Footage): ClipPlayer {
-    // The video sits behind Umbrel's login like everything else, so it comes
-    // through the same client as the API: the web view's live cookies, and a
-    // redirect (Umbrel's login page) is an error, never a video.
-    val source = OkHttpDataSource.Factory(http)
-    val exo = ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(source)).build()
+    // Through the same client as the API, kept on the phone as it arrives (Media).
+    val source = Media.source(context)
+    // A clip is short: fetch all of it ahead rather than just enough to start.
+    // After a stall, wait for 8 s in hand before going on, so a slow link
+    // pauses once instead of stuttering every second.
+    val load = DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 180_000, 2_000, 8_000).build()
+    val exo = ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(source)).setLoadControl(load).build()
     val item = MediaItem.Builder().setUri(footage.url)
     if (footage.startSec != null && footage.endSec != null) item.setClippingConfiguration(
         MediaItem.ClippingConfiguration.Builder()
@@ -135,6 +138,7 @@ fun rememberClipPlayer(footage: Footage?): ClipPlayer? {
         var still = 0
         while (true) {
             delay(1000)
+            player.loaded = player.exo.bufferedPercentage
             val stuck = player.problem == null && player.exo.playbackState == Player.STATE_BUFFERING
             val buffered = player.exo.bufferedPosition
             if (!stuck || buffered != last) { still = 0; last = buffered; continue }
@@ -174,7 +178,10 @@ fun PlayerPane(player: ClipPlayer?, poster: String?, modifier: Modifier = Modifi
             Box(Modifier.size(76.dp).clip(Shapes.Pill).background(Color.Black.copy(alpha = 0.42f)).glass(Shapes.Pill), Alignment.Center) {
                 when {
                     player.problem != null -> Icon(Icons.Retry, null, Modifier.size(28.dp))
-                    player.waiting -> Spinner(28.dp)
+                    player.waiting -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Spinner(24.dp)
+                        if (player.loaded in 1..99) Text("${player.loaded}%", style = Type.Caption, color = Ink.Secondary)
+                    }
                     else -> Icon(Icons.Play, null, Modifier.padding(start = 4.dp).size(30.dp))
                 }
             }
