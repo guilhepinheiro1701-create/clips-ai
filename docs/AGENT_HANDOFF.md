@@ -509,6 +509,18 @@ measurements; this is what an agent needs on top of it.
       the sound, not the render. Per-clip switch `editorState.sfxOff`
       ("Sound effects" in the Frame tab). On by default.
 
+16. Phone player (APK 1.2.2, `android/.../ui/Player.kt`). The owner reported
+    Revisão videos spinning forever on Android over Tailscale. Not reproduced
+    here: the server (1.12.3, production build) answers `/api/files` with
+    Range/206, and the review page plays in an emulated Android Chrome; the
+    review items on the real server all have a COMPLETED render. The app now
+    streams through the same OkHttp client as the API (`OkHttpDataSource` over
+    `http`: the web view's live cookies, no redirects followed) instead of
+    `DefaultHttpDataSource` with a cookie copied once, and a load that brings
+    no new byte for 20 s turns into a message with a retry. Errors name the
+    cause (HTTP code, sign-in redirect, missing file, timeout). If it still
+    spins or shows a message, that message is the next clue.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

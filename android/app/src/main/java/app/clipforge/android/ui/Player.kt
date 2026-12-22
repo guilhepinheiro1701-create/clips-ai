@@ -43,10 +43,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import app.clipforge.android.data.Api
+import app.clipforge.android.data.http
 import kotlinx.coroutines.delay
 
 /** What to play: a rendered file, or a stretch of the source video when the clip isn't rendered. */
@@ -75,9 +76,11 @@ class ClipPlayer(val exo: ExoPlayer) {
 }
 
 @OptIn(UnstableApi::class)
-private fun open(context: Context, footage: Footage, api: Api): ClipPlayer {
-    // The video sits behind Umbrel's login like everything else.
-    val source = DefaultHttpDataSource.Factory().setDefaultRequestProperties(mapOf("Cookie" to api.cookieHeader()))
+private fun open(context: Context, footage: Footage): ClipPlayer {
+    // The video sits behind Umbrel's login like everything else, so it comes
+    // through the same client as the API: the web view's live cookies, and a
+    // redirect (Umbrel's login page) is an error, never a video.
+    val source = OkHttpDataSource.Factory(http)
     val exo = ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(source)).build()
     val item = MediaItem.Builder().setUri(footage.url)
     if (footage.startSec != null && footage.endSec != null) item.setClippingConfiguration(
@@ -97,18 +100,52 @@ private fun open(context: Context, footage: Footage, api: Api): ClipPlayer {
                 player.waiting = state == Player.STATE_BUFFERING
                 if (exo.duration != C.TIME_UNSET) player.duration = exo.duration
             }
-            override fun onPlayerError(error: PlaybackException) { player.problem = "This video didn't load. Tap to try again." }
+            override fun onPlayerError(error: PlaybackException) { player.problem = whyNot(error) }
         })
         exo.prepare()
+    }
+}
+
+private const val STALL_SEC = 20
+
+/** What went wrong, in words the owner can act on. */
+@OptIn(UnstableApi::class)
+private fun whyNot(error: PlaybackException): String {
+    val http = generateSequence(error.cause) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
+    return when {
+        http == null && error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "ClipForge took too long to answer. Tap to try again."
+        http == null && error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "ClipForge can't be reached right now. Tap to try again."
+        http == null -> "This video didn't load (${error.errorCodeName}). Tap to try again."
+        http.responseCode in 300..399 -> "Umbrel wants its sign-in again. Sign in, then tap to try again."
+        http.responseCode == 404 -> "The video file isn't on the server any more. Render the clip again."
+        else -> "This video didn't load (HTTP ${http.responseCode}). Tap to try again."
     }
 }
 
 @Composable
 fun rememberClipPlayer(footage: Footage?): ClipPlayer? {
     val context = LocalContext.current
-    val api = LocalApi.current
-    val player = remember(footage) { footage?.let { open(context.applicationContext, it, api) } }
+    val player = remember(footage) { footage?.let { open(context.applicationContext, it) } }
     DisposableEffect(player) { onDispose { player?.exo?.release() } }
+    // A load that stops arriving never ends on its own: the spinner would turn
+    // forever. After [STALL_SEC] with no new byte, say so and offer a retry.
+    LaunchedEffect(player) {
+        if (player == null) return@LaunchedEffect
+        var last = -1L
+        var still = 0
+        while (true) {
+            delay(1000)
+            val stuck = player.problem == null && player.exo.playbackState == Player.STATE_BUFFERING
+            val buffered = player.exo.bufferedPosition
+            if (!stuck || buffered != last) { still = 0; last = buffered; continue }
+            if (++still >= STALL_SEC) {
+                player.exo.stop()
+                player.waiting = false
+                player.problem = "The video stopped arriving from ClipForge (nothing for $STALL_SEC s). Tap to try again."
+                still = 0
+            }
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { player?.exo?.pause() }
     LaunchedEffect(player, player?.playing) {
         while (player?.playing == true) { player.position = player.exo.currentPosition; delay(33) }
