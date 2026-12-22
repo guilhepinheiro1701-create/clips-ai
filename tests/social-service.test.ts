@@ -79,11 +79,23 @@ describe('developer app settings', () => {
       redirectUri: 'http://localhost:8085/clipforge/oauth',
       defaultRedirectUri: 'http://localhost:8085/clipforge/oauth',
       ready: true,
+      sharedApp: null,
     });
     expect((await appConfig('tiktok'))?.clientSecret).toBe('super-secret-value');
     // Changing only the client id keeps the secret.
     await saveConfig('tiktok', { clientId: 'awkey2' });
     expect(await appConfig('tiktok')).toMatchObject({ clientId: 'awkey2', clientSecret: 'super-secret-value' });
+  });
+
+  it('lets Facebook use the Instagram Meta app until it has its own', async () => {
+    expect(await appConfig('facebook')).toBeNull();
+    await saveConfig('instagram', { clientId: 'meta-app', clientSecret: 'meta-secret' });
+    expect(await appConfig('facebook')).toMatchObject({ clientId: 'meta-app', clientSecret: 'meta-secret' });
+    expect((await configView('facebook')).sharedApp).toBe('instagram');
+    // Changing only Facebook's redirect URI keeps the borrowed secret.
+    await saveConfig('facebook', { redirectUri: 'http://localhost:9000/fb' });
+    expect(await appConfig('facebook')).toEqual({ clientId: 'meta-app', clientSecret: 'meta-secret', redirectUri: 'http://localhost:9000/fb' });
+    expect((await configView('facebook')).sharedApp).toBeNull();
   });
 
   it('refuses a redirect URI that is not a URL', async () => {

@@ -674,7 +674,7 @@ measurements; this is what an agent needs on top of it.
     for the owner's Windows PC; on Linux it breaks every download ("Could not
     initialize SSL context", plugin not found). CI overrides
     `org.gradle.jvmargs` on the command line; do the same on any Linux box.
-23. Quick responses (server 1.12.9, APK 1.7.0, versionCode 11), asked by the
+23. Quick responses (released in server 1.13.0 / APK 1.8.0; 1.12.9 was built but never published), asked by the
     owner. Ajustes › Respostas rápidas (`ui/QuickNotes.kt`, `QuickNotesCard`)
     keeps the owner's ready-made fix notes: a balloon title (≤ 40) and the
     note (≤ 2000), at most 40, add / edit / move up / delete, saved at once.
@@ -687,6 +687,26 @@ measurements; this is what an agent needs on top of it.
     repeated ids are dropped). MCP `list_quick_responses` lets Claude read
     them and avoid those problems before `submit_for_review`. The app keeps
     the last list on disk (`Store`, kind `quick-notes`).
+24. Facebook posting (server 1.13.0, APK 1.8.0, versionCode 12), asked by the
+    owner. `src/social/facebook.ts`: Reels on a Facebook Page through the
+    Graph API (`/{page}/video_reels` start → bytes to
+    `rupload.facebook.com/video-upload` → finish with
+    `video_state=PUBLISHED`, then `check()` follows `status` until
+    `publishing_phase` is complete; link from `permalink_url`). 3 to 90 s.
+    Meta does not publish to personal profiles, only Pages: the Page linked
+    to the Instagram account is chosen, else the first with a token. The
+    stored token is the Page token from a long-lived user token, which does
+    not expire (`refresh` returns null). Scopes: pages_show_list,
+    pages_read_engagement, pages_manage_posts, business_management.
+    `appConfig('facebook')` falls back to Instagram's Meta app when Facebook
+    has none of its own (`configView().sharedApp = 'instagram'`), so the
+    owner only adds the Pages permissions to that app and connects. Like
+    Instagram: caption only, no title, no privacy. `PLATFORMS` gained
+    `facebook` on the server, the web (review, compose, post, settings) and
+    the app (`hasTitle()` in `data/Models.kt`). Handle search on Facebook
+    is not possible for apps; `suggest.ts` says so. Not tried against Meta
+    for real (no account here): the first real post is the test, watch
+    `lastError` / the post error if it fails.
 
 ## Open items (in rough order of value)
 

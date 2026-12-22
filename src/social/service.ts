@@ -30,15 +30,17 @@ import { newVerifier } from './pkce';
 import { youtube } from './youtube';
 import { tiktok, creatorInfo, type CreatorInfo } from './tiktok';
 import { instagram } from './instagram';
+import { facebook } from './facebook';
 import { isPlatform, PLATFORMS, type AppConfig, type Connector, type Platform, type Tokens } from './types';
 
-export const CONNECTORS: Record<Platform, Connector> = { youtube, tiktok, instagram };
+export const CONNECTORS: Record<Platform, Connector> = { youtube, tiktok, instagram, facebook };
 
 /** Redirect URIs that need nothing listening (see docs/SOCIAL_POSTING.md). */
 export const DEFAULT_REDIRECT: Record<Platform, string> = {
   youtube: 'http://127.0.0.1:8085/clipforge/oauth',
   tiktok: 'http://localhost:8085/clipforge/oauth',
   instagram: 'http://localhost:8085/clipforge/oauth',
+  facebook: 'http://localhost:8085/clipforge/oauth',
 };
 
 /** What each platform still asks of the owner, shown next to its settings. */
@@ -55,6 +57,11 @@ export const PLATFORM_NOTES: Record<Platform, string[]> = {
   instagram: [
     'Needs an Instagram Business or Creator account linked to a Facebook Page.',
     'A Meta app in development mode works for your own accounts (anyone with a role on the app), with no review.',
+  ],
+  facebook: [
+    'Posts Reels (3 to 90 seconds) to a Facebook Page you manage; Meta does not let apps post to personal profiles.',
+    'Uses the Instagram Meta app when Facebook has none of its own. Add the "Facebook Login for Business" product and its pages_manage_posts permission to that app, then connect.',
+    'In development mode it works for Pages of people with a role on the app, with no review.',
   ],
 };
 
@@ -76,9 +83,16 @@ function openJson<T>(sealed: string | null | undefined): T | null {
   }
 }
 
-export async function appConfig(p: Platform): Promise<AppConfig | null> {
+/** The app saved for this platform itself (no borrowing). */
+async function ownConfig(p: Platform): Promise<Partial<AppConfig> | null> {
   const row = await prisma.appSetting.findUnique({ where: { key: CONFIG_KEY(p) } });
   const cfg = openJson<Partial<AppConfig>>(row?.value);
+  return cfg?.clientId ? cfg : null;
+}
+
+/** Facebook and Instagram are the same kind of Meta app: Facebook uses Instagram's until it has its own. */
+export async function appConfig(p: Platform): Promise<AppConfig | null> {
+  const cfg = (await ownConfig(p)) ?? (p === 'facebook' ? await ownConfig('instagram') : null);
   if (!cfg?.clientId) return null;
   return { clientId: cfg.clientId, clientSecret: cfg.clientSecret ?? '', redirectUri: cfg.redirectUri || DEFAULT_REDIRECT[p] };
 }
@@ -92,12 +106,18 @@ export async function configView(p: Platform) {
     redirectUri: cfg?.redirectUri ?? DEFAULT_REDIRECT[p],
     defaultRedirectUri: DEFAULT_REDIRECT[p],
     ready: Boolean(cfg?.clientId && cfg.clientSecret),
+    /** Facebook running on the Instagram Meta app (nothing saved for Facebook itself). */
+    sharedApp: p === 'facebook' && Boolean(cfg) && !(await ownConfig(p)) ? ('instagram' as const) : null,
   };
 }
 
 /** Change the developer app; an omitted field keeps its value, '' clears it. */
 export async function saveConfig(p: Platform, change: Partial<AppConfig>): Promise<void> {
-  const current = (await appConfig(p)) ?? { clientId: '', clientSecret: '', redirectUri: '' };
+  // Facebook starting from the Instagram app keeps its secret when only the redirect URI changes.
+  const own = (await ownConfig(p)) ?? (p === 'facebook' ? await ownConfig('instagram') : null);
+  const current = own
+    ? { clientId: own.clientId ?? '', clientSecret: own.clientSecret ?? '', redirectUri: own.redirectUri || DEFAULT_REDIRECT[p] }
+    : { clientId: '', clientSecret: '', redirectUri: '' };
   const next = {
     clientId: change.clientId ?? current.clientId,
     clientSecret: change.clientSecret ?? current.clientSecret,

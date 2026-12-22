@@ -24,9 +24,9 @@ import { signedUrl } from '@/lib/client/media';
 import type { ClipDto } from '@/services/clips';
 import type { SocialAccountView, SocialOverview } from '@/features/settings/social-card';
 
-type Platform = 'youtube' | 'tiktok' | 'instagram';
-const PLATFORMS: Platform[] = ['youtube', 'tiktok', 'instagram'];
-const LABEL: Record<Platform, string> = { youtube: 'YouTube Shorts', tiktok: 'TikTok', instagram: 'Instagram Reels' };
+type Platform = 'youtube' | 'tiktok' | 'instagram' | 'facebook';
+const PLATFORMS: Platform[] = ['youtube', 'tiktok', 'instagram', 'facebook'];
+const LABEL: Record<Platform, string> = { youtube: 'YouTube Shorts', tiktok: 'TikTok', instagram: 'Instagram Reels', facebook: 'Facebook Reels' };
 
 interface PostView {
   id: string;
@@ -138,7 +138,7 @@ export function PostView() {
   }, [posts, loadPosts]);
 
   const accounts = useMemo(() => {
-    const by: Record<Platform, SocialAccountView[]> = { youtube: [], tiktok: [], instagram: [] };
+    const by: Record<Platform, SocialAccountView[]> = { youtube: [], tiktok: [], instagram: [], facebook: [] };
     for (const a of social?.accounts ?? []) by[a.platform]?.push(a);
     return by;
   }, [social]);
@@ -199,7 +199,7 @@ export function PostView() {
             title: t.custom && t.title ? t.title : title,
             caption: t.custom && t.caption ? t.caption : caption,
             hashtags,
-            privacy: p === 'instagram' ? null : t.privacy || null,
+            privacy: p === 'instagram' || p === 'facebook' ? null : t.privacy || null,
             options: p === 'youtube' ? { categoryId: t.categoryId } : {},
           };
         }),

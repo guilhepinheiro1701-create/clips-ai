@@ -21,7 +21,7 @@ import { api, describeError } from '@/lib/client/api';
 
 export interface SocialAccountView {
   id: string;
-  platform: 'youtube' | 'tiktok' | 'instagram';
+  platform: 'youtube' | 'tiktok' | 'instagram' | 'facebook';
   name: string;
   handle: string | null;
   avatarUrl?: string | null;
@@ -30,11 +30,11 @@ export interface SocialAccountView {
 }
 
 export interface SocialPlatformView {
-  id: 'youtube' | 'tiktok' | 'instagram';
+  id: 'youtube' | 'tiktok' | 'instagram' | 'facebook';
   label: string;
   scopes: string[];
   notes: string[];
-  config: { clientId: string; hasSecret: boolean; redirectUri: string; defaultRedirectUri: string; ready: boolean };
+  config: { clientId: string; hasSecret: boolean; redirectUri: string; defaultRedirectUri: string; ready: boolean; sharedApp?: 'instagram' | null };
 }
 
 export interface SocialOverview {
@@ -46,6 +46,7 @@ const CONSOLE: Record<SocialPlatformView['id'], { href: string; name: string }> 
   youtube: { href: 'https://console.cloud.google.com/apis/credentials', name: 'Google Cloud console' },
   tiktok: { href: 'https://developers.tiktok.com/apps', name: 'TikTok for Developers' },
   instagram: { href: 'https://developers.facebook.com/apps', name: 'Meta for Developers' },
+  facebook: { href: 'https://developers.facebook.com/apps', name: 'Meta for Developers' },
 };
 
 function PlatformSection({ platform, accounts, onChange }: { platform: SocialPlatformView; accounts: SocialAccountView[]; onChange: () => void }) {
@@ -133,13 +134,19 @@ function PlatformSection({ platform, accounts, onChange }: { platform: SocialPla
           <li key={n}>{n}</li>
         ))}
       </ul>
+      {platform.config.sharedApp === 'instagram' && (
+        <p className="text-xs text-muted-foreground">
+          Using the Instagram Meta app below. Add the Facebook Login for Business permissions to it, register the same redirect URI, then Connect. Save
+          other values here only to use a different Meta app for Facebook.
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
-          <Label htmlFor={`${platform.id}-id`}>{platform.id === 'tiktok' ? 'Client key' : platform.id === 'instagram' ? 'App ID' : 'Client ID'}</Label>
+          <Label htmlFor={`${platform.id}-id`}>{platform.id === 'tiktok' ? 'Client key' : platform.id === 'instagram' || platform.id === 'facebook' ? 'App ID' : 'Client ID'}</Label>
           <Input id={`${platform.id}-id`} value={clientId} onChange={(e) => setClientId(e.target.value)} autoComplete="off" />
         </div>
         <div className="space-y-1">
-          <Label htmlFor={`${platform.id}-secret`}>{platform.id === 'instagram' ? 'App secret' : 'Client secret'}</Label>
+          <Label htmlFor={`${platform.id}-secret`}>{platform.id === 'instagram' || platform.id === 'facebook' ? 'App secret' : 'Client secret'}</Label>
           <Input
             id={`${platform.id}-secret`}
             type="password"

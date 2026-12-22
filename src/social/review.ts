@@ -266,7 +266,7 @@ export async function postFromReview(userId: string, id: string, input: { platfo
       title: t?.title || row.clip.title,
       caption: t?.caption ?? row.clip.description ?? '',
       hashtags: t?.hashtags ?? row.clip.hashtags,
-      privacy: p === 'instagram' ? null : (t?.privacy ?? (p === 'youtube' ? 'public' : null)),
+      privacy: p === 'instagram' || p === 'facebook' ? null : (t?.privacy ?? (p === 'youtube' ? 'public' : null)),
       options: p === 'youtube' && t?.categoryId ? { categoryId: t.categoryId } : {},
     };
   });

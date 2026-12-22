@@ -346,10 +346,10 @@ private fun TextsPanel(item: ReviewItem, accounts: List<Account>, keep: (ReviewI
     }) {
         Segments(PLATFORMS.map { it to platformName(it) }, platform) { platform = it }
         Column(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(8.dp)) {
-            if (platform != "instagram" && text.title.isNotBlank()) Text(text.title, style = Type.Headline)
+            if (hasTitle(platform) && text.title.isNotBlank()) Text(text.title, style = Type.Headline)
             if (text.caption.isNotBlank()) LongText(text.caption)
             if (text.hashtags.isNotEmpty()) Text(text.hashtags.joinToString(" ") { "#$it" }, style = Type.Subhead, color = Ink.Secondary)
-            if (platform != "instagram") Text("Visível para: ${text.privacy?.let(::privacyName) ?: "ainda não escolhido"}", style = Type.Footnote, color = if (text.privacy == null) Ink.Warn else Ink.Tertiary)
+            if (hasTitle(platform)) Text("Visível para: ${text.privacy?.let(::privacyName) ?: "ainda não escolhido"}", style = Type.Footnote, color = if (text.privacy == null) Ink.Warn else Ink.Tertiary)
         }
     }
 }
@@ -366,7 +366,7 @@ private fun ColumnScope.TextSheet(item: ReviewItem, platform: String, accounts: 
     var privacy by remember { mutableStateOf(before.privacy) }
     var busy by remember { mutableStateOf(false) }
     val sentences = KeyboardOptions(KeyboardCapitalization.Sentences)
-    if (platform != "instagram") Field(title, "Título", keyboard = sentences) { title = it.take(100) }
+    if (hasTitle(platform)) Field(title, "Título", keyboard = sentences) { title = it.take(100) }
     Field(caption, if (platform == "youtube") "Descrição" else "Legenda", lines = 4, keyboard = sentences) { caption = it.take(2200) }
     Field(tags, "Hashtags", hint = "#gaming #shorts") { tags = it }
     if (platform == "youtube") {

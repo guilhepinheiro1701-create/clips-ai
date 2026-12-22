@@ -14,7 +14,7 @@ import { Input, Textarea } from '@/components/ui/input';
 import { api } from '@/lib/client/api';
 import { cn } from '@/lib/utils';
 
-export type Platform = 'youtube' | 'tiktok' | 'instagram';
+export type Platform = 'youtube' | 'tiktok' | 'instagram' | 'facebook';
 type Kind = 'hashtag' | 'mention';
 
 export interface HashtagSuggestion {
@@ -47,7 +47,7 @@ export interface HandleRow {
 type Suggestion = { kind: 'hashtag'; s: HashtagSuggestion } | { kind: 'mention'; s: MentionSuggestion };
 
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
-const NETWORK: Record<Platform, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' };
+const NETWORK: Record<Platform, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook' };
 
 /** Suggestions for what is being typed, a little after the last key. */
 function useSuggestions(platform: Platform, kind: Kind | null, q: string) {
@@ -436,8 +436,9 @@ const ONLY_ON: Record<Platform, RegExp> = {
   youtube: /^shorts/i,
   tiktok: /^(fyp|foryou|foryoupage|fy|paravoce|pravoce|tiktok)/i,
   instagram: /^(reels|instagram|insta)/i,
+  facebook: /^(facebook|fb)/i,
 };
-const HOME_TAG: Record<Platform, string> = { youtube: 'shorts', tiktok: 'fyp', instagram: 'reels' };
+const HOME_TAG: Record<Platform, string> = { youtube: 'shorts', tiktok: 'fyp', instagram: 'reels', facebook: 'reels' };
 
 /**
  * The draft for another network: each @ becomes the same creator's @ there
@@ -483,7 +484,7 @@ export function HandleDirectory({ rows, onChanged }: { rows: HandleRow[]; onChan
     if (h) await api.post('/api/social/handles', { platform, handle: h, name }).catch(() => {});
     onChanged();
   };
-  const networks: Platform[] = ['youtube', 'tiktok', 'instagram'];
+  const networks: Platform[] = ['youtube', 'tiktok', 'instagram', 'facebook'];
   return (
     <div className="space-y-2 text-sm">
       <p className="text-xs text-muted-foreground">

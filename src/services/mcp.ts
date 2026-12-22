@@ -403,7 +403,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj(
       {
         clip_id: str('Clip id (it must have a finished render).'),
-        platforms: { type: 'array', items: { type: 'string', enum: ['youtube', 'tiktok', 'instagram'] }, description: 'Where to post.' },
+        platforms: { type: 'array', items: { type: 'string', enum: ['youtube', 'tiktok', 'instagram', 'facebook'] }, description: 'Where to post.' },
         title: str('Title (YouTube title, max 100 characters; used as caption elsewhere when caption is empty).'),
         caption: str('Caption / description.'),
         hashtags: { type: 'array', items: { type: 'string' }, description: 'Hashtags, with or without #.' },
@@ -456,7 +456,7 @@ export const TOOLS: Tool[] = [
         texts: {
           type: 'object',
           description:
-            'Per platform: { "youtube": { "title", "caption", "hashtags": [], "privacy": "public", "categoryId": "20" }, "tiktok": { "title", "caption", "hashtags": [] }, "instagram": { "caption", "hashtags": [] } }. Leave TikTok privacy to the owner.',
+            'Per platform: { "youtube": { "title", "caption", "hashtags": [], "privacy": "public", "categoryId": "20" }, "tiktok": { "title", "caption", "hashtags": [] }, "instagram": { "caption", "hashtags": [] }, "facebook": { "caption", "hashtags": [] } }. Facebook Reels: 3 to 90 seconds, posted to the owner\'s Facebook Page. Leave TikTok privacy to the owner.',
         },
         message: str('Optional note to the owner about the clip or the fix you made.'),
       },
@@ -514,7 +514,7 @@ export const TOOLS: Tool[] = [
             type: 'object',
             properties: {
               name: { type: 'string', description: 'Creator name, the same on every network, e.g. "Aculturados".' },
-              platform: { type: 'string', enum: ['youtube', 'tiktok', 'instagram'] },
+              platform: { type: 'string', enum: ['youtube', 'tiktok', 'instagram', 'facebook'] },
               handle: { type: 'string', description: 'The @ on that network, with or without @.' },
             },
             required: ['name', 'platform', 'handle'],
@@ -547,7 +547,7 @@ export const TOOLS: Tool[] = [
       {
         review_id: str('Review item id (list_review_items with status "approved").'),
         schedule_at: str('ISO 8601 time with offset, e.g. 2026-12-09T18:00:00-03:00.'),
-        platforms: { type: 'array', items: { type: 'string', enum: ['youtube', 'tiktok', 'instagram'] }, description: 'Optional; default: all that are left.' },
+        platforms: { type: 'array', items: { type: 'string', enum: ['youtube', 'tiktok', 'instagram', 'facebook'] }, description: 'Optional; default: all that are left.' },
       },
       ['review_id', 'schedule_at'],
     ),

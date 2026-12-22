@@ -14,7 +14,7 @@ import { campaignByName } from '@/features/plan/plan-posts';
 import { cn } from '@/lib/utils';
 import type { Platform } from './types';
 
-const HOME_TAG: Record<Platform, string> = { youtube: 'shorts', tiktok: 'fyp', instagram: 'reels' };
+const HOME_TAG: Record<Platform, string> = { youtube: 'shorts', tiktok: 'fyp', instagram: 'reels', facebook: 'reels' };
 const CTAS = ['Concorda? Comenta aí 👇', 'Marca quem precisa ver isso', 'Quer a parte 2? 👀'];
 /** Titles past this get cut off on the Shorts shelf. */
 const SHORT_TITLE = 60;

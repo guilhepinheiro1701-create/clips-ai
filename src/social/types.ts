@@ -5,7 +5,7 @@
  * the database; src/social/service.ts owns accounts, posts and scheduling.
  */
 
-export const PLATFORMS = ['youtube', 'tiktok', 'instagram'] as const;
+export const PLATFORMS = ['youtube', 'tiktok', 'instagram', 'facebook'] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export const isPlatform = (v: unknown): v is Platform => PLATFORMS.includes(v as Platform);

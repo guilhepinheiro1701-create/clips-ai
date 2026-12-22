@@ -28,6 +28,7 @@ const POPULAR: Record<Platform, string[]> = {
   youtube: ['shorts', 'shortsfeed', 'shortsviral', 'shortsvideo', 'viral', 'cortes', 'cortesdelive', 'gaming', 'gameplay', 'humor'],
   tiktok: ['fyp', 'foryou', 'paravoce', 'viral', 'fy', 'foryoupage', 'cortes', 'humor', 'gaming', 'meme'],
   instagram: ['reels', 'reelsinstagram', 'reelsbrasil', 'viral', 'explore', 'cortes', 'humor', 'memes', 'gaming', 'instagood'],
+  facebook: ['reels', 'facebookreels', 'reelsfb', 'viral', 'cortes', 'humor', 'memes', 'gaming', 'video', 'brasil'],
 };
 
 const TAG_IN_TEXT = /(?:^|[^\w&])#([\p{L}\p{N}_]{1,100})/gu;
@@ -92,7 +93,7 @@ export interface HashtagSuggestion {
   from?: Platform;
 }
 
-const others = (p: Platform) => (['youtube', 'tiktok', 'instagram'] as const).filter((x) => x !== p);
+const others = (p: Platform) => (['youtube', 'tiktok', 'instagram', 'facebook'] as const).filter((x) => x !== p);
 
 export async function suggestHashtags(userId: string, platform: Platform, query: string, limit = 8): Promise<HashtagSuggestion[]> {
   const q = norm(query);
@@ -122,6 +123,7 @@ const ONLY_HOME: Record<Platform, RegExp> = {
   youtube: /^shorts/,
   tiktok: /^(fyp|foryou|foryoupage|fy|paravoce|pravoce|tiktok)/,
   instagram: /^(reels|instagram|insta)/,
+  facebook: /^(facebook|fb)/,
 };
 
 export interface MentionSuggestion {
@@ -145,7 +147,7 @@ type Found = Omit<MentionSuggestion, 'uses' | 'elsewhere'>;
 const LIVE_TTL_MS = 6 * 3600 * 1000;
 const live = new Map<string, { at: number; items: Found[]; note: string | null }>();
 
-const NAME: Record<Platform, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' };
+const NAME: Record<Platform, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook' };
 const HANDLE = /^[A-Za-z0-9._]{2,30}$/;
 
 /** The network's own lookup, with a note saying why it found nothing (or could not look). */
@@ -156,6 +158,7 @@ async function liveLookup(
   directory: Array<{ handle: string; name: string }>,
 ): Promise<{ items: Found[]; note: string | null }> {
   if (q.length < (platform === 'youtube' ? 3 : 2)) return { items: [], note: null };
+  if (platform === 'facebook') return { items: [], note: 'O Facebook não deixa apps procurarem perfis: use o @ que você já conhece.' };
   const key = `${userId}:${platform}:${q}`;
   const hit = live.get(key);
   if (hit && Date.now() - hit.at < LIVE_TTL_MS) return hit;

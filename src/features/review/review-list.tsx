@@ -7,7 +7,7 @@
  * at the 100 most recent), so every change is instant and needs no request.
  */
 import { AnimatePresence, motion } from 'motion/react';
-import { Film, Instagram, MessageSquareWarning, Music2, Search, X, Youtube } from 'lucide-react';
+import { Facebook, Film, Instagram, MessageSquareWarning, Music2, Search, X, Youtube } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -33,6 +33,7 @@ export const PLATFORM_ICON: Record<Platform, React.ComponentType<{ className?: s
   youtube: Youtube,
   tiktok: Music2,
   instagram: Instagram,
+  facebook: Facebook,
 };
 
 export type StatusFilter = 'open' | ReviewStatus | 'all';

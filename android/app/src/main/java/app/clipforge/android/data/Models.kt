@@ -57,7 +57,9 @@ import kotlinx.serialization.Serializable
 
 // --- Review and posting -----------------------------------------------------
 
-val PLATFORMS = listOf("youtube", "tiktok", "instagram")
+val PLATFORMS = listOf("youtube", "tiktok", "instagram", "facebook")
+/** Reels-only networks: no title, no privacy choice (always public). */
+fun hasTitle(platform: String) = platform == "youtube" || platform == "tiktok"
 fun platformName(id: String) = when (id.lowercase()) {
     "youtube" -> "YouTube"; "tiktok" -> "TikTok"; "instagram" -> "Instagram"; "kwai" -> "Kwai"; "facebook" -> "Facebook"
     "xcom", "x", "twitter" -> "X"; "other", "" -> "Outro"; else -> id.replaceFirstChar { it.uppercase() }
