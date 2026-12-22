@@ -60,11 +60,11 @@ class PostPlan(
 fun parseTags(text: String) = text.split(Regex("[\\s,]+")).map { it.trimStart('#') }.filter { it.isNotEmpty() }.distinct().take(30)
 
 fun privacyName(id: String) = when (id) {
-    "public", "PUBLIC_TO_EVERYONE" -> "Everyone"
-    "unlisted" -> "People with the link"
-    "private", "SELF_ONLY" -> "Only me"
-    "MUTUAL_FOLLOW_FRIENDS" -> "Friends"
-    "FOLLOWER_OF_CREATOR" -> "Followers"
+    "public", "PUBLIC_TO_EVERYONE" -> "Todos"
+    "unlisted" -> "Quem tem o link"
+    "private", "SELF_ONLY" -> "Só eu"
+    "MUTUAL_FOLLOW_FRIENDS" -> "Amigos"
+    "FOLLOWER_OF_CREATOR" -> "Seguidores"
     else -> id
 }
 
@@ -79,9 +79,9 @@ fun TikTokPrivacy(account: Account, selected: String?, onSelect: (String) -> Uni
     var options by remember { mutableStateOf<List<String>?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(account.id) { app.attempt({ problem = it }) { options = api.tiktokPrivacy(account.id) } }
-    FieldLabel("Who can see it on TikTok")
+    FieldLabel("Quem pode ver no TikTok")
     when {
-        problem != null -> Text("TikTok's options didn't load: $problem", Modifier.padding(horizontal = 16.dp), style = Type.Footnote, color = Ink.Warn)
+        problem != null -> Text("As opções do TikTok não carregaram: $problem", Modifier.padding(horizontal = 16.dp), style = Type.Footnote, color = Ink.Warn)
         options == null -> Box(Modifier.height(44.dp).padding(start = 16.dp), Alignment.CenterStart) { Spinner() }
         else -> ChipRow { options!!.forEach { Chip(privacyName(it), selected == it) { onSelect(it) } } }
     }
@@ -95,11 +95,11 @@ fun ColumnScope.Schedule(plan: PostPlan) {
     val open = PLATFORMS.filter { p -> p !in plan.taken && accounts.any { it.platform == p } }
     if (open.isEmpty()) {
         Text(
-            if (accounts.isEmpty()) "No posting accounts are connected. Connect them in ClipForge on a computer, under Settings."
-            else "This video is already posted or scheduled on every connected account.",
+            if (accounts.isEmpty()) "Nenhuma conta para postar está conectada. Conecte no ClipForge pelo computador, em Configurações."
+            else "Este vídeo já está postado ou agendado em todas as contas conectadas.",
             Modifier.padding(horizontal = 4.dp), color = Ink.Secondary,
         )
-        GlassButton("Done", Modifier.fillMaxWidth()) { sheets.hide() }
+        GlassButton("Pronto", Modifier.fillMaxWidth()) { sheets.hide() }
         return
     }
 
@@ -115,31 +115,31 @@ fun ColumnScope.Schedule(plan: PostPlan) {
     var time by remember { mutableStateOf(LocalTime.of(start.hour, 0)) }
     var busy by remember { mutableStateOf(false) }
 
-    FieldLabel("Where")
+    FieldLabel("Onde")
     ChipRow {
         open.forEach { p -> Chip(platformName(p), p in platforms) { platforms = if (p in platforms) platforms - p else platforms + p } }
     }
     if (plan.taken.isNotEmpty()) Text(
-        "Already posted or scheduled on ${PLATFORMS.filter { it in plan.taken }.joinToString(" and ", transform = ::platformName)}.",
+        "Já postado ou agendado no ${PLATFORMS.filter { it in plan.taken }.joinToString(" and ", transform = ::platformName)}.",
         Modifier.padding(horizontal = 16.dp), style = Type.Footnote, color = Ink.Tertiary,
     )
     if (plan.editable) {
         val sentences = KeyboardOptions(KeyboardCapitalization.Sentences)
-        Field(title, "Title", keyboard = sentences) { title = it.take(100) }
-        Field(caption, "Caption", lines = 3, keyboard = sentences) { caption = it.take(2200) }
+        Field(title, "Título", keyboard = sentences) { title = it.take(100) }
+        Field(caption, "Legenda", lines = 3, keyboard = sentences) { caption = it.take(2200) }
         Field(tags, "Hashtags", hint = "#gaming #shorts") { tags = it }
     }
     val tiktok = accounts.find { it.platform == "tiktok" }
     if (tiktok != null && "tiktok" in platforms) {
         TikTokPrivacy(tiktok, privacy) { privacy = it }
         Text(
-            "ClipForge's TikTok posts arrive as drafts in your TikTok inbox. You publish them from there.",
+            "Os posts do ClipForge no TikTok chegam como rascunhos na sua caixa de entrada do TikTok. Você publica de lá.",
             Modifier.padding(horizontal = 16.dp), style = Type.Footnote, color = Ink.Tertiary,
         )
     }
 
-    FieldLabel("When")
-    Segments(listOf(true to "At a time", false to "Now"), later) { later = it }
+    FieldLabel("Quando")
+    Segments(listOf(true to "Num horário", false to "Agora"), later) { later = it }
     AnimatedVisibility(later) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             var month by remember { mutableStateOf(YearMonth.from(day)) }
@@ -153,19 +153,19 @@ fun ColumnScope.Schedule(plan: PostPlan) {
 
     val at = day.atTime(time).atZone(ZoneId.systemDefault()).toInstant()
     val missing = when {
-        platforms.isEmpty() -> "Choose where to post"
-        "tiktok" in platforms && privacy == null -> "Choose who sees it on TikTok"
-        plan.editable && "youtube" in platforms && title.isBlank() -> "YouTube needs a title"
-        later && at.isBefore(Instant.now()) -> "That time has passed"
+        platforms.isEmpty() -> "Escolha onde postar"
+        "tiktok" in platforms && privacy == null -> "Escolha quem vê no TikTok"
+        plan.editable && "youtube" in platforms && title.isBlank() -> "O YouTube precisa de título"
+        later && at.isBefore(Instant.now()) -> "Esse horário já passou"
         else -> null
     }
     Spacer(Modifier.height(4.dp))
     GlassButton(
-        missing ?: if (later) "Schedule for ${at.dayAndTime()}" else "Post now on ${if (platforms.size == 1) platformName(platforms.first()) else count(platforms.size, "platform")}",
+        missing ?: if (later) "Agendar para ${at.dayAndTime()}" else "Postar agora no ${if (platforms.size == 1) platformName(platforms.first()) else count(platforms.size, "plataforma")}",
         Modifier.fillMaxWidth(), Look.Solid, enabled = missing == null, busy = busy,
     ) {
         busy = true
-        app.act(if (later) "Scheduled for ${at.dayAndTime()}" else "Posting now") {
+        app.act(if (later) "Agendado para ${at.dayAndTime()}" else "Postando agora") {
             try {
                 val texts = plan.texts.mapValues { (p, t) ->
                     (if (plan.editable) t.copy(title = title.trim(), caption = caption.trim(), hashtags = parseTags(tags)) else t)
@@ -183,13 +183,13 @@ fun ColumnScope.Schedule(plan: PostPlan) {
 @Composable
 fun MonthHeader(month: YearMonth, modifier: Modifier = Modifier, earliest: YearMonth? = null, onMonth: (YearMonth) -> Unit) {
     Row(modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(month.format(english("MMMM yyyy")), Modifier.weight(1f), style = Type.Headline)
+        Text(month.format(ptBr("MMMM yyyy")), Modifier.weight(1f), style = Type.Headline)
         @Composable fun step(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, by: Long, on: Boolean = true) =
             Box(Modifier.pressable(on, label, sink = 0.88f) { onMonth(month.plusMonths(by)) }.size(48.dp), Alignment.Center) {
                 Icon(icon, label, Modifier.size(21.dp), if (on) Ink.Primary else Ink.Primary.copy(alpha = 0.2f))
             }
-        step(Icons.Back, "Previous month", -1, earliest == null || month > earliest)
-        step(Icons.Forward, "Next month", 1)
+        step(Icons.Back, "Mês anterior", -1, earliest == null || month > earliest)
+        step(Icons.Forward, "Próximo mês", 1)
     }
 }
 
@@ -216,7 +216,7 @@ fun MonthGrid(month: YearMonth, selected: LocalDate, marks: Map<LocalDate, List<
                     Box(
                         Modifier.weight(1f).pressable(usable, sink = 0.9f) { onSelect(day) }.semantics {
                             this.selected = on
-                            contentDescription = day.format(english("EEEE d MMMM")) + if (dots.isEmpty()) "" else ", ${count(dots.size, "post")}"
+                            contentDescription = day.format(ptBr("EEEE, d 'de' MMMM")) + if (dots.isEmpty()) "" else ", ${count(dots.size, "post")}"
                         }.height(48.dp),
                         Alignment.Center,
                     ) {
@@ -245,9 +245,9 @@ private fun TimeWheels(time: LocalTime, onTime: (LocalTime) -> Unit) {
     Box(Modifier.fillMaxWidth().well(Shapes.Pane), Alignment.Center) {
         Box(Modifier.width(220.dp).height(Notch).clip(Shapes.Small).background(Color.White.copy(alpha = 0.12f)))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Wheel("Hour", 24, 1, time.hour) { onTime(time.withHour(it)) }
+            Wheel("Hora", 24, 1, time.hour) { onTime(time.withHour(it)) }
             Text(":", style = Type.Title)
-            Wheel("Minute", 12, 5, time.minute / 5) { onTime(time.withMinute(it * 5)) }
+            Wheel("Minuto", 12, 5, time.minute / 5) { onTime(time.withMinute(it * 5)) }
         }
     }
 }

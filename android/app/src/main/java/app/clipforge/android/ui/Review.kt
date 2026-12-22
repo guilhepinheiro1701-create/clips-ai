@@ -45,15 +45,15 @@ fun ReviewScreen(o: Overview) {
     ) {
         item("head", { GridItemSpan(maxLineSpan) }) {
             Column {
-                LargeTitle("Review")
+                LargeTitle("Revisão")
                 fun label(name: String, status: String) = items.count { it.status == status }.let { if (it > 0) "$name  $it" else name }
                 Segments(
-                    listOf("pending" to label("To review", "pending"), "fix_requested" to label("Fixing", "fix_requested"), "approved" to label("Approved", "approved")),
+                    listOf("pending" to label("Para revisar", "pending"), "fix_requested" to label("Ajustando", "fix_requested"), "approved" to label("Aprovados", "approved")),
                     filter,
                 ) { app.reviewFilter = it }
                 val ready = items.count { it.needsOwner && it.render?.file != null }
                 if (filter == "pending" && ready > 0) GlassButton(
-                    "Quick review · $ready", Modifier.fillMaxWidth().padding(top = 12.dp), Look.Solid, Icons.Play,
+                    "Revisão rápida · $ready", Modifier.fillMaxWidth().padding(top = 12.dp), Look.Solid, Icons.Play,
                 ) { app.quickPrivacy = null; nav.navigate("quick-review") }
             }
         }
@@ -61,9 +61,9 @@ fun ReviewScreen(o: Overview) {
         if (o.review == null) item("load", { GridItemSpan(maxLineSpan) }) { Loading(o.problem) { app.act { app.refresh() } } }
         else if (shown.isEmpty()) item("none-$filter", { GridItemSpan(maxLineSpan) }) {
             when (filter) {
-                "pending" -> Empty(Icons.Check, "All caught up", "When Claude finishes an edit, it lands here for you to watch.")
-                "fix_requested" -> Empty(Icons.Wand, "Nothing being fixed", "Clips you send back with notes wait here until Claude has fixed them.")
-                else -> Empty(Icons.Send, "Nothing approved yet", "Clips you approve wait here until they are posted.")
+                "pending" -> Empty(Icons.Check, "Tudo em dia", "Quando o Claude termina uma edição, ela chega aqui para você assistir.")
+                "fix_requested" -> Empty(Icons.Wand, "Nada em ajuste", "Os clipes que você devolve com notas esperam aqui até o Claude ajustar.")
+                else -> Empty(Icons.Send, "Nada aprovado ainda", "Os clipes que você aprova esperam aqui até serem postados.")
             }
         }
         items(shown, { it.id }) { item -> ReviewCard(item) { nav.navigate("review/${item.id}") } }
@@ -72,7 +72,7 @@ fun ReviewScreen(o: Overview) {
 
 @Composable
 private fun ReviewCard(item: ReviewItem, onOpen: () -> Unit) {
-    Column(Modifier.pressable(label = "Open", onClick = onOpen), Arrangement.spacedBy(9.dp)) {
+    Column(Modifier.pressable(label = "Abrir", onClick = onOpen), Arrangement.spacedBy(9.dp)) {
         Box {
             Poster(item.clip.thumbnailKey, Modifier.fillMaxWidth().aspectRatio(9f / 16f).shared("review-${item.id}"))
             Text(
@@ -82,7 +82,7 @@ private fun ReviewCard(item: ReviewItem, onOpen: () -> Unit) {
             )
         }
         Column(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(4.dp)) {
-            Text(item.clip.title.ifBlank { "Untitled clip" }, style = Type.Subhead, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(item.clip.title.ifBlank { "Clipe sem título" }, style = Type.Subhead, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val (word, color) = item.standing
             Status(word, color)
         }
@@ -93,13 +93,13 @@ private val ReviewItem.standing: Pair<String, Color>
     get() {
         val post = posts.values.filterNotNull().firstOrNull { it.isLive }
         return when {
-            render?.status == "FAILED" -> "Render failed" to Ink.Bad
-            render?.file == null -> (if ((render?.progress ?: 0.0) > 0) "Rendering ${render!!.progress.toInt()}%" else "Waiting for render") to Ink.Cyan
-            status == "fix_requested" -> count(openNotes.size, "note") + " to fix" to Ink.Warn
+            render?.status == "FAILED" -> "Falha ao renderizar" to Ink.Bad
+            render?.file == null -> (if ((render?.progress ?: 0.0) > 0) "Renderizando ${render!!.progress.toInt()}%" else "Esperando renderizar") to Ink.Cyan
+            status == "fix_requested" -> count(openNotes.size, "nota") + " para ajustar" to Ink.Warn
             post != null -> post.label to post.color
-            status == "approved" -> "Waiting for a time" to Ink.Good
-            openNotes.isNotEmpty() -> count(openNotes.size, "open note") to Ink.Warn
-            else -> "Ready to watch" to Ink.Violet
+            status == "approved" -> "Esperando horário" to Ink.Good
+            openNotes.isNotEmpty() -> count(openNotes.size, "nota aberta", "notas abertas") to Ink.Warn
+            else -> "Pronto para assistir" to Ink.Violet
         }
     }
 
@@ -135,41 +135,41 @@ fun ReviewDetail(id: String, o: Overview) {
     val tiktok = o.accounts.find { it.platform == "tiktok" }
     val noteHere = {
         player?.exo?.pause()
-        sheets.show("Add a note") { NoteSheet(item, player?.seconds?.takeIf { player.drawn }, keep) }
+        sheets.show("Adicionar nota") { NoteSheet(item, player?.seconds?.takeIf { player.drawn }, keep) }
     }
 
     DetailFrame(Accent.of(item.clip.projectId), {
         when {
             item.status == "fix_requested" -> Row(Modifier.weight(1f).floatingGlass(LocalBackdrop.current, Shapes.Pane).padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Icon(Icons.Wand, null, Modifier.size(20.dp), Ink.Warn)
-                Text("Claude has your notes. The clip comes back here fixed.", style = Type.Subhead)
+                Text("O Claude está com suas notas. O clipe volta aqui ajustado.", style = Type.Subhead)
             }
-            item.status == "approved" -> GlassButton("Choose a time to post", Modifier.weight(1f), Look.Solid, Icons.Clock, enabled = file != null) {
-                sheets.show("Post this clip") { Schedule(item.plan(api, keep)) }
+            item.status == "approved" -> GlassButton("Escolher horário para postar", Modifier.weight(1f), Look.Solid, Icons.Clock, enabled = file != null) {
+                sheets.show("Postar este clipe") { Schedule(item.plan(api, keep)) }
             }
             else -> {
-                if (item.openNotes.isNotEmpty()) GlassButton("Ask for fixes", Modifier.weight(1f), Look.Solid, Icons.Wand) {
-                    sheets.confirm("Send back to Claude?", "Claude gets your ${count(item.openNotes.size, "note")}, fixes the clip and puts it back here.", "Ask for fixes") {
-                        app.act("Sent to Claude") { keep(api.requestFix(item.id)) }
+                if (item.openNotes.isNotEmpty()) GlassButton("Pedir ajustes", Modifier.weight(1f), Look.Solid, Icons.Wand) {
+                    sheets.confirm("Devolver ao Claude?", "O Claude recebe suas ${count(item.openNotes.size, "nota")}, ajusta o clipe e devolve aqui.", "Pedir ajustes") {
+                        app.act("Enviado ao Claude") { keep(api.requestFix(item.id)) }
                     }
-                } else GlassButton("Approve", Modifier.weight(1f), Look.Solid, Icons.Check, enabled = file != null) {
+                } else GlassButton("Aprovar", Modifier.weight(1f), Look.Solid, Icons.Check, enabled = file != null) {
                     player?.exo?.pause()
-                    sheets.show("Approve this clip?") { ApproveSheet(item, tiktok, keep) }
+                    sheets.show("Aprovar este clipe?") { ApproveSheet(item, tiktok, keep) }
                 }
-                RoundButton(Icons.Note, "Add a note", tint = LocalAccent.current.light, size = 56.dp, floating = true, onClick = noteHere)
+                RoundButton(Icons.Note, "Adicionar nota", tint = LocalAccent.current.light, size = 56.dp, floating = true, onClick = noteHere)
             }
         }
     }) {
         PlayerPane(player, item.clip.thumbnailKey, Modifier.fillMaxWidth(0.72f).widthIn(max = 420.dp).aspectRatio(9f / 16f).shared("review-${item.id}", Shapes.Pane))
         val (word, color) = item.standing
-        Heading(item.clip.title.ifBlank { "Untitled clip" }, item.clip.projectName) { Tag(word, color) }
-        item.message?.takeIf { it.isNotBlank() }?.let { Panel("From Claude") { LongText(it) } }
+        Heading(item.clip.title.ifBlank { "Clipe sem título" }, item.clip.projectName) { Tag(word, color) }
+        item.message?.takeIf { it.isNotBlank() }?.let { Panel("Do Claude") { LongText(it) } }
         NotesPanel(item, player, keep)
         TextsPanel(item, o.accounts, keep)
         PostsPanel(item.posts.values.filterNotNull())
-        if (item.status == "pending" && item.openNotes.isEmpty() && file != null) GlassButton("Choose the time yourself", Modifier.fillMaxWidth(), icon = Icons.Clock) {
+        if (item.status == "pending" && item.openNotes.isEmpty() && file != null) GlassButton("Escolher o horário você mesmo", Modifier.fillMaxWidth(), icon = Icons.Clock) {
             player?.exo?.pause()
-            sheets.show("Post this clip") { Schedule(item.plan(api, keep)) }
+            sheets.show("Postar este clipe") { Schedule(item.plan(api, keep)) }
         }
     }
 }
@@ -201,7 +201,7 @@ fun DetailFrame(
         )
         CompositionLocalProvider(LocalBackdrop provides under) {
             Row(Modifier.statusBarsPadding().fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), Arrangement.SpaceBetween) {
-                RoundButton(Icons.Back, "Back", floating = true) { nav.back() }
+                RoundButton(Icons.Back, "Voltar", floating = true) { nav.back() }
                 corner()
             }
             if (actions != null) Row(
@@ -240,10 +240,10 @@ fun LongText(text: String) {
     var open by remember(text) { mutableStateOf(false) }
     var cut by remember(text) { mutableStateOf(false) }
     Text(
-        text, if (cut || open) Modifier.pressable(sink = 1f, label = if (open) "Show less" else "Show all") { open = !open } else Modifier,
+        text, if (cut || open) Modifier.pressable(sink = 1f, label = if (open) "Mostrar menos" else "Mostrar tudo") { open = !open } else Modifier,
         style = Type.Body, maxLines = if (open) Int.MAX_VALUE else 6, overflow = TextOverflow.Ellipsis, onTextLayout = { if (!open) cut = it.hasVisualOverflow },
     )
-    if (cut || open) Text(if (open) "Show less" else "Show all", style = Type.Footnote, color = Ink.Secondary)
+    if (cut || open) Text(if (open) "Mostrar menos" else "Mostrar tudo", style = Type.Footnote, color = Ink.Secondary)
 }
 
 @Composable
@@ -251,23 +251,23 @@ private fun NotesPanel(item: ReviewItem, player: ClipPlayer?, keep: (ReviewItem)
     if (item.notes.isEmpty()) return
     val app = LocalApp.current
     val api = LocalApi.current
-    Panel("Your notes") {
+    Panel("Suas notas") {
         item.notes.forEach { note ->
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
                 note.atSec?.let { at ->
                     Text(
                         clock(at),
-                        Modifier.pressable(label = "Go to ${clock(at)}") { player?.seekSec(at) }.well(Shapes.Pill).padding(horizontal = 12.dp, vertical = 7.dp),
+                        Modifier.pressable(label = "Ir para ${clock(at)}") { player?.seekSec(at) }.well(Shapes.Pill).padding(horizontal = 12.dp, vertical = 7.dp),
                         style = Type.Caption,
                     )
                 }
                 Column(Modifier.weight(1f).padding(top = 3.dp), Arrangement.spacedBy(4.dp)) {
                     Text(note.text, style = Type.Subhead, color = if (note.status == "open") Ink.Primary else Ink.Secondary)
-                    if (note.status != "open") Status(note.resolution?.takeIf { it.isNotBlank() } ?: "Fixed", Ink.Good)
+                    if (note.status != "open") Status(note.resolution?.takeIf { it.isNotBlank() } ?: "Ajustado", Ink.Good)
                 }
                 if (note.status == "open" && item.needsOwner) Box(
-                    Modifier.pressable(sink = 0.88f, label = "Delete note") { app.act { keep(api.deleteNote(item.id, note.id)) } }.size(44.dp), Alignment.Center,
-                ) { Icon(Icons.Close, "Delete note", Modifier.size(18.dp), Ink.Tertiary) }
+                    Modifier.pressable(sink = 0.88f, label = "Apagar nota") { app.act { keep(api.deleteNote(item.id, note.id)) } }.size(44.dp), Alignment.Center,
+                ) { Icon(Icons.Close, "Apagar nota", Modifier.size(18.dp), Ink.Tertiary) }
             }
         }
     }
@@ -282,14 +282,14 @@ internal fun ColumnScope.NoteSheet(item: ReviewItem, at: Double?, keep: (ReviewI
     var pinned by remember { mutableStateOf(at != null) }
     var busy by remember { mutableStateOf(false) }
     Field(
-        text, "What should change?", lines = 3, hint = "Cut the silence before the punchline", focus = true,
+        text, "O que deve mudar?", lines = 3, hint = "Corte o silêncio antes da piada", focus = true,
         keyboard = KeyboardOptions(KeyboardCapitalization.Sentences),
     ) { text = it.take(2000) }
     if (at != null) ChipRow {
-        Chip("At ${clock(at)}", pinned) { pinned = true }
-        Chip("Whole clip", !pinned) { pinned = false }
+        Chip("Em ${clock(at)}", pinned) { pinned = true }
+        Chip("Clipe inteiro", !pinned) { pinned = false }
     }
-    GlassButton("Add note", Modifier.fillMaxWidth(), Look.Solid, enabled = text.isNotBlank(), busy = busy) {
+    GlassButton("Adicionar nota", Modifier.fillMaxWidth(), Look.Solid, enabled = text.isNotBlank(), busy = busy) {
         busy = true
         app.act { try { keep(api.addNote(item.id, text.trim(), at.takeIf { pinned })); sheets.hide() } finally { busy = false } }
     }
@@ -303,12 +303,12 @@ private fun ColumnScope.ApproveSheet(item: ReviewItem, tiktok: Account?, keep: (
     val before = item.textFor("tiktok").privacy
     var privacy by remember { mutableStateOf(before) }
     var busy by remember { mutableStateOf(false) }
-    Text("Claude picks the best time and schedules it on your connected accounts.", Modifier.padding(horizontal = 4.dp), color = Ink.Secondary)
+    Text("O Claude escolhe o melhor horário e agenda nas suas contas conectadas.", Modifier.padding(horizontal = 4.dp), color = Ink.Secondary)
     if (tiktok != null && before == null) TikTokPrivacy(tiktok, privacy) { privacy = it }
     Spacer(Modifier.height(4.dp))
-    GlassButton("Approve", Modifier.fillMaxWidth(), Look.Solid, Icons.Check, enabled = tiktok == null || privacy != null, busy = busy) {
+    GlassButton("Aprovar", Modifier.fillMaxWidth(), Look.Solid, Icons.Check, enabled = tiktok == null || privacy != null, busy = busy) {
         busy = true
-        app.act("Approved") {
+        app.act("Aprovados") {
             try {
                 if (privacy != before) api.saveTexts(item.id, mapOf("tiktok" to item.textFor("tiktok").copy(privacy = privacy)))
                 keep(api.approve(item.id))
@@ -316,7 +316,7 @@ private fun ColumnScope.ApproveSheet(item: ReviewItem, tiktok: Account?, keep: (
             } finally { busy = false }
         }
     }
-    GlassButton("Not now", Modifier.fillMaxWidth()) { sheets.hide() }
+    GlassButton("Agora não", Modifier.fillMaxWidth()) { sheets.hide() }
 }
 
 @Composable
@@ -324,10 +324,10 @@ private fun TextsPanel(item: ReviewItem, accounts: List<Account>, keep: (ReviewI
     val sheets = LocalSheets.current
     var platform by rememberSaveable { mutableStateOf(PLATFORMS.first()) }
     val text = item.textFor(platform)
-    Panel("Text", {
+    Panel("Texto", {
         Text(
-            "Edit",
-            Modifier.pressable { sheets.show("${platformName(platform)} text") { TextSheet(item, platform, accounts, keep) } }.padding(start = 20.dp, end = 20.dp, top = 18.dp),
+            "Editar",
+            Modifier.pressable { sheets.show("Texto do ${platformName(platform)}") { TextSheet(item, platform, accounts, keep) } }.padding(start = 20.dp, end = 20.dp, top = 18.dp),
             style = Type.Subhead, color = LocalAccent.current.color,
         )
     }) {
@@ -336,7 +336,7 @@ private fun TextsPanel(item: ReviewItem, accounts: List<Account>, keep: (ReviewI
             if (platform != "instagram" && text.title.isNotBlank()) Text(text.title, style = Type.Headline)
             if (text.caption.isNotBlank()) LongText(text.caption)
             if (text.hashtags.isNotEmpty()) Text(text.hashtags.joinToString(" ") { "#$it" }, style = Type.Subhead, color = Ink.Secondary)
-            if (platform != "instagram") Text("Visible to: ${text.privacy?.let(::privacyName) ?: "not chosen yet"}", style = Type.Footnote, color = if (text.privacy == null) Ink.Warn else Ink.Tertiary)
+            if (platform != "instagram") Text("Visível para: ${text.privacy?.let(::privacyName) ?: "ainda não escolhido"}", style = Type.Footnote, color = if (text.privacy == null) Ink.Warn else Ink.Tertiary)
         }
     }
 }
@@ -353,17 +353,17 @@ private fun ColumnScope.TextSheet(item: ReviewItem, platform: String, accounts: 
     var privacy by remember { mutableStateOf(before.privacy) }
     var busy by remember { mutableStateOf(false) }
     val sentences = KeyboardOptions(KeyboardCapitalization.Sentences)
-    if (platform != "instagram") Field(title, "Title", keyboard = sentences) { title = it.take(100) }
-    Field(caption, if (platform == "youtube") "Description" else "Caption", lines = 4, keyboard = sentences) { caption = it.take(2200) }
+    if (platform != "instagram") Field(title, "Título", keyboard = sentences) { title = it.take(100) }
+    Field(caption, if (platform == "youtube") "Descrição" else "Legenda", lines = 4, keyboard = sentences) { caption = it.take(2200) }
     Field(tags, "Hashtags", hint = "#gaming #shorts") { tags = it }
     if (platform == "youtube") {
-        FieldLabel("Who can see it")
+        FieldLabel("Quem pode ver")
         ChipRow { listOf("public", "unlisted", "private").forEach { Chip(privacyName(it), privacy == it) { privacy = it } } }
     }
     accounts.find { it.platform == "tiktok" && platform == "tiktok" }?.let { TikTokPrivacy(it, privacy) { p -> privacy = p } }
-    GlassButton("Save", Modifier.fillMaxWidth(), Look.Solid, busy = busy) {
+    GlassButton("Salvar", Modifier.fillMaxWidth(), Look.Solid, busy = busy) {
         busy = true
-        app.act("Saved") {
+        app.act("Salvo") {
             try {
                 keep(api.saveTexts(item.id, mapOf(platform to before.copy(title = title.trim(), caption = caption.trim(), hashtags = parseTags(tags), privacy = privacy))))
                 sheets.hide()

@@ -13,6 +13,9 @@
  * same numbers (src/viewx/service.ts serves them; MCP viewx_* tools too).
  */
 import { dayOf, fillDays, paceFrom, positionFor, prizeAt, type ViewxForecast } from './forecast';
+// Owner-facing text is Portuguese (the phone app is); numbers in Brazilian style.
+const n0 = (n: number) => Math.round(n).toLocaleString('pt-BR');
+const r2 = (n: number) => n.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 import type { ViewxBoard, ViewxCampaign, ViewxData, ViewxPoint, ViewxRankRow } from './types';
 
 const DAY = 86_400_000;
@@ -272,19 +275,19 @@ export function advise(data: ViewxData, history: ViewxPoint[], forecast: ViewxFo
 
     if (c.model === 'CPM' && c.cpm) {
       const budgetLeft = c.budget ? c.budget.remaining : null;
-      reasons.push(`Pays R$ ${c.cpm.payRate.toFixed(2)} per 1000 views${c.cpm.minViews ? `, from ${c.cpm.minViews} views a post` : ''}.`);
-      if (budgetLeft !== null) reasons.push(`R$ ${Math.round(budgetLeft)} of the budget left.`);
+      reasons.push(`Paga R$ ${r2(c.cpm.payRate)} a cada 1000 views${c.cpm.minViews ? `, a partir de ${n0(c.cpm.minViews)} views por post` : ''}.`);
+      if (budgetLeft !== null) reasons.push(`Restam R$ ${n0(budgetLeft)} do orçamento.`);
       verdict = budgetLeft !== null && budgetLeft <= 0 ? (c.joined ? 'leave' : 'skip') : c.joined ? 'stay' : 'join';
-      if (budgetLeft !== null && budgetLeft <= 0) reasons.push('The budget is spent: views no longer pay.');
+      if (budgetLeft !== null && budgetLeft <= 0) reasons.push('O orçamento acabou: as views não pagam mais.');
     } else {
-      if (run.position !== null) reasons.push(`At ${round(pace)} views a day you end around #${run.position}${run.prize > 0 ? `, R$ ${Math.round(run.prize)}` : ', outside the prizes'}.`);
-      if (lastPaid) reasons.push(`The last paid place (#${lastPaid.position}) needs about ${round(lastPaid.perDay)} views a day.`);
+      if (run.position !== null) reasons.push(`Com ${n0(pace)} views por dia você termina perto do #${run.position}${run.prize > 0 ? `, R$ ${n0(run.prize)}` : ', fora dos prêmios'}.`);
+      if (lastPaid) reasons.push(`O último lugar pago (#${lastPaid.position}) pede cerca de ${n0(lastPaid.perDay)} views por dia.`);
       const reachable = lastPaid ? lastPaid.perDay <= pace * 1.5 : run.prize > 0;
       if (run.prize > 0) verdict = c.joined ? 'stay' : 'join';
       else if (c.joined) verdict = reachable ? 'stay' : 'leave';
       else verdict = reachable && left >= 2 ? 'join' : 'skip';
-      if (verdict === 'leave') reasons.push('Out of reach at your pace: those views earn more elsewhere.');
-      if (left < 2 && !c.joined) reasons.push('Ends in less than two days.');
+      if (verdict === 'leave') reasons.push('Fora de alcance no seu ritmo: essas views rendem mais em outra campanha.');
+      if (left < 2 && !c.joined) reasons.push('Termina em menos de dois dias.');
     }
 
     const perThousand = brought > 0 ? money((run.prize / brought) * 1000) : 0;
@@ -389,13 +392,13 @@ export function goalProgress(goals: ViewxGoals, data: ViewxData, history: ViewxP
     const target = goals.monthlyEarnings;
     out.push({
       kind: 'monthlyEarnings',
-      label: 'Earnings this month',
+      label: 'Ganhos do mês',
       target,
       current: money(earned),
       progress: Math.min(1, earned / target),
       needPerDay: money(Math.max(0, target - earned) / daysLeft),
       onTrack: earned + coming >= target,
-      note: `R$ ${Math.round(earned)} so far, about R$ ${Math.round(coming)} more expected by ${monthEnd.slice(8)}/${monthEnd.slice(5, 7)}.`,
+      note: `R$ ${n0(earned)} até agora, cerca de R$ ${n0(coming)} a mais previstos até ${monthEnd.slice(8)}/${monthEnd.slice(5, 7)}.`,
     });
   }
 
@@ -403,15 +406,15 @@ export function goalProgress(goals: ViewxGoals, data: ViewxData, history: ViewxP
     const s = myStats(data);
     out.push({
       kind: 'dailyViews',
-      label: 'Views a day',
+      label: 'Views por dia',
       target: goals.dailyViews,
       current: s.viewsPerDay7,
       progress: Math.min(1, s.viewsPerDay7 / goals.dailyViews),
       needPerDay: Math.max(0, goals.dailyViews - s.viewsPerDay7),
       onTrack: s.viewsPerDay7 >= goals.dailyViews,
       note: s.viewsPerPost30 > 0
-        ? `Last 7 days average. At ${s.viewsPerPost30} views a post that is about ${Math.ceil(goals.dailyViews / s.viewsPerPost30)} posts a day.`
-        : 'Last 7 days average.',
+        ? `Média dos últimos 7 dias. Com ${n0(s.viewsPerPost30)} views por post, são cerca de ${Math.ceil(goals.dailyViews / s.viewsPerPost30)} posts por dia.`
+        : 'Média dos últimos 7 dias.',
     });
   }
 
@@ -429,13 +432,13 @@ export function goalProgress(goals: ViewxGoals, data: ViewxData, history: ViewxP
     out.push({
       kind: 'position',
       campaignId: c.id,
-      label: `#${target} on ${c.name.replace(/^.* - /, '')}`,
+      label: `#${target} em ${c.name.replace(/^.* - /, '')}`,
       target,
       current: position ?? 0,
       progress: position ? Math.min(1, target / position) : 0,
       needPerDay: round(need / Math.max(left, 0.5)),
       onTrack: run.position !== null && run.position <= target,
-      note: `${run.position ? `Heading for #${run.position}` : 'No position yet'}; #${target} pays R$ ${Math.round(prizeAt(c, target))}.`,
+      note: `${run.position ? `Rumo ao #${run.position}` : 'Sem posição ainda'}; o #${target} paga R$ ${n0(prizeAt(c, target))}.`,
     });
   }
   return out;

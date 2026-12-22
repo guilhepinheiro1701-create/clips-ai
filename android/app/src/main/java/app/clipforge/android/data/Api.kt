@@ -25,7 +25,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /** Umbrel wants its login again. */
-class SignInNeeded : Exception("Sign in to Umbrel again.")
+class SignInNeeded : Exception("Entre no Umbrel de novo.")
 
 /** Anything else that went wrong, in words for the owner. */
 class ApiError(message: String) : Exception(message)
@@ -62,7 +62,7 @@ class Api(val base: HttpUrl) {
     /** Is this ClipForge, and may we in? Throws [SignInNeeded] or [ApiError]. */
     suspend fun check() {
         val me = try { get<Me>("auth/me") } catch (e: SerializationException) { throw ApiError(NOT_CLIPFORGE) }
-        if (me.user == null) throw ApiError("ClipForge has its own sign-in turned on here. This app needs it behind Umbrel's login.")
+        if (me.user == null) throw ApiError("O ClipForge está com login próprio ligado aqui. Este app precisa dele atrás do login do Umbrel.")
     }
 
     suspend fun dashboard() = get<Dashboard>("dashboard")
@@ -90,6 +90,7 @@ class Api(val base: HttpUrl) {
     suspend fun changePost(id: String, action: String) = send<PostAnswer, _>("PATCH", "social/posts/$id", ActionBody(action)).post
     suspend fun social() = get<Social>("social")
 
+    suspend fun metrics(days: Int) = get<MetricsAnswer>("metrics?days=$days").metrics
     suspend fun viewx(days: Int, monthlyCost: Double, gainDays: Int = 7) = get<VxReport>("viewx?days=$days&cost=$monthlyCost&gain=$gainDays")
     suspend fun simulateViewx(body: VxSimBody) = send<VxSimAnswer, _>("POST", "viewx/simulate", body).simulation
     suspend fun saveViewxGoals(goals: VxGoals) = send<VxGoalsAnswer, _>("PUT", "viewx/goals", goals).goals
@@ -118,16 +119,16 @@ class Api(val base: HttpUrl) {
                     response.code == 401 -> throw SignInNeeded()
                     response.isSuccessful && body.startsWith("{") -> body
                     response.isSuccessful || response.isRedirect -> throw ApiError(NOT_CLIPFORGE)
-                    else -> throw ApiError(serverMessage(body) ?: "ClipForge answered with an error (${response.code}). It may be restarting.")
+                    else -> throw ApiError(serverMessage(body) ?: "O ClipForge respondeu com erro (${response.code}). Ele pode estar reiniciando.")
                 }
             }
         } catch (e: IOException) {
-            throw ApiError("Can't reach ClipForge. Check that this phone is on your home network, or on Tailscale if you use it.")
+            throw ApiError("Não foi possível falar com o ClipForge. Confira se o celular está na rede de casa, ou no Tailscale se você usa.")
         }
     }
 
     private companion object {
-        const val NOT_CLIPFORGE = "Something answered at this address, but it isn't ClipForge."
+        const val NOT_CLIPFORGE = "Algo respondeu neste endereço, mas não é o ClipForge."
 
         fun serverMessage(body: String) = runCatching {
             json.parseToJsonElement(body).jsonObject["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull

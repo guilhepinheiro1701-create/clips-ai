@@ -116,12 +116,12 @@ private const val STALL_SEC = 20
 private fun whyNot(error: PlaybackException): String {
     val http = generateSequence(error.cause) { it.cause }.filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()
     return when {
-        http == null && error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "ClipForge took too long to answer. Tap to try again."
-        http == null && error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "ClipForge can't be reached right now. Tap to try again."
-        http == null -> "This video didn't load (${error.errorCodeName}). Tap to try again."
-        http.responseCode in 300..399 -> "Umbrel wants its sign-in again. Sign in, then tap to try again."
-        http.responseCode == 404 -> "The video file isn't on the server any more. Render the clip again."
-        else -> "This video didn't load (HTTP ${http.responseCode}). Tap to try again."
+        http == null && error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "O ClipForge demorou demais para responder. Toque para tentar de novo."
+        http == null && error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "O ClipForge não está acessível agora. Toque para tentar de novo."
+        http == null -> "Este vídeo não carregou (${error.errorCodeName}). Toque para tentar de novo."
+        http.responseCode in 300..399 -> "O Umbrel pede login de novo. Entre e toque para tentar de novo."
+        http.responseCode == 404 -> "O arquivo do vídeo não está mais no servidor. Renderize o clipe de novo."
+        else -> "Este vídeo não carregou (HTTP ${http.responseCode}). Toque para tentar de novo."
     }
 }
 
@@ -145,7 +145,7 @@ fun rememberClipPlayer(footage: Footage?): ClipPlayer? {
             if (++still >= STALL_SEC) {
                 player.exo.stop()
                 player.waiting = false
-                player.problem = "The video stopped arriving from ClipForge (nothing for $STALL_SEC s). Tap to try again."
+                player.problem = "O vídeo parou de chegar do ClipForge (nada por $STALL_SEC s). Toque para tentar de novo."
                 still = 0
             }
         }
@@ -161,7 +161,7 @@ fun rememberClipPlayer(footage: Footage?): ClipPlayer? {
 fun PlayerPane(player: ClipPlayer?, poster: String?, modifier: Modifier = Modifier) {
     Box(
         modifier.clip(Shapes.Pane).background(Color.Black)
-            .clickable(null, null, enabled = player != null, onClickLabel = if (player?.playing == true) "Pause" else "Play") { player?.toggle() },
+            .clickable(null, null, enabled = player != null, onClickLabel = if (player?.playing == true) "Pausar" else "Reproduzir") { player?.toggle() },
         Alignment.Center,
     ) {
         if (player != null) AndroidView(
@@ -196,8 +196,8 @@ fun PlayerPane(player: ClipPlayer?, poster: String?, modifier: Modifier = Modifi
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${clock(player.seconds)} / ${clock(player.duration / 1000.0)}", Modifier.weight(1f), style = Type.Caption, color = Ink.Secondary)
                 Box(
-                    Modifier.pressable(sink = 0.88f, label = if (player.muted) "Turn sound on" else "Mute", onClick = player::mute).size(48.dp)
-                        .semantics { contentDescription = if (player.muted) "Sound off" else "Sound on" },
+                    Modifier.pressable(sink = 0.88f, label = if (player.muted) "Ligar som" else "Silenciar", onClick = player::mute).size(48.dp)
+                        .semantics { contentDescription = if (player.muted) "Som desligado" else "Som ligado" },
                     Alignment.Center,
                 ) { Icon(if (player.muted) Icons.Mute else Icons.Sound, null, Modifier.size(20.dp)) }
             }
@@ -213,7 +213,7 @@ private fun Scrubber(player: ClipPlayer, modifier: Modifier) {
             .pointerInput(player) { detectTapGestures { player.seek(it.x / size.width) } }
             .pointerInput(player) { detectHorizontalDragGestures { change, _ -> change.consume(); player.seek(change.position.x / size.width) } }
             .semantics {
-                contentDescription = "Position"
+                contentDescription = "Posição"
                 progressBarRangeInfo = ProgressBarRangeInfo(player.fraction, 0f..1f)
                 setProgress { player.seek(it); true }
             },

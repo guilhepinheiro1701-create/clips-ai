@@ -19,6 +19,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,18 +81,19 @@ val LocalApi = staticCompositionLocalOf<Api> { error("No server") }
 
 // --- Words ------------------------------------------------------------------
 
-fun english(pattern: String): DateTimeFormatter = DateTimeFormatter.ofPattern(pattern, Locale.ENGLISH)
-private val Time = english("HH:mm")
-private val DayName = english("EEE d MMM")
+/** Dates read in Portuguese: "sex. 26 dez.", "dezembro 2026". */
+fun ptBr(pattern: String): DateTimeFormatter = DateTimeFormatter.ofPattern(pattern, Locale.forLanguageTag("pt-BR"))
+private val Time = ptBr("HH:mm")
+private val DayName = ptBr("EEE d MMM")
 
 fun Instant.local() = atZone(ZoneId.systemDefault())
 fun Instant.time(): String = local().format(Time)
 
-/** "Today, 18:00", "Tomorrow, 09:30", "Fri 26 Dec, 18:00". */
+/** "Hoje, 18:00", "Amanhã, 09:30", "sex. 26 dez., 18:00". */
 fun Instant.dayAndTime(): String {
     val day = local().toLocalDate()
     val today = Instant.now().local().toLocalDate()
-    val name = when (ChronoUnit.DAYS.between(today, day)) { 0L -> "Today"; 1L -> "Tomorrow"; -1L -> "Yesterday"; else -> day.format(DayName) }
+    val name = when (ChronoUnit.DAYS.between(today, day)) { 0L -> "Hoje"; 1L -> "Amanhã"; -1L -> "Ontem"; else -> day.format(DayName) }
     return "$name, ${time()}"
 }
 
@@ -130,7 +134,7 @@ fun GlassButton(
         Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
         if (busy) Spinner(18.dp, ink) else icon?.let { Icon(it, null, Modifier.size(19.dp), ink) }
-        Text(text, color = ink, style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, color = ink, style = Type.Headline, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -152,10 +156,17 @@ fun <T> Segments(options: List<Pair<T, String>>, selected: T, modifier: Modifier
             val on = value == selected
             val fill by animateColorAsState(Color.White.copy(alpha = if (on) 0.14f else 0f), tween(220), label = "segment")
             Box(
-                Modifier.weight(1f).pressable(role = Role.Tab) { onSelect(value) }.semantics { this.selected = on }
-                    .clip(Shapes.Pill).background(fill).heightIn(min = 44.dp).padding(horizontal = 4.dp),
+                // Longer labels get more room, so "Campanhas" fits beside "Metas" on a 360 dp phone.
+                Modifier.weight(label.length.coerceIn(4, 12).toFloat()).pressable(role = Role.Tab) { onSelect(value) }.semantics { this.selected = on }
+                    .clip(Shapes.Pill).background(fill).heightIn(min = 44.dp).padding(horizontal = 3.dp),
                 Alignment.Center,
-            ) { Text(label, style = Type.Footnote, color = if (on) Ink.Primary else Ink.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            ) {
+                // Long labels (Portuguese runs longer) shrink to fit instead of being cut.
+                BasicText(
+                    label, style = Type.Footnote.copy(color = if (on) Ink.Primary else Ink.Secondary, textAlign = TextAlign.Center), maxLines = 1,
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = Type.Footnote.fontSize),
+                )
+            }
         }
     }
 }
@@ -208,7 +219,7 @@ fun Field(
 @Composable
 fun Spinner(size: Dp = 22.dp, color: Color = Ink.Primary) {
     val turn by rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "turn")
-    Canvas(Modifier.size(size).graphicsLayer { rotationZ = turn }.semantics { contentDescription = "Working" }) {
+    Canvas(Modifier.size(size).graphicsLayer { rotationZ = turn }.semantics { contentDescription = "Trabalhando" }) {
         val w = this.size.minDimension * 0.12f
         drawArc(
             Brush.sweepGradient(listOf(Color.Transparent, color)), 20f, 320f, false, Offset(w / 2, w / 2), Size(this.size.width - w, this.size.height - w),
@@ -243,7 +254,7 @@ fun Tag(word: String, color: Color, modifier: Modifier = Modifier, onClick: (() 
 
 /** A coloured dot and a word: never colour alone. */
 @Composable
-fun Status(word: String, color: Color, modifier: Modifier = Modifier, lines: Int = 1) {
+fun Status(word: String, color: Color, modifier: Modifier = Modifier, lines: Int = 3) {
     Row(modifier, Arrangement.spacedBy(7.dp), Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).clip(Shapes.Pill).background(color))
         Text(word, style = Type.Footnote, color = Ink.Secondary, maxLines = lines, overflow = TextOverflow.Ellipsis)
@@ -288,9 +299,9 @@ fun Empty(icon: ImageVector, title: String, text: String, modifier: Modifier = M
 @Composable
 fun Loading(problem: String?, modifier: Modifier = Modifier, retry: () -> Unit) {
     if (problem != null) {
-        Empty(Icons.WifiOff, "No answer", problem, modifier) {
+        Empty(Icons.WifiOff, "Sem resposta", problem, modifier) {
             Spacer(Modifier.height(8.dp))
-            GlassButton("Try again", icon = Icons.Retry, onClick = retry)
+            GlassButton("Tentar de novo", icon = Icons.Retry, onClick = retry)
         }
         return
     }
@@ -308,7 +319,7 @@ fun NoticeBar(notice: Notice?, modifier: Modifier = Modifier, onGone: () -> Unit
     ) {
         last?.let {
             Row(
-                Modifier.padding(horizontal = 16.dp).floatingGlass(LocalBackdrop.current, Shapes.Inner).pressable(label = "Dismiss", onClick = onGone)
+                Modifier.padding(horizontal = 16.dp).floatingGlass(LocalBackdrop.current, Shapes.Inner).pressable(label = "Dispensar", onClick = onGone)
                     .padding(horizontal = 18.dp, vertical = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 Arrangement.spacedBy(11.dp), Alignment.CenterVertically,
             ) {

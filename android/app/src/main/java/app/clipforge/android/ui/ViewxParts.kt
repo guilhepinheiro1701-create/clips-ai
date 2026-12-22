@@ -24,7 +24,7 @@ import app.clipforge.android.data.*
 import kotlinx.coroutines.delay
 import java.util.Locale
 
-private fun verdictWord(v: String) = when (v) { "join" -> "Join"; "stay" -> "Stay"; "leave" -> "Leave"; else -> "Skip" }
+private fun verdictWord(v: String) = when (v) { "join" -> "Entrar"; "stay" -> "Ficar"; "leave" -> "Sair"; else -> "Ignorar" }
 
 @Composable
 private fun verdictColor(v: String): Color = when (v) { "join" -> Ink.Good; "stay" -> LocalAccent.current.light; "leave" -> Ink.Bad; else -> Ink.Tertiary }
@@ -64,8 +64,8 @@ fun CampaignHead(image: String?, name: String, subtitle: String? = null, trailin
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         CampaignThumb(image, name)
         Column(Modifier.weight(1f)) {
-            Text(name, style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            subtitle?.let { Text(it, style = Type.Caption, color = Ink.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Text(name, style = Type.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            subtitle?.let { Text(it, style = Type.Caption, color = Ink.Secondary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
         trailing()
     }
@@ -78,13 +78,13 @@ fun CampaignHead(image: String?, name: String, subtitle: String? = null, trailin
 fun NextSteps(i: VxInsights, data: VxData, onAll: () -> Unit) {
     val moves = i.advice.filter { it.verdict == "join" || it.verdict == "leave" }.take(3)
     if (moves.isEmpty()) return
-    SectionTitle("What to do next")
+    SectionTitle("O que fazer agora")
     Column(Modifier.fillMaxWidth().glass().padding(horizontal = 18.dp, vertical = 10.dp)) {
         moves.forEach { a ->
             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 CampaignThumb(data.campaigns.find { it.id == a.campaignId }?.image, a.shortName, 40.dp)
                 Column(Modifier.weight(1f)) {
-                    Text(a.shortName, style = Type.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(a.shortName, style = Type.Subhead, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(a.reasons.firstOrNull() ?: "", style = Type.Caption, color = Ink.Tertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -93,7 +93,7 @@ fun NextSteps(i: VxInsights, data: VxData, onAll: () -> Unit) {
                 }
             }
         }
-        Text("All campaigns", Modifier.pressable(label = "All campaigns", onClick = onAll).padding(vertical = 8.dp), style = Type.Subhead, color = LocalAccent.current.light)
+        Text("Todas as campanhas", Modifier.pressable(label = "Todas as campanhas", onClick = onAll).padding(vertical = 8.dp), style = Type.Subhead, color = LocalAccent.current.light)
     }
 }
 
@@ -104,18 +104,18 @@ fun GoalCard(g: VxGoalProgress) {
     val fmt: (Double) -> String = { if (money) brl(it) else if (g.kind == "position") "#${it.toInt()}" else compact(it) }
     Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(g.label, Modifier.weight(1f), style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Tag(if (g.onTrack) "On track" else "Behind", if (g.onTrack) Ink.Good else Ink.Warn)
+            Text(g.label, Modifier.weight(1f), style = Type.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Tag(if (g.onTrack) "No ritmo" else "Atrás", if (g.onTrack) Ink.Good else Ink.Warn)
         }
         Box(Modifier.fillMaxWidth().height(8.dp).clip(Shapes.Pill).background(Color.White.copy(alpha = 0.08f))) {
             Box(Modifier.fillMaxWidth(g.progress.toFloat().coerceIn(0f, 1f)).fillMaxHeight().clip(Shapes.Pill).background(if (g.onTrack) Ink.Good else accent.color))
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            Text("${if (g.kind == "position") "Now" else "Done"} ${if (g.kind == "position" && g.current <= 0) "—" else fmt(g.current)}", style = Type.Footnote, color = Ink.Secondary)
-            Text("Goal ${fmt(g.target)}", style = Type.Footnote, color = Ink.Secondary)
+            Text("${if (g.kind == "position") "Agora" else "Feito"} ${if (g.kind == "position" && g.current <= 0) "—" else fmt(g.current)}", style = Type.Footnote, color = Ink.Secondary)
+            Text("Meta ${fmt(g.target)}", style = Type.Footnote, color = Ink.Secondary)
         }
         g.needPerDay?.takeIf { it > 0 }?.let {
-            Text(if (money) "Needs ${brl(it)} a day from here" else "Needs ${compact(it)} views a day", style = Type.Footnote, color = Ink.Primary)
+            Text(if (money) "Precisa de ${brl(it)} por dia daqui em diante" else "Precisa de ${compact(it)} views por dia", style = Type.Footnote, color = Ink.Primary)
         }
         if (g.note.isNotBlank()) Text(g.note, style = Type.Caption, color = Ink.Tertiary)
     }
@@ -141,8 +141,8 @@ fun PlatformBars(by: Map<String, Double>) {
 // --- Campaigns ---------------------------------------------------------------------------
 
 private val Categories = listOf(
-    "all" to "All", "mine" to "Mine", "join" to "Worth joining", "leave" to "Worth leaving", "ending" to "Ending soon",
-    "leaderboard" to "Leaderboard", "cpm" to "Per view",
+    "all" to "Todas", "mine" to "Minhas", "join" to "Vale entrar", "leave" to "Vale sair", "ending" to "Terminando",
+    "leaderboard" to "Ranking", "cpm" to "Por view",
 )
 
 @Composable
@@ -171,7 +171,7 @@ fun ColumnScope.CampaignsPart(data: VxData, f: VxForecast?, i: VxInsights?, sear
     }
     val shown = live.filter { it.matches(search) && inCategory(it) }
         .sortedWith(compareBy<VxCampaign> { listOf("join", "leave", "stay", "skip").indexOf(advice[it.id]?.verdict ?: "skip") }.thenByDescending { advice[it.id]?.score ?: 0.0 })
-    if (shown.isEmpty()) Empty(Icons.Search, "No campaign here", if (search.isBlank()) "Try another category." else "Nothing matches \"$search\".")
+    if (shown.isEmpty()) Empty(Icons.Search, "Nenhuma campanha aqui", if (search.isBlank()) "Tente outra categoria." else "Nada combina com \"$search\".")
     shown.forEach { c ->
         val a = advice[c.id]
         AdviceCard(c, a) {
@@ -181,19 +181,19 @@ fun ColumnScope.CampaignsPart(data: VxData, f: VxForecast?, i: VxInsights?, sear
 }
 
 @Composable
-private fun AdviceCard(c: VxCampaign, a: VxAdvice?, onOpen: () -> Unit) {
+internal fun AdviceCard(c: VxCampaign, a: VxAdvice?, onOpen: () -> Unit) {
     Column(Modifier.fillMaxWidth().pressable(label = c.shortName, onClick = onOpen).glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
-        val prize = if (c.model == "CPM") c.cpm?.let { "${brl(it.payRate)} / 1000 views" } else c.prizes.firstOrNull()?.let { "1st ${brl(it.amount)} · ${c.prizes.size} paid" }
-        CampaignHead(c.image, c.shortName, listOfNotNull(prize, a?.let { "${count(it.daysLeft, "day")} left" }).joinToString(" · ")) {
-            if (c.joined) Tag("In", Ink.Secondary)
+        val prize = if (c.model == "CPM") c.cpm?.let { "${brl(it.payRate)} / 1000 views" } else c.prizes.firstOrNull()?.let { "1º ${brl(it.amount)} · ${c.prizes.size} pagos" }
+        CampaignHead(c.image, c.shortName, listOfNotNull(prize, a?.let { "${count(it.daysLeft, "dia")} restantes" }).joinToString(" · ")) {
+            if (c.joined) Tag("Dentro", Ink.Secondary)
             a?.let { Tag(verdictWord(it.verdict), verdictColor(it.verdict)) }
         }
-        c.participantCount?.let { Text("${whole(it)} clippers" + (c.hashtags.takeIf { h -> h.isNotEmpty() }?.let { h -> " · " + h.take(3).joinToString(" ") { t -> "#$t" } } ?: ""), style = Type.Footnote, color = Ink.Tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        c.participantCount?.let { Text("${whole(it)} clipadores" + (c.hashtags.takeIf { h -> h.isNotEmpty() }?.let { h -> " · " + h.take(3).joinToString(" ") { t -> "#$t" } } ?: ""), style = Type.Footnote, color = Ink.Tertiary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         if (a != null) {
-            Row(Modifier.fillMaxWidth().well().padding(14.dp), Arrangement.SpaceBetween) {
-                Figure("Expected", brl(a.expected), a.position?.let { "ends #$it" }, if (a.expected > 0) Ink.Good else Ink.Primary)
-                Figure("Per 1000 views", brl(a.perThousand), null)
-                Figure("Your pace", "${compact(a.pace)}/d", if (a.joined) "measured" else "if you join")
+            Row(Modifier.fillMaxWidth().well().padding(14.dp), Arrangement.spacedBy(12.dp)) {
+                Figure("Previsto", brl(a.expected), a.position?.let { "termina #$it" }, if (a.expected > 0) Ink.Good else Ink.Primary)
+                Figure("Por 1000 views", brl(a.perThousand), null)
+                Figure("Seu ritmo", "${compact(a.pace)}/d", if (a.joined) "medido" else "se entrar")
             }
             a.reasons.firstOrNull()?.let { Text(it, style = Type.Caption, color = Ink.Tertiary, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         }
@@ -204,26 +204,26 @@ private fun AdviceCard(c: VxCampaign, a: VxAdvice?, onOpen: () -> Unit) {
 private fun ColumnScope.CampaignSheet(c: VxCampaign, a: VxAdvice?, o: VxOutlook?, board: VxBoard?, goTo: (String) -> Unit) {
     val links = LocalUriHandler.current
     val sheets = LocalSheets.current
-    CampaignHead(c.image, c.shortName, if (c.model == "CPM") "Paid per view" else "Leaderboard · ${c.prizes.size} paid places")
+    CampaignHead(c.image, c.shortName, if (c.model == "CPM") "Pago por view" else "Ranking · ${c.prizes.size} posições pagas")
     if (a != null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Tag(verdictWord(a.verdict), verdictColor(a.verdict))
-            Text(if (a.expected > 0) "About ${brl(a.expected)} at ${compact(a.pace)} views a day" else "No prize at ${compact(a.pace)} views a day", style = Type.Subhead)
+            Text(if (a.expected > 0) "Cerca de ${brl(a.expected)} com ${compact(a.pace)} views por dia" else "Sem prêmio com ${compact(a.pace)} views por dia", style = Type.Subhead)
         }
         a.reasons.forEach { Text("• $it", Modifier.padding(horizontal = 4.dp), style = Type.Footnote, color = Ink.Secondary) }
     }
     if (c.hashtags.isNotEmpty()) Text(c.hashtags.joinToString(" ") { "#$it" }, Modifier.padding(horizontal = 4.dp), style = Type.Footnote, color = Ink.Tertiary)
-    c.budget?.let { Text("Budget: ${brl(it.remaining)} left of ${brl(it.value)}", Modifier.padding(horizontal = 4.dp), style = Type.Footnote, color = Ink.Tertiary) }
+    c.budget?.let { Text("Orçamento: restam ${brl(it.remaining)} de ${brl(it.value)}", Modifier.padding(horizontal = 4.dp), style = Type.Footnote, color = Ink.Tertiary) }
     if (o != null) Leaderboard(o, c, board)
     else {
         Column(Modifier.fillMaxWidth().well().padding(horizontal = 16.dp, vertical = 8.dp)) {
             board?.rows.orEmpty().take(20).forEach { BoardRow(it, false, c) }
-            if (board?.rows.isNullOrEmpty()) Text("No leaderboard read yet.", Modifier.padding(vertical = 12.dp), color = Ink.Tertiary)
+            if (board?.rows.isNullOrEmpty()) Text("Nenhum ranking lido ainda.", Modifier.padding(vertical = 12.dp), color = Ink.Tertiary)
         }
-        GlassButton("Open on Viewx", Modifier.fillMaxWidth(), Look.Solid, Icons.External) { runCatching { links.openUri("https://viewx.com.br/campanhas/${c.slug}") } }
+        GlassButton("Abrir na Viewx", Modifier.fillMaxWidth(), Look.Solid, Icons.External) { runCatching { links.openUri("https://viewx.com.br/campanhas/${c.slug}") } }
     }
-    GlassButton("Simulate this campaign", Modifier.fillMaxWidth(), icon = Icons.Trend) { ViewxPicks.simulate = setOf(c.id); sheets.hide(); goTo("simulate") }
-    GlassButton("Set a position goal", Modifier.fillMaxWidth(), icon = Icons.Star) { ViewxPicks.goalFor = c.id; sheets.hide(); goTo("goals") }
+    GlassButton("Simular esta campanha", Modifier.fillMaxWidth(), icon = Icons.Trend) { ViewxPicks.simulate = setOf(c.id); sheets.hide(); goTo("simulate") }
+    GlassButton("Definir meta de posição", Modifier.fillMaxWidth(), icon = Icons.Star) { ViewxPicks.goalFor = c.id; sheets.hide(); goTo("goals") }
 }
 
 /** What a campaign sheet hands to the simulator or the goals: kept across the switch of part. */
@@ -239,7 +239,7 @@ private val GainWindows = listOf(1 to "24 h", 3 to "3 d", 7 to "7 d", 15 to "15 
 @Composable
 fun ColumnScope.RankingsPart(data: VxData, i: VxInsights?, gainDays: Int, search: String, onDays: (Int) -> Unit) {
     val boards = data.campaigns.filter { data.boards[it.id]?.rows?.isNotEmpty() == true }.sortedByDescending { it.joined }
-    if (boards.isEmpty()) { Empty(Icons.Trophy, "No leaderboard yet", "They appear after the next reading of Viewx."); return }
+    if (boards.isEmpty()) { Empty(Icons.Trophy, "Nenhum ranking ainda", "Eles aparecem depois da próxima leitura da Viewx."); return }
     val q = search.trim().removePrefix("@").lowercase()
     var picked by rememberSaveable { mutableStateOf(boards.first().id) }
     var byGain by rememberSaveable { mutableStateOf(true) }
@@ -250,21 +250,21 @@ fun ColumnScope.RankingsPart(data: VxData, i: VxInsights?, gainDays: Int, search
 
     ChipRow { boards.forEach { b -> Chip(b.shortName, b.id == c.id) { picked = b.id } } }
     Segments(GainWindows, gainDays) { onDays(it) }
-    Segments(listOf(true to "By views gained", false to "By total"), byGain) { byGain = it }
+    Segments(listOf(true to "Por views ganhas", false to "Pelo total"), byGain) { byGain = it }
 
     val g = i?.gains?.campaigns?.find { it.campaignId == c.id }
     i?.gains?.account?.let { acc ->
-        Row(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.SpaceBetween) {
-            Figure("You, ${i.gains.days} d", compact(acc.views), "${compact(acc.perDay)}/day")
-            Figure("On ${c.shortName}", g?.me?.let { "+${compact(it.gained)}" } ?: "—", g?.me?.let { "${compact(it.perDay)}/day" })
+        Row(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(12.dp)) {
+            Figure("Você, ${i.gains.days} d", compact(acc.views), "${compact(acc.perDay)}/dia")
+            Figure("Em ${c.shortName}", g?.me?.let { "+${compact(it.gained)}" } ?: "—", g?.me?.let { "${compact(it.perDay)}/dia" })
             val rank = g?.rows?.indexOfFirst { it.mine }?.takeIf { it >= 0 }?.plus(1)
-            Figure("Gain rank", rank?.let { "#$it" } ?: "—", g?.rows?.size?.let { "of $it" })
+            Figure("Posição em ganho", rank?.let { "#$it" } ?: "—", g?.rows?.size?.let { "de $it" })
         }
     }
     g?.let {
         Text(
-            if (it.since != null) "Gains since ${it.since.take(10).split('-').reversed().take(2).joinToString("/")} (${dec(it.days)} days of readings)."
-            else "No reading that old yet: gains use Viewx's daily gain × ${it.days.toInt()} days.",
+            if (it.since != null) "Ganhos desde ${it.since.take(10).split('-').reversed().take(2).joinToString("/")} (${dec(it.days)} dias de leituras)."
+            else "Ainda não há leitura tão antiga: os ganhos usam o ganho diário da Viewx × ${it.days.toInt()} dias.",
             Modifier.padding(horizontal = 6.dp), style = Type.Caption, color = Ink.Tertiary,
         )
     }
@@ -283,15 +283,15 @@ fun ColumnScope.RankingsPart(data: VxData, i: VxInsights?, gainDays: Int, search
                 Avatar(row.avatar, row.username, row.mine)
                 Column(Modifier.weight(1f)) {
                     Text("@${row.username}", style = Type.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (row.mine) accent.light else Ink.Primary)
-                    Text("#${row.position} · ${compact(row.totalViews)} total" + (prize?.let { " · ${brl(it)}" } ?: ""), style = Type.Caption, color = Ink.Tertiary)
+                    Text("#${row.position} · ${compact(row.totalViews)} no total" + (prize?.let { " · ${brl(it)}" } ?: ""), style = Type.Caption, color = Ink.Tertiary)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("+${compact(row.gained)}", style = Type.Subhead, color = if (row.gained > 0) Ink.Good else Ink.Tertiary)
-                    Text("${compact(row.perDay)}/day", style = Type.Caption, color = Ink.Tertiary)
+                    Text("${compact(row.perDay)}/dia", style = Type.Caption, color = Ink.Tertiary)
                 }
             }
         }
-        if (rows.isEmpty()) Text("Nobody matches \"$search\".", Modifier.padding(vertical = 12.dp), color = Ink.Tertiary)
+        if (rows.isEmpty()) Text("Ninguém combina com \"$search\".", Modifier.padding(vertical = 12.dp), color = Ink.Tertiary)
     }
 }
 
@@ -322,31 +322,31 @@ fun ColumnScope.SimulatePart(data: VxData, i: VxInsights?, window: Int) {
     }
 
     Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(10.dp)) {
-        Text("What if", style = Type.Headline)
+        Text("E se", style = Type.Headline)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Field(clips, "Clips a day", Modifier.weight(1f), keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal)) { clips = it.filter { c -> c.isDigit() || c == ',' || c == '.' }.take(5) }
-            Field(perClip, "Views a clip", Modifier.weight(1f), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { perClip = it.filter { c -> c.isDigit() }.take(9) }
+            Field(clips, "Clipes por dia", Modifier.weight(1f), keyboard = KeyboardOptions(keyboardType = KeyboardType.Decimal)) { clips = it.filter { c -> c.isDigit() || c == ',' || c == '.' }.take(5) }
+            Field(perClip, "Views por clipe", Modifier.weight(1f), keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { perClip = it.filter { c -> c.isDigit() }.take(9) }
         }
         Text(
-            "= ${compact(perDay)} views a day. Now you do ${dec(stats.postsPerDay30)} clips a day at ${compact(stats.viewsPerPost30)} views each (30 d).",
+            "= ${compact(perDay)} views por dia. Hoje você faz ${dec(stats.postsPerDay30)} clipes por dia com ${compact(stats.viewsPerPost30)} views cada (30 d).",
             style = Type.Footnote, color = Ink.Secondary,
         )
         Segments(SimDays, days) { days = it }
-        Text("Spread evenly over", style = Type.Footnote, color = Ink.Secondary)
+        Text("Dividido igualmente entre", style = Type.Footnote, color = Ink.Secondary)
         ChipRow {
             live.forEach { c -> Chip(c.shortName, c.id in chosen) { chosen = if (c.id in chosen) chosen - c.id else chosen + c.id } }
         }
-        if (chosen.isEmpty()) Text("None picked: the campaigns you are in.", style = Type.Caption, color = Ink.Tertiary)
+        if (chosen.isEmpty()) Text("Nenhuma escolhida: as campanhas em que você está.", style = Type.Caption, color = Ink.Tertiary)
     }
     problem?.let { Status(it, Ink.Warn, Modifier.padding(horizontal = 6.dp), lines = 3) }
     val r = result ?: return
     Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(6.dp)) {
-        Text("In ${r.days} days", style = Type.Subhead, color = Ink.Secondary)
+        Text("Em ${r.days} dias", style = Type.Subhead, color = Ink.Secondary)
         Text(brl(r.earnings), style = Type.Large, color = if (r.earnings > 0) Ink.Good else Ink.Primary)
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Figure("Views", compact(r.totalViews), "${compact(r.viewsPerDay)}/day")
-            Figure("Paid later", brl(r.later), "campaigns ending after")
-            Figure("Per 1000 views", brl(if (r.totalViews > 0) r.earnings / r.totalViews * 1000 else 0.0), null)
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Figure("Views", compact(r.totalViews), "${compact(r.viewsPerDay)}/dia")
+            Figure("Pago depois", brl(r.later), "campanhas que terminam depois")
+            Figure("Por 1000 views", brl(if (r.totalViews > 0) r.earnings / r.totalViews * 1000 else 0.0), null)
         }
     }
     r.campaigns.forEach { run -> RunCard(run, data.campaigns.find { it.id == run.campaignId }?.image) }
@@ -356,22 +356,22 @@ fun ColumnScope.SimulatePart(data: VxData, i: VxInsights?, window: Int) {
 private fun RunCard(run: VxRun, image: String?) {
     var open by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().pressable(label = run.shortName) { open = !open }.glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
-        CampaignHead(image, run.shortName, "${count(run.daysLeft, "day")} left") {
+        CampaignHead(image, run.shortName, "${count(run.daysLeft, "dia")} restantes") {
             Text(run.position?.let { "#$it" } ?: "—", style = Type.Title, color = LocalAccent.current.light)
         }
         Text(
-            "${compact(run.viewsNow)} → ${compact(run.viewsAtEnd)} views" + if (!run.paidInWindow) " · paid after the window" else "",
+            "${compact(run.viewsNow)} → ${compact(run.viewsAtEnd)} views" + if (!run.paidInWindow) " · pago depois do período" else "",
             style = Type.Footnote, color = Ink.Secondary,
         )
-        Text(if (run.prize > 0) brl(run.prize) else "No prize", style = Type.Subhead, color = if (run.prize > 0) Ink.Good else Ink.Tertiary)
+        Text(if (run.prize > 0) brl(run.prize) else "Sem prêmio", style = Type.Subhead, color = if (run.prize > 0) Ink.Good else Ink.Tertiary)
         if (run.ladder.isNotEmpty()) {
-            Text(if (open) "What each paid place needs" else "Tap for what each paid place needs", style = Type.Caption, color = Ink.Tertiary)
+            Text(if (open) "O que cada posição paga pede" else "Toque para ver o que cada posição paga pede", style = Type.Caption, color = Ink.Tertiary)
             if (open) Column(Modifier.fillMaxWidth().well().padding(12.dp), Arrangement.spacedBy(6.dp)) {
                 run.ladder.forEach { rung ->
                     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                         Text("#${rung.position}", Modifier.width(36.dp), style = Type.Footnote, color = Ink.Secondary)
                         Text(brl(rung.prize), Modifier.weight(1f), style = Type.Footnote, color = Ink.Good)
-                        Text(if (rung.views <= 0) "already there" else "+${compact(rung.views)} · ${compact(rung.perDay)}/day", style = Type.Footnote)
+                        Text(if (rung.views <= 0) "já está lá" else "+${compact(rung.views)} · ${compact(rung.perDay)}/dia", style = Type.Footnote)
                     }
                 }
             }
@@ -396,33 +396,33 @@ fun ColumnScope.GoalsPart(data: VxData, i: VxInsights?, reload: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
 
     i?.progress?.forEach { GoalCard(it) }
-    if (i?.progress.isNullOrEmpty()) Empty(Icons.Star, "No goals yet", "Set what you want to earn a month, the views a day you aim for, or the place to finish at on a campaign.")
+    if (i?.progress.isNullOrEmpty()) Empty(Icons.Star, "Nenhuma meta ainda", "Defina quanto quer ganhar por mês, quantas views por dia busca, ou a posição para terminar numa campanha.")
 
     Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(10.dp)) {
-        Text("Your goals", style = Type.Headline)
-        Field(monthly, "Earnings a month (R$)", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { monthly = it.filter(Char::isDigit).take(9) }
-        Field(daily, "Views a day", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { daily = it.filter(Char::isDigit).take(10) }
-        Text("Position to finish at", style = Type.Footnote, color = Ink.Secondary)
+        Text("Suas metas", style = Type.Headline)
+        Field(monthly, "Ganhos por mês (R$)", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { monthly = it.filter(Char::isDigit).take(9) }
+        Field(daily, "Views por dia", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { daily = it.filter(Char::isDigit).take(10) }
+        Text("Posição para terminar", style = Type.Footnote, color = Ink.Secondary)
         val campaigns = data.campaigns.filter { c -> c.model == "LEADERBOARD" && (c.joined || c.id in positions) && i?.advice?.any { it.campaignId == c.id } == true }
         campaigns.forEach { c ->
             val target = positions[c.id]
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CampaignThumb(c.image, c.shortName, 36.dp)
-                Text(c.shortName, Modifier.weight(1f), style = Type.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                RoundButton(Icons.Back, "One place lower", size = 40.dp) {
+                Text(c.shortName, Modifier.weight(1f), style = Type.Subhead, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                RoundButton(Icons.Back, "Uma posição abaixo", size = 40.dp) {
                     positions = when (val t = target) { null -> positions; else -> if (t >= c.prizes.size.coerceAtLeast(1)) positions - c.id else positions + (c.id to t + 1) }
                 }
                 Text(target?.let { "#$it" } ?: "—", Modifier.widthIn(min = 40.dp), style = Type.Headline, color = LocalAccent.current.light)
-                RoundButton(Icons.Forward, "One place higher", size = 40.dp) {
+                RoundButton(Icons.Forward, "Uma posição acima", size = 40.dp) {
                     positions = positions + (c.id to ((target ?: (c.prizes.size.coerceAtLeast(2))) - if (target == null) 0 else 1).coerceAtLeast(1))
                 }
             }
-            target?.let { t -> c.prizes.find { it.position == t }?.let { Text("#$t pays ${brl(it.amount)}", style = Type.Caption, color = Ink.Tertiary) } }
+            target?.let { t -> c.prizes.find { it.position == t }?.let { Text("#$t paga ${brl(it.amount)}", style = Type.Caption, color = Ink.Tertiary) } }
         }
-        if (campaigns.isEmpty()) Text("Join a leaderboard campaign to aim for a place on it.", style = Type.Caption, color = Ink.Tertiary)
-        GlassButton("Save goals", Modifier.fillMaxWidth(), Look.Solid, Icons.Check, busy = busy) {
+        if (campaigns.isEmpty()) Text("Entre numa campanha de ranking para mirar numa posição nela.", style = Type.Caption, color = Ink.Tertiary)
+        GlassButton("Salvar metas", Modifier.fillMaxWidth(), Look.Solid, Icons.Check, busy = busy) {
             busy = true
-            app.act("Goals saved") {
+            app.act("Metas salvas") {
                 try {
                     api.saveViewxGoals(VxGoals(monthly.toDoubleOrNull()?.takeIf { it > 0 }, daily.toDoubleOrNull()?.takeIf { it > 0 }, positions))
                     reload()

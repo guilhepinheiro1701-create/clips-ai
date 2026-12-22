@@ -22,33 +22,33 @@ val Post.kind
 
 val Post.label
     get() = when (kind) {
-        PostKind.Scheduled -> "Scheduled"
-        PostKind.Working -> if (status == "posting") "Uploading" else "Processing"
-        PostKind.Live -> "Published"
-        PostKind.Draft -> "Draft in TikTok"
-        PostKind.Failed -> "Failed"
-        PostKind.Cancelled -> "Cancelled"
+        PostKind.Scheduled -> "Agendado"
+        PostKind.Working -> if (status == "posting") "Enviando" else "Processando"
+        PostKind.Live -> "Publicado"
+        PostKind.Draft -> "Rascunho no TikTok"
+        PostKind.Failed -> "Falhou"
+        PostKind.Cancelled -> "Cancelado"
     }
 
 /** What the label alone would leave unsaid. */
 val Post.explanation: String?
     get() = when (kind) {
-        PostKind.Draft -> "Not public yet. TikTok has the video but gave no public link: open your TikTok inbox and publish the draft from there."
+        PostKind.Draft -> "Ainda não está público. O TikTok recebeu o vídeo mas não deu link público: abra a caixa de entrada do TikTok e publique o rascunho de lá."
         PostKind.Live -> when {
-            url == null -> "${platformName(platform)} accepted the video but returned no link."
-            platform == "youtube" && privacy == "private" -> "Uploaded as private: only you can see it."
-            platform == "youtube" && privacy == "unlisted" -> "Uploaded as unlisted: only people with the link can see it."
-            platform == "youtube" -> "YouTube may keep API uploads private until Google audits the app. Check it in YouTube Studio."
+            url == null -> "O ${platformName(platform)} aceitou o vídeo mas não devolveu link."
+            platform == "youtube" && privacy == "private" -> "Enviado como privado: só você vê."
+            platform == "youtube" && privacy == "unlisted" -> "Enviado como não listado: só quem tem o link vê."
+            platform == "youtube" -> "O YouTube pode manter envios pela API privados até o Google auditar o app. Confira no YouTube Studio."
             else -> null
         }
-        PostKind.Failed -> error ?: "${platformName(platform)} gave no reason."
+        PostKind.Failed -> error ?: "O ${platformName(platform)} não disse o motivo."
         else -> null
     }
 
 /** On its way or out: the server refuses a second post of the same video on that platform. */
 val Post.isLive get() = status in setOf("scheduled", "posting", "processing", "published")
 
-val Post.displayTitle get() = title.ifBlank { clipTitle ?: caption.lineSequence().firstOrNull().orEmpty() }.ifBlank { "Untitled clip" }
+val Post.displayTitle get() = title.ifBlank { clipTitle ?: caption.lineSequence().firstOrNull().orEmpty() }.ifBlank { "Clipe sem título" }
 
 val Post.instant: Instant? get() = (publishedAt ?: scheduledAt).toInstant()
 

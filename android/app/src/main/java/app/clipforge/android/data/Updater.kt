@@ -95,7 +95,7 @@ object Updater {
                 download(api.absolute(release.url), file, release)
             } catch (e: Exception) {
                 file.delete()
-                state = UpdateState.Failed("Couldn't download ClipForge ${release.versionName}: ${e.message ?: "connection lost"}. It tries again later.")
+                state = UpdateState.Failed("Não deu para baixar o ClipForge ${release.versionName}: ${e.message ?: "conexão perdida"}. Ele tenta de novo mais tarde.")
                 return null
             }
         }
@@ -110,7 +110,7 @@ object Updater {
         val app = context.applicationContext
         val r = release ?: return
         val file = fileFor(app, r)
-        if (!file.exists()) { state = UpdateState.Failed("The download is gone. Check for updates again."); return }
+        if (!file.exists()) { state = UpdateState.Failed("O download sumiu. Procure atualizações de novo."); return }
         if (!app.packageManager.canRequestPackageInstalls()) { state = UpdateState.NeedsPermission(r.versionName); return }
         try {
             val installer = app.packageManager.packageInstaller
@@ -132,7 +132,7 @@ object Updater {
                 session.commit(pending.intentSender)
             }
         } catch (e: Exception) {
-            state = UpdateState.Failed("Android refused the update: ${e.message ?: "unknown reason"}.")
+            state = UpdateState.Failed("O Android recusou a atualização: ${e.message ?: "motivo desconhecido"}.")
         }
     }
 
@@ -147,8 +147,8 @@ object Updater {
     private suspend fun download(url: String, file: File, r: AndroidRelease) = withContext(Dispatchers.IO) {
         val part = File(file.path + ".part")
         downloads.newCall(Request.Builder().url(url).build()).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("the server answered ${response.code}")
-            val body = response.body ?: throw IOException("empty answer")
+            if (!response.isSuccessful) throw IOException("o servidor respondeu ${response.code}")
+            val body = response.body ?: throw IOException("resposta vazia")
             val total = body.contentLength().takeIf { it > 0 } ?: r.size
             val digest = MessageDigest.getInstance("SHA-256")
             var done = 0L
@@ -168,9 +168,9 @@ object Updater {
                 }
             }
             val sum = digest.digest().joinToString("") { "%02x".format(it) }
-            if (sum != r.sha256) { part.delete(); throw IOException("the file arrived damaged") }
+            if (sum != r.sha256) { part.delete(); throw IOException("o arquivo chegou corrompido") }
         }
-        if (!part.renameTo(file)) throw IOException("couldn't save it")
+        if (!part.renameTo(file)) throw IOException("não deu para salvar")
     }
 
     private fun sha256(file: File): String {
@@ -197,13 +197,13 @@ class InstallReceiver : BroadcastReceiver() {
                 confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { runCatching { context.startActivity(it) } }
             }
             PackageInstaller.STATUS_SUCCESS -> Updater.finished(null)
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.finished("Update cancelled. Install it from Settings when you like.")
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.finished("Atualização cancelada. Instale pelos Ajustes quando quiser.")
             else -> {
                 val why = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 Updater.finished(
                     if (status == PackageInstaller.STATUS_FAILURE_CONFLICT || status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE)
-                        "This phone's ClipForge was signed with another key, so Android won't update it. Uninstall it once and install the APK from the server; from then on it updates itself."
-                    else "The update didn't install${why?.let { ": $it" } ?: "."}",
+                        "O ClipForge deste celular foi assinado com outra chave, então o Android não o atualiza. Desinstale uma vez e instale o APK do servidor; daí em diante ele se atualiza sozinho."
+                    else "A atualização não instalou${why?.let { ": $it" } ?: "."}",
                 )
             }
         }

@@ -58,7 +58,7 @@ class SheetHost {
         Text(text, Modifier.padding(horizontal = 4.dp), style = Type.Body, color = Ink.Secondary)
         Spacer(Modifier.height(8.dp))
         GlassButton(action, Modifier.fillMaxWidth(), look) { hide(); onConfirm() }
-        GlassButton("Not now", Modifier.fillMaxWidth()) { hide() }
+        GlassButton("Agora não", Modifier.fillMaxWidth()) { hide() }
     }
 }
 
@@ -130,7 +130,7 @@ fun SheetLayer(host: SheetHost, backdrop: HazeState) {
                 Row(Modifier.padding(start = 24.dp, end = 16.dp, top = 8.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(host.title, Modifier.weight(1f).semantics { heading() }, style = Type.Title)
                     Box(Modifier.pressable(sink = 0.88f) { host.hide() }.size(48.dp).padding(6.dp).well(Shapes.Pill), Alignment.Center) {
-                        Icon(Icons.Close, "Close", Modifier.size(17.dp), Ink.Secondary)
+                        Icon(Icons.Close, "Fechar", Modifier.size(17.dp), Ink.Secondary)
                     }
                 }
             }

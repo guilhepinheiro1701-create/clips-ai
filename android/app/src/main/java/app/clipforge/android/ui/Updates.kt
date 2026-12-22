@@ -30,10 +30,10 @@ fun AutoUpdate() {
     val state = Updater.state
     LaunchedEffect(state) {
         when (state) {
-            is UpdateState.NeedsPermission -> app.tell("ClipForge ${state.version} is ready. Allow ClipForge to install its updates.", action = "Allow") {
+            is UpdateState.NeedsPermission -> app.tell("O ClipForge ${state.version} está pronto. Permita que o ClipForge instale as atualizações.", action = "Permitir") {
                 context.startActivity(Updater.permissionIntent(context))
             }
-            is UpdateState.Ready -> if (!Updater.autoInstall(context)) app.tell("ClipForge ${state.version} is ready to install.", action = "Install") { Updater.install(context) }
+            is UpdateState.Ready -> if (!Updater.autoInstall(context)) app.tell("O ClipForge ${state.version} está pronto para instalar.", action = "Instalar") { Updater.install(context) }
             is UpdateState.Failed -> app.tell(state.message, bad = true)
             else -> {}
         }
@@ -48,28 +48,28 @@ fun UpdatesCard() {
     var auto by remember { mutableStateOf(Updater.autoInstall(context)) }
     val state = Updater.state
     Column(Modifier.fillMaxWidth().well().padding(18.dp), Arrangement.spacedBy(10.dp)) {
-        Text("App updates", style = Type.Footnote, color = Ink.Secondary)
-        Text("ClipForge for Android ${BuildConfig.VERSION_NAME}", style = Type.Headline)
+        Text("Atualizações do app", style = Type.Footnote, color = Ink.Secondary)
+        Text("ClipForge para Android ${BuildConfig.VERSION_NAME}", style = Type.Headline)
         val (line, ink) = when (state) {
-            UpdateState.Idle -> "Updates come from your ClipForge server: update ClipForge on the Umbrel and the phone follows." to Ink.Tertiary
-            UpdateState.Checking -> "Checking…" to Ink.Secondary
-            UpdateState.UpToDate -> "Up to date." to Ink.Good
-            UpdateState.NotOffered -> "This server doesn't carry the phone app yet. Update ClipForge on the Umbrel." to Ink.Warn
-            is UpdateState.Downloading -> "Downloading ${state.version}… ${state.percent}%" to Ink.Secondary
-            is UpdateState.Ready -> "${state.version} is ready to install." to Ink.Good
-            is UpdateState.Installing -> "Installing ${state.version}. The app restarts on its own; open it again if it closes." to Ink.Secondary
-            is UpdateState.NeedsPermission -> "Allow ClipForge to install apps, once, and ${state.version} goes in." to Ink.Warn
+            UpdateState.Idle -> "As atualizações vêm do seu servidor ClipForge: atualize o ClipForge no Umbrel e o celular acompanha." to Ink.Tertiary
+            UpdateState.Checking -> "Verificando…" to Ink.Secondary
+            UpdateState.UpToDate -> "Atualizado." to Ink.Good
+            UpdateState.NotOffered -> "Este servidor ainda não traz o app do celular. Atualize o ClipForge no Umbrel." to Ink.Warn
+            is UpdateState.Downloading -> "Baixando ${state.version}… ${state.percent}%" to Ink.Secondary
+            is UpdateState.Ready -> "${state.version} está pronto para instalar." to Ink.Good
+            is UpdateState.Installing -> "Instalando ${state.version}. O app reinicia sozinho; abra de novo se ele fechar." to Ink.Secondary
+            is UpdateState.NeedsPermission -> "Permita, uma vez, que o ClipForge instale apps, e a ${state.version} entra." to Ink.Warn
             is UpdateState.Failed -> state.message to Ink.Bad
         }
         Status(line, ink, lines = 4)
-        Segments(listOf(true to "Install on its own", false to "Ask first"), auto) { auto = it; Updater.setAutoInstall(context, it) }
+        Segments(listOf(true to "Instalar sozinho", false to "Perguntar antes"), auto) { auto = it; Updater.setAutoInstall(context, it) }
         when (state) {
-            is UpdateState.Ready -> GlassButton("Install ${state.version}", Modifier.fillMaxWidth(), Look.Solid, Icons.Check) { Updater.install(context) }
-            is UpdateState.NeedsPermission -> GlassButton("Allow installs", Modifier.fillMaxWidth(), Look.Solid, Icons.Check) {
+            is UpdateState.Ready -> GlassButton("Instalar ${state.version}", Modifier.fillMaxWidth(), Look.Solid, Icons.Check) { Updater.install(context) }
+            is UpdateState.NeedsPermission -> GlassButton("Permitir instalações", Modifier.fillMaxWidth(), Look.Solid, Icons.Check) {
                 context.startActivity(Updater.permissionIntent(context))
             }
             else -> GlassButton(
-                "Check for updates", Modifier.fillMaxWidth(), icon = Icons.Retry,
+                "Procurar atualizações", Modifier.fillMaxWidth(), icon = Icons.Retry,
                 busy = state == UpdateState.Checking || state is UpdateState.Downloading,
             ) { scope.launch { Updater.run(context, api, install = auto) } }
         }

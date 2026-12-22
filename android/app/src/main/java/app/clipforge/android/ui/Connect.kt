@@ -51,7 +51,7 @@ fun Connect() {
 
     fun connect(url: HttpUrl?, what: String) {
         if (trying != null) return
-        if (url == null) { problem = "That isn't an address. It looks like umbrel.local, or four numbers with dots."; return }
+        if (url == null) { problem = "Isso não é um endereço. Parece com umbrel.local, ou quatro números com pontos."; return }
         trying = what
         problem = null
         scope.launch { problem = app.connect(url); trying = null }
@@ -66,11 +66,11 @@ fun Connect() {
         Spacer(Modifier.height(18.dp))
         Text("ClipForge", Modifier.semantics { heading() }, style = Type.Large)
         Spacer(Modifier.height(8.dp))
-        Text("Connect to the ClipForge on your Umbrel.", style = Type.Body, color = Ink.Secondary, textAlign = TextAlign.Center)
+        Text("Conecte ao ClipForge do seu Umbrel.", style = Type.Body, color = Ink.Secondary, textAlign = TextAlign.Center)
         Spacer(Modifier.height(36.dp))
         Column(Modifier.widthIn(max = 480.dp).fillMaxWidth().glass().padding(20.dp), Arrangement.spacedBy(14.dp)) {
             Field(
-                address, "Server address", hint = DEFAULT_HOST,
+                address, "Endereço do servidor", hint = DEFAULT_HOST,
                 keyboard = KeyboardOptions(KeyboardCapitalization.None, false, KeyboardType.Uri, ImeAction.Go),
                 actions = KeyboardActions(onGo = { go() }),
             ) { address = it; problem = null }
@@ -82,14 +82,14 @@ fun Connect() {
                     Text(text, style = Type.Footnote, color = Ink.Secondary)
                 } else Spacer(Modifier.fillMaxWidth())
             }
-            GlassButton("Connect", Modifier.fillMaxWidth(), Look.Solid, enabled = address.isNotBlank() && trying != "search", busy = trying == "typed", onClick = go)
-            GlassButton("Find my Umbrel", Modifier.fillMaxWidth(), icon = Icons.Scan, enabled = trying != "typed", busy = trying == "search") {
+            GlassButton("Conectar", Modifier.fillMaxWidth(), Look.Solid, enabled = address.isNotBlank() && trying != "search", busy = trying == "typed", onClick = go)
+            GlassButton("Achar meu Umbrel", Modifier.fillMaxWidth(), icon = Icons.Scan, enabled = trying != "typed", busy = trying == "search") {
                 connect(parseAddress(DEFAULT_HOST), "search")
             }
         }
         Spacer(Modifier.height(20.dp))
         Text(
-            "This phone has to be on your home network, or on Tailscale if your Umbrel uses it.",
+            "O celular precisa estar na rede de casa, ou no Tailscale se o seu Umbrel usa.",
             Modifier.padding(horizontal = 16.dp), style = Type.Footnote, color = Ink.Tertiary, textAlign = TextAlign.Center,
         )
     }
@@ -112,9 +112,9 @@ fun SignIn(api: Api) {
             Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(),
             Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
         ) {
-            RoundButton(Icons.Back, "Back") { app.changeServer() }
+            RoundButton(Icons.Back, "Voltar") { app.changeServer() }
             Column {
-                Text("Sign in to Umbrel", Modifier.semantics { heading() }, style = Type.Headline)
+                Text("Entrar no Umbrel", Modifier.semantics { heading() }, style = Type.Headline)
                 Text(api.base.host, style = Type.Footnote, color = Ink.Secondary)
             }
         }

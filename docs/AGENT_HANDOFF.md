@@ -627,6 +627,44 @@ measurements; this is what an agent needs on top of it.
       rows and the rankings.
     - Overview order: balance and profit, what to do next, goals, your
       campaigns, then the charts.
+21. Portuguese app, Métricas tab, more MCP tools (server 1.12.7, APK 1.6.0,
+    versionCode 9).
+    - **The phone app is in Portuguese** (pt-BR), strings inline in the
+      Kotlin files as before. Dates use `ptBr(pattern)` (was `english`),
+      `dayAndTime()` says Hoje/Amanhã/Ontem, `count(n, "clipe")` adds an
+      "s" (pass the plural when it differs). New UI text goes in Portuguese.
+      Server text the app shows is Portuguese too: Viewx advice reasons, goal
+      labels and notes (`src/lib/viewx/insights.ts`) and forecast notes
+      (`src/lib/viewx/forecast.ts`). MCP tool descriptions stay English.
+    - **Tabs**: Início, Revisão, Métricas, Agenda, Viewx. Projects left the
+      dock (route `projects`, opened from Home's buttons and tile, with a
+      back button) to keep five tabs on a 360 dp phone.
+    - **Métricas** (`ui/Metrics.kt`, `GET /api/metrics?days=30`, 0 = all,
+      pure logic in `src/lib/metrics.ts`): total views for 7/30/90 days or
+      everything, change against the period before, per day chart, per
+      channel (TikTok, Instagram, YouTube, Kwai, Facebook, X) with share and
+      posts, and the videos with the most views (tap opens the link, or the
+      clip). Data: the latest Viewx snapshot (`account.viewsByDay` with
+      `byPlatform`, and `submissions` with views) merged with ClipForge's
+      published `SocialPost`s by `linkKey(url)` (TikTok/YouTube/Instagram
+      ids), so a video both sent to Viewx and posted by ClipForge counts once
+      and keeps ClipForge's title. Without Viewx, totals come from
+      ClipForge's posts (YouTube views only). `PostDto` now carries `views`.
+    - **MCP**: `get_metrics`, `list_top_videos` (platform filter),
+      `get_dashboard` (stats, jobs, review queue and post counts),
+      `list_posts` (status/platform filter), `list_clips`.
+    - **Cut-off text**: `Figure` is now `RowScope.Figure` (equal weights,
+      value shrinks with `TextAutoSize`), `Segments` gives longer labels
+      more room and shrinks them, `Status` shows up to 3 lines, names and
+      titles take 2 lines, the dock's idle tabs are narrower.
+    - **Screenshots on the JVM**: `ScreensTest` (Robolectric, native
+      graphics) draws parts of the app at 360 dp into
+      `android/build/screens/*.png`. Off by default (it downloads a whole
+      Android): `./gradlew testDebugUnitTest -Pscreens`. When Maven Central
+      answers 429, use Google's mirror: an init script putting
+      `https://maven-central.storage-download.googleapis.com/maven2/`
+      first, plus `-ProbolectricRepo=<same url>`. Look at the PNGs after
+      any layout change.
 
 ## Open items (in rough order of value)
 

@@ -672,7 +672,7 @@ describe("the Ranking forecast", () => {
     const f = forecast(data, [], { horizonDays: 3 });
     expect(f.campaigns[0]!.endsInWindow).toBe(false);
     expect(f.revenue.base).toBe(0);
-    expect(f.notes.some((n) => n.includes("Widen the window"))).toBe(true);
+    expect(f.notes.some((n) => n.includes("Aumente o período"))).toBe(true);
   });
 
   it("works on public data alone", () => {
@@ -680,7 +680,7 @@ describe("the Ranking forecast", () => {
       horizonDays: 7,
     });
     expect(f.campaigns).toHaveLength(1);
-    expect(f.notes.some((n) => n.includes("No Viewx session"))).toBe(true);
+    expect(f.notes.some((n) => n.includes("Sem sessão da Viewx"))).toBe(true);
   });
 
   // --- The Viewx tab's tools (lib/viewx/insights.ts) ---

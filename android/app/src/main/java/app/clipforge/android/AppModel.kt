@@ -150,7 +150,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         onError(e.message!!)
         null
     } catch (e: kotlinx.serialization.SerializationException) {
-        onError("This version of ClipForge answers in a way the app doesn't know. One of them needs an update.")
+        onError("Esta versão do ClipForge responde de um jeito que o app não conhece. Um dos dois precisa de atualização.")
         null
     }
 

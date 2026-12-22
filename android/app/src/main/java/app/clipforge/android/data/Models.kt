@@ -58,7 +58,10 @@ import kotlinx.serialization.Serializable
 // --- Review and posting -----------------------------------------------------
 
 val PLATFORMS = listOf("youtube", "tiktok", "instagram")
-fun platformName(id: String) = when (id) { "youtube" -> "YouTube"; "tiktok" -> "TikTok"; "instagram" -> "Instagram"; else -> id }
+fun platformName(id: String) = when (id.lowercase()) {
+    "youtube" -> "YouTube"; "tiktok" -> "TikTok"; "instagram" -> "Instagram"; "kwai" -> "Kwai"; "facebook" -> "Facebook"
+    "xcom", "x", "twitter" -> "X"; "other", "" -> "Outro"; else -> id.replaceFirstChar { it.uppercase() }
+}
 
 @Serializable data class PlatformText(
     val title: String = "", val caption: String = "", val hashtags: List<String> = emptyList(),

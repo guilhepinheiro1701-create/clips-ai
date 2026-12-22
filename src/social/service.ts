@@ -370,6 +370,8 @@ export function postDto(p: PostRow) {
     publishedAt: p.publishedAt,
     url: p.url,
     error: p.error,
+    /** What the platform last reported (YouTube for now). */
+    views: p.views,
     createdAt: p.createdAt,
   };
 }

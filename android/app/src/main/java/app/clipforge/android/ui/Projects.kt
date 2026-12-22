@@ -33,8 +33,8 @@ private fun isRunning(status: String?) = status in setOf("PENDING", "RUNNING")
 private val Project.standing
     get() = when {
         isRunning(job?.status) || status == "PROCESSING" -> "${stageName(job?.stage.orEmpty())} ${(job?.progress ?: 0.0).toInt()}%" to Ink.Cyan
-        status == "FAILED" -> "Failed" to Ink.Bad
-        clipCount > 0 -> count(clipCount, "clip") to Ink.Good
+        status == "FAILED" -> "Falhou" to Ink.Bad
+        clipCount > 0 -> count(clipCount, "clipe") to Ink.Good
         else -> stageName(status) to Ink.Tertiary
     }
 
@@ -44,12 +44,18 @@ fun ProjectsScreen(o: Overview) {
     var search by rememberSaveable { mutableStateOf("") }
     val shown = o.projects.orEmpty().filter { it.name.contains(search.trim(), ignoreCase = true) }
     LazyColumn(Modifier.fillMaxSize().fadeTop(statusBarHeight()), contentPadding = screenPadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        item("title") { LargeTitle("Projects") }
+        item("title") {
+            val nav = LocalNav.current
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RoundButton(Icons.Back, "Voltar") { nav.back() }
+                LargeTitle("Projetos")
+            }
+        }
         if (o.projects == null) { item("load") { Loading(o.problem) { app.act { app.refresh() } } }; return@LazyColumn }
-        if (o.projects.size > 6) item("search") { Field(search, "Search", hint = "Project name", keyboard = KeyboardOptions(imeAction = ImeAction.Search)) { search = it } }
+        if (o.projects.size > 6) item("search") { Field(search, "Buscar", hint = "Nome do projeto", keyboard = KeyboardOptions(imeAction = ImeAction.Search)) { search = it } }
         if (shown.isEmpty()) item("none") {
-            if (o.projects.isEmpty()) Empty(Icons.Projects, "No projects yet", "Add a video in ClipForge on a computer and follow it from here.")
-            else Empty(Icons.Search, "No match", "No project is called “${search.trim()}”.")
+            if (o.projects.isEmpty()) Empty(Icons.Projects, "Nenhum projeto ainda", "Adicione um vídeo no ClipForge pelo computador e acompanhe por aqui.")
+            else Empty(Icons.Search, "Nada encontrado", "Nenhum projeto se chama “${search.trim()}”.")
         }
         shown.groupBy { age(it.createdAt.toInstant()) }.forEach { (age, projects) ->
             item("age-$age") { SectionTitle(age, Modifier.animateItem().padding(bottom = 4.dp)) }
@@ -59,8 +65,8 @@ fun ProjectsScreen(o: Overview) {
 }
 
 private fun age(at: Instant?): String {
-    val days = at?.let { ChronoUnit.DAYS.between(it.local().toLocalDate(), LocalDate.now()) } ?: return "Earlier"
-    return when { days <= 0 -> "Today"; days == 1L -> "Yesterday"; days <= 7 -> "Previous 7 days"; days <= 30 -> "Previous 30 days"; else -> "Earlier" }
+    val days = at?.let { ChronoUnit.DAYS.between(it.local().toLocalDate(), LocalDate.now()) } ?: return "Antes"
+    return when { days <= 0 -> "Hoje"; days == 1L -> "Ontem"; days <= 7 -> "Últimos 7 dias"; days <= 30 -> "Últimos 30 dias"; else -> "Antes" }
 }
 
 /** A row like a conversation's: what, how it stands, how long. One being processed is lit. */
@@ -69,13 +75,13 @@ private fun ProjectRow(project: Project, modifier: Modifier) {
     val nav = LocalNav.current
     val busy = isRunning(project.job?.status)
     Row(
-        modifier.fillMaxWidth().pressable(sink = 0.98f, label = "Open project") { nav.navigate("project/${project.id}") }
+        modifier.fillMaxWidth().pressable(sink = 0.98f, label = "Abrir projeto") { nav.navigate("project/${project.id}") }
             .clip(Shapes.Pane).background(if (busy) LocalAccent.current.soft else Color.Transparent).padding(10.dp),
         Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
     ) {
         Poster(project.video?.posterKey, Modifier.size(60.dp), Shapes.Small)
         Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
-            Text(project.name, style = Type.Headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(project.name, style = Type.Headline, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val (word, color) = project.standing
             Status(word, color)
         }
@@ -107,23 +113,23 @@ fun ProjectScreen(id: String) = Lit(Accent.of(id)) {
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         fun wide(key: String, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
-        wide("back") { Row { RoundButton(Icons.Back, "Back") { nav.back() } } }
+        wide("back") { Row { RoundButton(Icons.Back, "Voltar") { nav.back() } } }
         if (now == null) { wide("load") { Loading(problem) { app.act { load() } } }; return@LazyVerticalGrid }
         wide("head") {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Poster(now.project.video?.posterKey, Modifier.width(212.dp).aspectRatio(16f / 10f), Shapes.Pane)
                 Spacer(Modifier.height(10.dp))
                 val (word, color) = now.project.copy(clipCount = now.clips.size).standing
-                Heading(now.project.name, now.project.video?.durationSec?.takeIf { it > 0 }?.let { clock(it) + " of video" }.orEmpty()) { Tag(word, color) }
+                Heading(now.project.name, now.project.video?.durationSec?.takeIf { it > 0 }?.let { clock(it) + " de vídeo" }.orEmpty()) { Tag(word, color) }
             }
         }
         val failure = job?.errorMessage ?: now.project.errorMessage
-        if (now.project.status == "FAILED" && failure != null) wide("failed") { Panel("What went wrong") { Text(failure, style = Type.Subhead) } }
+        if (now.project.status == "FAILED" && failure != null) wide("failed") { Panel("O que deu errado") { Text(failure, style = Type.Subhead) } }
         job?.takeIf { isRunning(it.status) }?.let { wide("job") { JobPanel(it) } }
-        if (now.clips.isNotEmpty()) wide("clips") { SectionTitle("Clips") }
-        else if (!isRunning(job?.status)) wide("none") { Empty(Icons.Film, "No clips here", "Clips ClipForge finds in this video show up here.") }
+        if (now.clips.isNotEmpty()) wide("clips") { SectionTitle("Clipes") }
+        else if (!isRunning(job?.status)) wide("none") { Empty(Icons.Film, "Nenhum clipe aqui", "Os clipes que o ClipForge achar neste vídeo aparecem aqui.") }
         items(now.clips, { it.id }) { clip ->
-            Column(Modifier.animateItem().pressable(label = "Open clip") { nav.navigate("clip/${clip.id}") }, Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.animateItem().pressable(label = "Abrir clipe") { nav.navigate("clip/${clip.id}") }, Arrangement.spacedBy(8.dp)) {
                 Poster(clip.thumbnailKey, Modifier.fillMaxWidth().aspectRatio(9f / 16f).shared("clip-${clip.id}"))
                 Column(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(4.dp)) {
                     Text(clip.title, style = Type.Subhead, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -137,21 +143,21 @@ fun ProjectScreen(id: String) = Lit(Accent.of(id)) {
 
 @Composable
 private fun JobPanel(job: Job) {
-    Panel("Processing") {
+    Panel("Processando") {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(20.dp), Alignment.CenterVertically) {
             Ring(job.progress.asFraction(), 92.dp, 8.dp) { Text("${job.progress.toInt()}%", style = Type.Headline) }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(job.steps.find { it.status == "RUNNING" }?.label ?: "In line", style = Type.Headline)
-                if (job.elapsedSec > 0) Text("Running for ${clock(job.elapsedSec.toDouble())}", style = Type.Subhead, color = Ink.Secondary)
+                Text(job.steps.find { it.status == "RUNNING" }?.label ?: "Na fila", style = Type.Headline)
+                if (job.elapsedSec > 0) Text("Rodando há ${clock(job.elapsedSec.toDouble())}", style = Type.Subhead, color = Ink.Secondary)
             }
         }
         job.steps.filter { it.status != "SKIPPED" }.forEach { step ->
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Box(Modifier.size(20.dp), Alignment.Center) {
                     when (step.status) {
-                        "COMPLETED" -> Icon(Icons.Check, "Done", Modifier.size(17.dp), Ink.Good)
+                        "COMPLETED" -> Icon(Icons.Check, "Pronto", Modifier.size(17.dp), Ink.Good)
                         "RUNNING" -> Spinner(17.dp)
-                        "FAILED" -> Icon(Icons.Alert, "Failed", Modifier.size(17.dp), Ink.Bad)
+                        "FAILED" -> Icon(Icons.Alert, "Falhou", Modifier.size(17.dp), Ink.Bad)
                         else -> Box(Modifier.size(7.dp).glass(Shapes.Pill))
                     }
                 }
@@ -164,10 +170,10 @@ private fun JobPanel(job: Job) {
 
 private val Clip.standing
     get() = when {
-        render?.file != null -> "Rendered" to Ink.Good
-        render?.status == "FAILED" || status == "FAILED" -> "Render failed" to Ink.Bad
-        isRunning(render?.status) -> "Rendering ${render!!.progress.toInt()}%" to Ink.Cyan
-        else -> "Not rendered" to Ink.Tertiary
+        render?.file != null -> "Renderizado" to Ink.Good
+        render?.status == "FAILED" || status == "FAILED" -> "Falha ao renderizar" to Ink.Bad
+        isRunning(render?.status) -> "Renderizando ${render!!.progress.toInt()}%" to Ink.Cyan
+        else -> "Não renderizado" to Ink.Tertiary
     }
 
 @Composable
@@ -188,9 +194,9 @@ fun ClipScreen(id: String, o: Overview) {
         remember(file, clip.start, clip.end) { if (file != null) Footage(api.fileUrl(file)) else Footage(api.sourceUrl(clip.projectId), clip.start, clip.end) },
     )
     DetailFrame(Accent.of(clip.projectId), if (file == null || loaded == null) null else ({
-        GlassButton("Post this clip", Modifier.weight(1f), Look.Solid, Icons.Clock) {
+        GlassButton("Postar este clipe", Modifier.weight(1f), Look.Solid, Icons.Clock) {
             player?.exo?.pause()
-            sheets.show("Post this clip") {
+            sheets.show("Postar este clipe") {
                 val text = PlatformText(clip.title, clip.description, clip.hashtags)
                 Schedule(PostPlan(
                     PLATFORMS.associateWith { if (it == "youtube") text.copy(privacy = "public") else text }, posts.filter { it.isLive }.map { it.platform }.toSet(), editable = true,
@@ -204,25 +210,25 @@ fun ClipScreen(id: String, o: Overview) {
             }
         }
     }), corner = {
-        RoundButton(Icons.Star, if (clip.favorite) "Remove from favourites" else "Add to favourites", tint = if (clip.favorite) Ink.Warn else Ink.Primary, floating = true) {
-            app.act(if (clip.favorite) "Removed from favourites" else "Added to favourites") { loaded = clip.copy(favorite = api.setFavorite(clip.id, !clip.favorite).favorite) }
+        RoundButton(Icons.Star, if (clip.favorite) "Tirar dos favoritos" else "Favoritar", tint = if (clip.favorite) Ink.Warn else Ink.Primary, floating = true) {
+            app.act(if (clip.favorite) "Tirado dos favoritos" else "Adicionado aos favoritos") { loaded = clip.copy(favorite = api.setFavorite(clip.id, !clip.favorite).favorite) }
         }
     }) {
         PlayerPane(player, clip.thumbnailKey, Modifier.fillMaxWidth(0.72f).widthIn(max = 420.dp).aspectRatio(9f / 16f).shared("clip-${clip.id}", Shapes.Pane))
-        if (file == null) Text("Playing the source video. This clip isn't rendered yet.", style = Type.Footnote, color = Ink.Secondary)
+        if (file == null) Text("Tocando o vídeo original. Este clipe ainda não foi renderizado.", style = Type.Footnote, color = Ink.Secondary)
         val (word, color) = clip.standing
-        Heading(clip.title.ifBlank { "Untitled clip" }, listOf(clip.projectName, clock(clip.durationSec)).filter { it.isNotBlank() }.joinToString(" · ")) { Tag(word, color) }
+        Heading(clip.title.ifBlank { "Clipe sem título" }, listOf(clip.projectName, clock(clip.durationSec)).filter { it.isNotBlank() }.joinToString(" · ")) { Tag(word, color) }
         PostsPanel(posts)
-        if (clip.score != null || clip.reason.isNotBlank()) Panel("Why this moment") {
+        if (clip.score != null || clip.reason.isNotBlank()) Panel("Por que este momento") {
             clip.score?.let { score ->
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
                     Ring(score.total.asFraction(), 64.dp) { Text("${score.total.toInt()}", style = Type.Headline) }
-                    Text(clip.hook.ifBlank { "ClipForge's score out of 100" }, Modifier.weight(1f), style = Type.Subhead)
+                    Text(clip.hook.ifBlank { "Nota do ClipForge, de 0 a 100" }, Modifier.weight(1f), style = Type.Subhead)
                 }
             }
             if (clip.reason.isNotBlank()) LongText(clip.reason)
         }
-        if (clip.description.isNotBlank() || clip.hashtags.isNotEmpty()) Panel("Text") {
+        if (clip.description.isNotBlank() || clip.hashtags.isNotEmpty()) Panel("Texto") {
             if (clip.description.isNotBlank()) LongText(clip.description)
             if (clip.hashtags.isNotEmpty()) Text(clip.hashtags.joinToString(" ") { "#${it.trimStart('#')}" }, style = Type.Subhead, color = Ink.Secondary)
         }

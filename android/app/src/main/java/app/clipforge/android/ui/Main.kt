@@ -32,10 +32,10 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector, val accent: Accent) {
-    Home("home", "Home", Icons.Home, Accent.Home),
-    Review("review", "Review", Icons.Review, Accent(345f)),
-    Calendar("calendar", "Calendar", Icons.Calendar, Accent(252f)),
-    Projects("projects", "Projects", Icons.Projects, Accent(165f)),
+    Home("home", "Início", Icons.Home, Accent.Home),
+    Review("review", "Revisão", Icons.Review, Accent(345f)),
+    Metrics("metrics", "Métricas", Icons.Chart, Accent(190f)),
+    Calendar("calendar", "Agenda", Icons.Calendar, Accent(252f)),
     Ranking("ranking", "Viewx", Icons.Trophy, Accent(85f)),
 }
 
@@ -106,7 +106,9 @@ fun Main(backdrop: HazeState) {
                             tab(Tab.Home) { Home(overview) }
                             tab(Tab.Review) { ReviewScreen(overview) }
                             tab(Tab.Calendar) { CalendarScreen(overview) }
-                            tab(Tab.Projects) { ProjectsScreen(overview) }
+                            tab(Tab.Metrics) { MetricsScreen() }
+                            // Projects open from Home (the dock keeps five tabs).
+                            screen("projects") { Lit(Accent(165f)) { ProjectsScreen(overview) } }
                             tab(Tab.Ranking) { RankingScreen() }
                             screen("quick-review") { QuickReview(overview) }
                             screen("review/{id}") { ReviewDetail(it.arguments!!.getString("id")!!, overview) }
@@ -127,7 +129,7 @@ fun Main(backdrop: HazeState) {
 private val AnimatedContentTransitionScope<NavBackStackEntry>.toTab get() = Tab.entries.any { it.route == targetState.destination.route }
 
 @Composable
-private fun Dock(current: Tab, waiting: Int, onOpen: (Tab) -> Unit) {
+internal fun Dock(current: Tab, waiting: Int, onOpen: (Tab) -> Unit) {
     val accent = LocalAccent.current
     Row(
         Modifier.navigationBarsPadding().padding(bottom = 12.dp).floatingGlass(LocalBackdrop.current, Shapes.Pill).padding(6.dp),
@@ -138,8 +140,8 @@ private fun Dock(current: Tab, waiting: Int, onOpen: (Tab) -> Unit) {
             val fill by animateColorAsState(accent.color.copy(alpha = if (on) 0.16f else 0f), tween(240), label = "dock")
             Row(
                 Modifier.pressable(role = Role.Tab, sink = 0.94f) { onOpen(tab) }
-                    .semantics { selected = on; contentDescription = if (tab == Tab.Review && waiting > 0) "${tab.label}, $waiting to review" else tab.label }
-                    .clip(Shapes.Pill).background(fill).height(54.dp).widthIn(min = 52.dp).padding(horizontal = 14.dp), // five tabs fit a 360 dp phone
+                    .semantics { selected = on; contentDescription = if (tab == Tab.Review && waiting > 0) "${tab.label}, $waiting para revisar" else tab.label }
+                    .clip(Shapes.Pill).background(fill).height(54.dp).widthIn(min = 44.dp).padding(horizontal = if (on) 14.dp else 10.dp), // five tabs and a Portuguese label fit a 360 dp phone
                 Arrangement.Center, Alignment.CenterVertically,
             ) {
                 Box {
@@ -147,7 +149,7 @@ private fun Dock(current: Tab, waiting: Int, onOpen: (Tab) -> Unit) {
                     if (tab == Tab.Review && waiting > 0) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-3).dp).size(9.dp).clip(Shapes.Pill).background(accent.color))
                 }
                 AnimatedVisibility(on, enter = expandHorizontally(Motion.settle()) + fadeIn(), exit = shrinkHorizontally(Motion.settle()) + fadeOut()) {
-                    Text(tab.label, Modifier.padding(start = 9.dp), style = Type.Subhead, color = accent.light, maxLines = 1, softWrap = false)
+                    Text(tab.label, Modifier.padding(start = 8.dp), style = Type.Subhead, color = accent.light, maxLines = 1, softWrap = false)
                 }
             }
         }

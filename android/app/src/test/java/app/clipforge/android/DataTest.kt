@@ -27,8 +27,8 @@ class DataTest {
 
     @Test fun `a TikTok post without a link is a draft, not public`() {
         assertEquals(PostKind.Draft, post("tiktok", "published").kind)
-        assertEquals("Draft in TikTok", post("tiktok", "published").label)
-        assertTrue(post("tiktok", "published").explanation!!.startsWith("Not public yet"))
+        assertEquals("Rascunho no TikTok", post("tiktok", "published").label)
+        assertTrue(post("tiktok", "published").explanation!!.startsWith("Ainda não está público"))
         assertEquals(PostKind.Live, post("tiktok", "published", "https://tiktok.com/@a/video/1").kind)
     }
 
@@ -36,7 +36,7 @@ class DataTest {
         assertEquals(PostKind.Live, post("youtube", "published").kind)
         assertNotNull(post("youtube", "published").explanation)
         assertEquals(PostKind.Working, post("instagram", "processing").kind)
-        assertEquals("Instagram gave no reason.", post("instagram", "failed").explanation)
+        assertEquals("O Instagram não disse o motivo.", post("instagram", "failed").explanation)
         assertTrue(post("youtube", "scheduled").isLive)
         assertTrue(!post("youtube", "failed").isLive && !post("youtube", "cancelled").isLive)
     }

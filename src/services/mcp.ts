@@ -664,6 +664,87 @@ export const TOOLS: Tool[] = [
       }));
     },
   },
+  // --- Metrics and the owner's overview ----------------------------------------
+  {
+    name: 'get_metrics',
+    description:
+      "Views over the last N days: total, change against the N days before, per day, per channel (TikTok, Instagram, YouTube, Kwai...) and posts. From the owner's Viewx account (every platform) and ClipForge's own posts (YouTube views). Use it to see what is working before choosing the next clips.",
+    inputSchema: obj({ days: num('Window in days; 0 = everything. Default 30.') }),
+    run: async (a) => {
+      const days = a.days === undefined ? 30 : Math.max(0, Number(a.days) || 0);
+      const { metrics: m } = await call<{ metrics: Record<string, unknown> & { top: unknown[]; daily: unknown[] } }>('GET', `/api/metrics?days=${days}`);
+      return { ...m, top: m.top.slice(0, 10), daily: m.daily };
+    },
+  },
+  {
+    name: 'list_top_videos',
+    description:
+      "The owner's videos with the most views, across platforms, with title (when ClipForge posted it), link, campaign and clip id. Filter by platform and window. Study the winners: what they open with, their length, their topic.",
+    inputSchema: obj({
+      days: num('Posted in the last N days; 0 = any time. Default 30.'),
+      platform: str('tiktok, instagram, youtube, kwai, facebook... Default all.'),
+      limit: num('How many, default 15, at most 50.'),
+    }),
+    run: async (a) => {
+      const days = a.days === undefined ? 30 : Math.max(0, Number(a.days) || 0);
+      const { metrics: m } = await call<{ metrics: { top: Array<{ platform: string }> } }>('GET', `/api/metrics?days=${days}`);
+      const want = a.platform ? String(a.platform).toLowerCase() : null;
+      return m.top.filter((v) => !want || v.platform === want).slice(0, Math.min(50, Math.max(1, Number(a.limit) || 15)));
+    },
+  },
+  {
+    name: 'get_dashboard',
+    description:
+      'The state of ClipForge at a glance: projects (processing, ready, failed), clips and renders, jobs running now, the review queue (waiting for the owner, waiting for fixes, approved) and posts scheduled or failed.',
+    inputSchema: obj({}),
+    run: async () => {
+      const [d, review, posts] = await Promise.all([
+        call<{ stats: Record<string, unknown>; activeJobs?: unknown[] }>('GET', '/api/dashboard'),
+        call<{ items: Array<{ status: string }> }>('GET', '/api/review?status=open'),
+        call<{ posts: Array<{ status: string; platform: string; scheduledAt?: string; error?: string | null }> }>('GET', '/api/social/posts?limit=200'),
+      ]);
+      const by = <T,>(list: T[], key: (t: T) => string) => list.reduce<Record<string, number>>((m, t) => ((m[key(t)] = (m[key(t)] ?? 0) + 1), m), {});
+      return {
+        stats: d.stats,
+        active_jobs: d.activeJobs ?? [],
+        review: by(review.items, (i) => i.status),
+        posts: by(posts.posts, (p) => p.status),
+        failed_posts: posts.posts.filter((p) => p.status === 'failed').slice(0, 10),
+      };
+    },
+  },
+  {
+    name: 'list_posts',
+    description: 'Social posts, newest first, with platform, status, schedule, link, views and error. Filter by status (scheduled, posting, processing, published, failed, cancelled) and platform.',
+    inputSchema: obj({ status: str('Only this status.'), platform: str('Only this platform.'), limit: num('How many, default 30, at most 200.') }),
+    run: async (a) => {
+      const { posts } = await call<{ posts: Array<Record<string, unknown>> }>('GET', '/api/social/posts?limit=200');
+      return posts
+        .filter((p) => (!a.status || p.status === a.status) && (!a.platform || p.platform === a.platform))
+        .slice(0, Math.min(200, Math.max(1, Number(a.limit) || 30)))
+        .map((p) => ({
+          post_id: p.id, clip_id: p.clipId, platform: p.platform, status: p.status, title: p.title,
+          scheduled_at: p.scheduledAt, published_at: p.publishedAt, url: p.url, views: p.views ?? null, error: p.error,
+        }));
+    },
+  },
+  {
+    name: 'list_clips',
+    description: 'Clips, of one project or across all, best score first (or newest, longest, favourites). Filter by status (DRAFT, READY, RENDERING, RENDERED, FAILED).',
+    inputSchema: obj({
+      project_id: str('Only this project.'),
+      status: str('Only this status. Default all.'),
+      sort: { type: 'string', enum: ['score', 'recent', 'duration', 'favorited'], description: 'Default score.' },
+      limit: num('How many, default 20, at most 100.'),
+    }),
+    run: async (a) => {
+      const q = new URLSearchParams({ pageSize: String(Math.min(100, Math.max(1, Number(a.limit) || 20))), sort: String(a.sort ?? 'score') });
+      if (a.project_id) q.set('projectId', String(a.project_id));
+      if (a.status) q.set('status', String(a.status).toUpperCase());
+      const r = await call<{ items: Array<Record<string, unknown>> }>('GET', `/api/clips?${q}`);
+      return r.items.map((c) => ({ id: c.id, project_id: c.projectId, title: c.title, status: c.status, start: c.start, end: c.end, score: (c.score as { total?: number } | null)?.total ?? null, favorite: Boolean(c.favoritedAt) }));
+    },
+  },
   // --- Viewx championships (src/viewx) -------------------------------------
   {
     name: 'viewx_sync',
@@ -895,7 +976,7 @@ export async function handleRpc(msg: RpcRequest): Promise<Record<string, unknown
         capabilities: { tools: {} },
         serverInfo: { name: 'clipforge', version: '1.7.0' },
         instructions:
-          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_editing_guide and the whole get_transcript, then create_clip for each cut you choose (start on the hook, end on the conclusion, with emphasis_words) and render_clip. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them); viewx_advice says which campaigns to join or leave, viewx_gains who gained most views lately, viewx_simulate runs "what if" paces and viewx_goals tracks their goals, so you can choose which campaign the next clips should go to.',
+          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_editing_guide and the whole get_transcript, then create_clip for each cut you choose (start on the hook, end on the conclusion, with emphasis_words) and render_clip. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them); viewx_advice says which campaigns to join or leave, viewx_gains who gained most views lately, viewx_simulate runs "what if" paces and viewx_goals tracks their goals, so you can choose which campaign the next clips should go to. get_metrics and list_top_videos show views per channel and the videos that worked best; get_dashboard, list_posts and list_clips show where everything stands.',
       });
     case 'ping':
       return reply({});

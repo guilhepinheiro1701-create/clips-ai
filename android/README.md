@@ -10,6 +10,8 @@ Needs JDK 17 and the Android SDK (platform 36). `local.properties` points at the
 .\gradlew.bat :app:testDebugUnitTest :app:assembleRelease
 ```
 
+To see the screens at 360 dp without a phone: `./gradlew testDebugUnitTest -Pscreens` writes PNGs to `build/screens` (Robolectric; `docs/AGENT_HANDOFF.md` item 21 has the Maven mirror for when Central answers 429).
+
 The signed app is `app/build/outputs/apk/release/app-release.apk`. Add `--offline` once the dependencies are in the Gradle cache. For an update, raise `versionCode` and `versionName` in `app/build.gradle.kts`.
 
 ### Signing
@@ -32,9 +34,11 @@ With USB debugging on: `adb install -r app-release.apk`.
 
 - **Login.** umbrelOS puts its login in front of ClipForge and recognises a signed-in browser by a cookie. The app shows Umbrel's own page in a web view and uses that cookie for the API, the posters and the video. The password never passes through app code, and the server needs no change. When the session ends, the login page comes back.
 - **Network.** Umbrel serves apps over plain HTTP at home, so the app allows it. Use it at home or through Tailscale; don't open the port to the internet. The address is typed or found, never built in.
-- **Honest posts.** A TikTok post that ClipForge calls published but has no link shows as "Draft in TikTok": it waits in the TikTok inbox and is not public (`data/Posts.kt`).
+- **Honest posts.** A TikTok post that ClipForge calls published but has no link shows as "Rascunho no TikTok": it waits in the TikTok inbox and is not public (`data/Posts.kt`).
 - **Viewx.** The server reads the owner's Viewx account and leaderboards every few hours and forecasts views, final positions and prizes (`/api/viewx`); the tab (`ui/Ranking.kt`, `ui/ViewxParts.kt`) only draws what it answers: Overview (balance, profit for 7 to 90 days after the monthly costs, what to do next, goals, charts, views per platform), Campaigns (search and categories, join / stay / leave advice), Rankings (clippers by views gained over 24 h to 30 d, or by total), Simulate (clips a day × views a clip over N days, with what each paid place needs) and Goals. Connecting Viewx sends the login to the ClipForge server, which keeps it encrypted.
 - **Updates.** CI builds the debug APK next to the server image and bundles it (`apk/README.md`); the server offers it at `/api/app/android`. The app checks on start and every 3 hours, downloads a newer build, checks its SHA-256 and installs it with PackageInstaller (`data/Updater.kt`, `ui/Updates.kt`, Settings › App updates). Android asks once to allow installs from ClipForge and to confirm the first update; after that the app is the installer of record and updates go in without a prompt. "Ask first" in Settings turns the automatic install into a button.
+- **Language.** The app speaks Portuguese (pt-BR); text lives inline in the screens. Tabs: Início, Revisão, Métricas, Agenda, Viewx; Projetos opens from Início.
+- **Métricas.** `ui/Metrics.kt` draws `/api/metrics`: total views for 7, 30, 90 days or everything, the change against the period before, views per day and per channel, and the videos with the most views (Viewx statement plus ClipForge's own posts).
 - **Freshness.** Lists refresh every 10 seconds while the app is open. There are no background notifications.
 
 | Where | What |
@@ -43,7 +47,7 @@ With USB debugging on: `adb install -r app-release.apk`.
 | `AppModel.kt` | Server, session and the lists every tab shares |
 | `ui/Glass.kt`, `Theme.kt`, `Parts.kt`, `Sheet.kt` | The design: the light, panes, type, controls, sheets. Each tab and each project has one hue (`Accent`) |
 | `ui/Pip.kt` | Pip, the play mark with a face, and the glossy icon tiles |
-| `ui/Home.kt`, `Review.kt`, `Calendar.kt`, `Projects.kt`, `Ranking.kt`, `Schedule.kt`, `Player.kt`, `Connect.kt` | The screens |
+| `ui/Home.kt`, `Review.kt`, `Calendar.kt`, `Projects.kt`, `Metrics.kt`, `Ranking.kt`, `Schedule.kt`, `Player.kt`, `Connect.kt` | The screens |
 
 ## Try it without the real server
 

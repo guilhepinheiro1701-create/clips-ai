@@ -294,7 +294,7 @@ export function forecast(data: ViewxData, history: ViewxPoint[], options: { hori
   }
   const viewsTotal = { low: 0, base: 0, high: 0 } as Record<Scenario, number>;
   for (const s of SCENARIOS) viewsTotal[s] = round(daily.slice(1).reduce((sum, d) => sum + d[s], 0));
-  if (complete.length < 7) notes.push('Fewer than 7 days of views on the account: the views forecast is still rough.');
+  if (complete.length < 7) notes.push('Menos de 7 dias de views na conta: a previsão de views ainda é grosseira.');
 
   // Campaign outlooks: joined campaigns, or every campaign with the owner on the board.
   const spread = spreadOf(daily.slice(1));
@@ -304,8 +304,8 @@ export function forecast(data: ViewxData, history: ViewxPoint[], options: { hori
     .filter((c) => c.status === 'active' || Date.parse(c.endDate) > Date.parse(data.takenAt))
     .map((c) => campaignOutlook(c, data.boards[c.id], data, history, spread, windowEnd, relevant.length ? dailyBase / relevant.length : 0))
     .sort((a, b) => a.daysLeft - b.daysLeft);
-  if (!data.account) notes.push('No Viewx session: public data only. Connect the account to see your positions and earnings.');
-  if (history.length < 2) notes.push('Few readings yet: each clipper\'s pace uses Viewx\'s daily gain until there is history.');
+  if (!data.account) notes.push('Sem sessão da Viewx: só dados públicos. Conecte a conta para ver suas posições e ganhos.');
+  if (history.length < 2) notes.push('Poucas leituras ainda: o ritmo de cada clipador usa o ganho diário da Viewx até haver histórico.');
 
   // Money: what is already earned, then each campaign's prize on its last day.
   const earned = (data.account?.earnings ?? []).filter((e) => e.status !== 'cancelled' && e.createdAt);
@@ -344,7 +344,7 @@ export function forecast(data: ViewxData, history: ViewxPoint[], options: { hori
   const monthAgo = addDays(today, -30);
   const recentPerDay = money(earned.filter((e) => dayOf(e.createdAt!) > monthAgo).reduce((s, e) => s + e.amount, 0) / 30);
   if (campaigns.length > 0 && campaigns.every((c) => !c.endsInWindow)) {
-    notes.push('No campaign ends inside this window: the forecast only counts prizes paid when a campaign ends. Widen the window.');
+    notes.push('Nenhuma campanha termina neste período: a previsão só conta prêmios pagos no fim da campanha. Aumente o período.');
   }
 
   return { horizonDays: horizon, from: today, to, views, viewsTotal, campaigns, earnings, revenue, cost, profit, recentPerDay, notes };

@@ -18,6 +18,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -77,7 +80,7 @@ fun RankingScreen() {
 
     fun sync() {
         syncing = true
-        app.act { try { api.syncViewx().let { if (it.authExpired) app.tell("Viewx wants you to sign in again.", bad = true) }; load() } finally { syncing = false } }
+        app.act { try { api.syncViewx().let { if (it.authExpired) app.tell("A Viewx pede para você entrar de novo.", bad = true) }; load() } finally { syncing = false } }
     }
     fun settings() = sheets.show("Viewx") {
         ViewxSettings(report?.status ?: VxStatus(), cost) { newCost ->
@@ -93,34 +96,34 @@ fun RankingScreen() {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (report?.status?.connected == true || report?.data != null) {
                     if (syncing || report?.status?.syncing == true) Box(Modifier.size(48.dp), Alignment.Center) { Spinner() }
-                    else RoundButton(Icons.Retry, "Read Viewx now") { sync() }
+                    else RoundButton(Icons.Retry, "Ler a Viewx agora") { sync() }
                 }
-                RoundButton(Icons.Settings, "Viewx settings") { settings() }
+                RoundButton(Icons.Settings, "Ajustes da Viewx") { settings() }
             }
         }
         val r = report
         if (r == null) { Loading(problem) { app.act { load() } }; return@Column }
-        problem?.let { Status("Showing what was here last. $it", Ink.Warn, Modifier.padding(horizontal = 6.dp), lines = 4) }
-        if (r.status.authExpired || r.status.lastError != null) Status(r.status.lastError ?: "Viewx wants you to sign in again.", Ink.Bad, Modifier.padding(horizontal = 6.dp), lines = 3)
+        problem?.let { Status("Mostrando o que havia antes. $it", Ink.Warn, Modifier.padding(horizontal = 6.dp), lines = 4) }
+        if (r.status.authExpired || r.status.lastError != null) Status(r.status.lastError ?: "A Viewx pede para você entrar de novo.", Ink.Bad, Modifier.padding(horizontal = 6.dp), lines = 3)
 
         if (r.data == null) {
             Empty(
-                Icons.Trophy, if (r.status.connected) "Reading Viewx…" else "Connect Viewx",
-                if (r.status.connected) "The first reading of your account takes a few seconds." else "Sign in with your Viewx account to follow your leaderboards, earnings and forecasts here. The login stays on your server.",
+                Icons.Trophy, if (r.status.connected) "Lendo a Viewx…" else "Conectar a Viewx",
+                if (r.status.connected) "A primeira leitura da sua conta leva alguns segundos." else "Entre com sua conta da Viewx para acompanhar rankings, ganhos e previsões aqui. O login fica no seu servidor.",
             ) {
                 Spacer(Modifier.height(8.dp))
-                if (r.status.connected) GlassButton("Read now", look = Look.Solid, icon = Icons.Retry, busy = syncing) { sync() }
-                else GlassButton("Connect", look = Look.Solid, icon = Icons.Trophy) { settings() }
+                if (r.status.connected) GlassButton("Ler agora", look = Look.Solid, icon = Icons.Retry, busy = syncing) { sync() }
+                else GlassButton("Conectar", look = Look.Solid, icon = Icons.Trophy) { settings() }
             }
             return@Column
         }
         val f = r.forecast
         val i = r.insights
         Segments(
-            listOf("overview" to "Overview", "campaigns" to "Campaigns", "rankings" to "Rankings", "simulate" to "Simulate", "goals" to "Goals"), part,
+            listOf("overview" to "Resumo", "campaigns" to "Campanhas", "rankings" to "Rankings", "simulate" to "Simular", "goals" to "Metas"), part,
         ) { part = it; prefs.edit { putString("part", it) } }
         if (part == "campaigns" || part == "rankings") Field(
-            search, if (part == "campaigns") "Search campaigns" else "Search clippers or campaigns", hint = "Name, @user or #hashtag",
+            search, if (part == "campaigns") "Buscar campanhas" else "Buscar clipadores ou campanhas", hint = "Nome, @usuário ou #hashtag",
         ) { search = it }
 
         when (part) {
@@ -130,58 +133,62 @@ fun RankingScreen() {
             "goals" -> GoalsPart(r.data, i) { app.act { load() } }
             else -> {
                 // Money first, then what to do, then the campaigns, then the long-range charts.
-                r.data.account?.let { Balance(it) } ?: Tag("Public data only: connect your account for positions and earnings", Ink.Warn, onClick = ::settings)
+                r.data.account?.let { Balance(it) } ?: Tag("Só dados públicos: conecte sua conta para ver posições e ganhos", Ink.Warn, onClick = ::settings)
                 Segments(Windows.map { it to "$it d" }, days) { days = it; prefs.edit { putInt("days", it) } }
                 if (f != null) {
                     Profit(f)
                     i?.let { NextSteps(it, r.data) { part = "campaigns"; prefs.edit { putString("part", "campaigns") } } }
                     i?.progress?.takeIf { it.isNotEmpty() }?.let { goals ->
-                        SectionTitle("Goals")
+                        SectionTitle("Metas")
                         goals.forEach { GoalCard(it) }
                     }
-                    if (f.campaigns.isNotEmpty()) SectionTitle("Your campaigns")
+                    if (f.campaigns.isNotEmpty()) SectionTitle("Suas campanhas")
                     f.campaigns.forEach { o ->
                         val campaign = r.data.campaigns.find { it.id == o.campaignId }
                         Outlook(o, campaign) { sheets.show(campaign?.shortName ?: o.name) { Leaderboard(o, campaign, r.data.boards[o.campaignId]) } }
                     }
-                    SectionTitle("Earnings, next ${f.horizonDays} days")
+                    SectionTitle("Ganhos, próximos ${f.horizonDays} dias")
                     Chart(
                         f.earnings.map { ChartPoint(it.date, it.earned, it.low, it.base, it.high) }, ::brl, Modifier.fillMaxWidth().glass().padding(16.dp),
-                        "Earnings so far and the forecast range",
+                        "Ganhos até agora e a faixa da previsão",
                     )
-                    SectionTitle("Daily views")
+                    SectionTitle("Views por dia")
                     Column(Modifier.fillMaxWidth().glass().padding(16.dp), Arrangement.spacedBy(10.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                            Figure("Next ${f.horizonDays} days", compact(f.viewsTotal.base), "${compact(f.viewsTotal.low)} – ${compact(f.viewsTotal.high)}")
-                            Figure("A day (7 d)", compact(i?.stats?.viewsPerDay7 ?: 0.0), i?.stats?.let { "${compact(it.viewsPerPost30)} a post" })
-                            Figure("Posts a day", i?.stats?.postsPerDay30?.let { String.format(java.util.Locale.forLanguageTag("pt-BR"), "%.1f", it) } ?: "—", "last 30 d")
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Figure("Próximos ${f.horizonDays} dias", compact(f.viewsTotal.base), "${compact(f.viewsTotal.low)} – ${compact(f.viewsTotal.high)}")
+                            Figure("Por dia (7 d)", compact(i?.stats?.viewsPerDay7 ?: 0.0), i?.stats?.let { "${compact(it.viewsPerPost30)} por post" })
+                            Figure("Posts por dia", i?.stats?.postsPerDay30?.let { String.format(java.util.Locale.forLanguageTag("pt-BR"), "%.1f", it) } ?: "—", "últimos 30 d")
                         }
-                        Chart(f.views.map { ChartPoint(it.date, it.views, it.low, it.base, it.high) }, ::compact, Modifier.fillMaxWidth(), "Daily views and the forecast range")
+                        Chart(f.views.map { ChartPoint(it.date, it.views, it.low, it.base, it.high) }, ::compact, Modifier.fillMaxWidth(), "Views por dia e a faixa da previsão")
                         i?.stats?.byPlatform30?.takeIf { it.isNotEmpty() }?.let { PlatformBars(it) }
                     }
                     f.notes.forEach { Status(it, Ink.Tertiary, Modifier.padding(horizontal = 6.dp), lines = 4) }
                 }
             }
         }
-        r.takenAt?.let { Text("Read from Viewx ${Instant.parse(it).dayAndTime()}", Modifier.padding(horizontal = 20.dp), style = Type.Footnote, color = Ink.Tertiary) }
+        r.takenAt?.let { Text("Lido da Viewx ${Instant.parse(it).dayAndTime()}", Modifier.padding(horizontal = 20.dp), style = Type.Footnote, color = Ink.Tertiary) }
     }
 }
 
 @Composable
-internal fun Figure(label: String, value: String, range: String?, color: Color = Ink.Primary) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = Type.Footnote, color = Ink.Secondary)
-        Text(value, style = Type.Title, color = color, maxLines = 1)
-        range?.let { Text(it, style = Type.Caption, color = Ink.Tertiary, maxLines = 1) }
+internal fun RowScope.Figure(label: String, value: String, range: String?, color: Color = Ink.Primary) {
+    // Each figure takes an equal share of the row; the value shrinks to fit rather than being cut.
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = Type.Footnote, color = Ink.Secondary, maxLines = 2)
+        BasicText(
+            value, style = Type.Title.copy(color = color), maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = Type.Title.fontSize),
+        )
+        range?.let { Text(it, style = Type.Caption, color = Ink.Tertiary, maxLines = 2) }
     }
 }
 
 @Composable
-private fun Balance(a: VxAccount) {
-    Row(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.SpaceBetween) {
-        Figure("Available", brl(a.balance.available), a.balance.minimumWithdrawal?.let { "Withdraw from ${brl(it)}" }, Ink.Good)
-        Figure("Coming", brl(a.balance.incoming), null)
-        Figure("Paid", brl(a.balance.paid), "@${a.user.username}")
+internal fun Balance(a: VxAccount) {
+    Row(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(12.dp)) {
+        Figure("Disponível", brl(a.balance.available), a.balance.minimumWithdrawal?.let { "Saque a partir de ${brl(it)}" }, Ink.Good)
+        Figure("A receber", brl(a.balance.incoming), null)
+        Figure("Pago", brl(a.balance.paid), "@${a.user.username}")
     }
 }
 
@@ -189,13 +196,13 @@ private fun Balance(a: VxAccount) {
 private fun Profit(f: VxForecast) {
     val accent = LocalAccent.current
     Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(6.dp)) {
-        Text("Expected profit until ${LocalDate.parse(f.to).format(english("d MMM"))}", style = Type.Subhead, color = Ink.Secondary)
+        Text("Lucro previsto até ${LocalDate.parse(f.to).format(ptBr("d MMM"))}", style = Type.Subhead, color = Ink.Secondary)
         Text(brl(f.profit.base), style = Type.Large, color = if (f.profit.base >= 0) accent.light else Ink.Bad)
-        Text("Between ${brl(f.profit.low)} and ${brl(f.profit.high)}", style = Type.Footnote, color = Ink.Tertiary)
-        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Figure("Prizes", brl(f.revenue.base), null)
-            Figure("Costs", brl(f.cost), null)
-            Figure("Last 30 d", "${brl(f.recentPerDay)}/day", null)
+        Text("Entre ${brl(f.profit.low)} e ${brl(f.profit.high)}", style = Type.Footnote, color = Ink.Tertiary)
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Figure("Prêmios", brl(f.revenue.base), null)
+            Figure("Custos", brl(f.cost), null)
+            Figure("Últimos 30 d", "${brl(f.recentPerDay)}/dia", null)
         }
     }
 }
@@ -203,26 +210,26 @@ private fun Profit(f: VxForecast) {
 @Composable
 private fun Outlook(o: VxOutlook, c: VxCampaign?, onOpen: () -> Unit) {
     val accent = LocalAccent.current
-    Column(Modifier.fillMaxWidth().pressable(label = "Open leaderboard") { onOpen() }.glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
-        CampaignHead(c?.image, c?.shortName ?: o.name, if (o.prizeNow > 0) "${brl(o.prizeNow)} at this place now" else "Outside the prizes now") {
+    Column(Modifier.fillMaxWidth().pressable(label = "Abrir ranking") { onOpen() }.glass().padding(18.dp), Arrangement.spacedBy(8.dp)) {
+        CampaignHead(c?.image, c?.shortName ?: o.name, if (o.prizeNow > 0) "${brl(o.prizeNow)} nesta posição agora" else "Fora dos prêmios agora") {
             Text(o.position?.let { "#$it" } ?: "—", style = Type.Title, color = accent.light)
         }
         Status(
-            "${count(o.daysLeft, "day")} left · ${compact(o.views)} views · ${compact(o.pace)}/day",
+            "${count(o.daysLeft, "dia")} restantes · ${compact(o.views)} views · ${compact(o.pace)}/dia",
             if (o.daysLeft <= 3) Ink.Warn else accent.color,
         )
-        Row(Modifier.fillMaxWidth().well().padding(14.dp), Arrangement.SpaceBetween) {
-            Figure("Ends at", o.base.position?.let { "#$it" } ?: "—", "#${o.high.position ?: "?"} – #${o.low.position ?: "?"}")
-            Figure("Prize", brl(o.base.prize), "${brl(o.low.prize)} – ${brl(o.high.prize)}", if (o.base.prize > 0) Ink.Good else Ink.Primary)
+        Row(Modifier.fillMaxWidth().well().padding(14.dp), Arrangement.spacedBy(12.dp)) {
+            Figure("Termina em", o.base.position?.let { "#$it" } ?: "—", "#${o.high.position ?: "?"} – #${o.low.position ?: "?"}")
+            Figure("Prêmio", brl(o.base.prize), "${brl(o.low.prize)} – ${brl(o.high.prize)}", if (o.base.prize > 0) Ink.Good else Ink.Primary)
             Figure("Views", compact(o.base.views), null)
         }
         o.nextGoal?.let { g ->
             Text(
-                "+${compact(g.views)} views (${compact(g.perDay)}/day) for #${g.position}, ${brl(g.prize)}",
+                "+${compact(g.views)} views (${compact(g.perDay)}/dia) para o #${g.position}, ${brl(g.prize)}",
                 style = Type.Footnote, color = Ink.Secondary,
             )
         }
-        if (!o.endsInWindow) Text("Ends after this window: its prize is not in the profit above.", style = Type.Caption, color = Ink.Tertiary)
+        if (!o.endsInWindow) Text("Termina depois deste período: o prêmio não entra no lucro acima.", style = Type.Caption, color = Ink.Tertiary)
     }
 }
 
@@ -237,17 +244,17 @@ internal fun ColumnScope.Leaderboard(o: VxOutlook, c: VxCampaign?, board: VxBoar
             Text("…", Modifier.padding(vertical = 4.dp), color = Ink.Tertiary)
             BoardRow(me, true, c)
         }
-        if (rows.isEmpty()) Text("No leaderboard read yet.", Modifier.padding(vertical = 12.dp), color = Ink.Tertiary)
+        if (rows.isEmpty()) Text("Nenhum ranking lido ainda.", Modifier.padding(vertical = 12.dp), color = Ink.Tertiary)
     }
     Text(
         when (o.paceSource) {
-            "history" -> "Paces are measured from the last readings."
-            "viewsGained" -> "Paces use Viewx's daily gain until there are more readings."
-            else -> "Your pace on this campaign is estimated from your daily views."
+            "history" -> "Os ritmos vêm das últimas leituras."
+            "viewsGained" -> "Os ritmos usam o ganho diário da Viewx até haver mais leituras."
+            else -> "Seu ritmo nesta campanha é estimado pelas suas views diárias."
         },
         Modifier.padding(horizontal = 4.dp), style = Type.Footnote, color = Ink.Tertiary,
     )
-    c?.let { GlassButton("Open on Viewx", Modifier.fillMaxWidth(), Look.Solid, Icons.External) { runCatching { links.openUri("https://viewx.com.br/campanhas/${it.slug}") } } }
+    c?.let { GlassButton("Abrir na Viewx", Modifier.fillMaxWidth(), Look.Solid, Icons.External) { runCatching { links.openUri("https://viewx.com.br/campanhas/${it.slug}") } } }
 }
 
 @Composable
@@ -278,7 +285,7 @@ class ChartPoint(val date: String, val observed: Double?, val low: Double?, val 
 @Composable
 fun Chart(points: List<ChartPoint>, label: (Double) -> String, modifier: Modifier = Modifier, description: String) {
     val accent = LocalAccent.current
-    if (points.size < 2) { Text("Not enough data yet.", modifier, style = Type.Footnote, color = Ink.Tertiary); return }
+    if (points.size < 2) { Text("Dados insuficientes ainda.", modifier, style = Type.Footnote, color = Ink.Tertiary); return }
     val top = points.maxOf { maxOf(it.observed ?: 0.0, it.high ?: 0.0) }.coerceAtLeast(1.0)
     val today = points.indexOfLast { it.observed != null }.coerceAtLeast(0)
     Column(modifier.semantics { contentDescription = description }, Arrangement.spacedBy(6.dp)) {
@@ -310,9 +317,9 @@ fun Chart(points: List<ChartPoint>, label: (Double) -> String, modifier: Modifie
             drawLine(Color.White.copy(alpha = 0.35f), Offset(x(today), 0f), Offset(x(today), h), 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 6f)))
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-            fun short(d: String) = runCatching { LocalDate.parse(d).format(english("d MMM")) }.getOrDefault(d)
+            fun short(d: String) = runCatching { LocalDate.parse(d).format(ptBr("d MMM")) }.getOrDefault(d)
             Text(short(points.first().date), style = Type.Caption, color = Ink.Tertiary)
-            Text("Today", style = Type.Caption, color = Ink.Secondary)
+            Text("Hoje", style = Type.Caption, color = Ink.Secondary)
             Text(short(points.last().date), style = Type.Caption, color = Ink.Tertiary)
         }
     }
@@ -335,31 +342,31 @@ private fun ColumnScope.ViewxSettings(status: VxStatus, cost: Double, onCost: (D
 
     if (status.connected) {
         Column(Modifier.fillMaxWidth().well().padding(18.dp), Arrangement.spacedBy(6.dp)) {
-            Status(if (status.authExpired) "Session expired" else "Connected" + (status.username?.let { " as @$it" } ?: ""), if (status.authExpired) Ink.Bad else Ink.Good)
+            Status(if (status.authExpired) "Sessão expirada" else "Conectado" + (status.username?.let { " como @$it" } ?: ""), if (status.authExpired) Ink.Bad else Ink.Good)
             Text(
-                "Each reading keeps the session alive. If it lapses, sign in again with a new code.",
+                "Cada leitura mantém a sessão viva. Se expirar, entre de novo com um novo código.",
                 style = Type.Footnote, color = Ink.Secondary,
             )
         }
-        Text("Read Viewx every", Modifier.padding(start = 4.dp, top = 4.dp), style = Type.Footnote, color = Ink.Secondary)
-        Segments(listOf(1 to "1 h", 3 to "3 h", 6 to "6 h", 12 to "12 h", 24 to "24 h"), status.intervalHours) { h -> app.act("Reading Viewx every $h h") { api.viewxInterval(h) } }
+        Text("Ler a Viewx a cada", Modifier.padding(start = 4.dp, top = 4.dp), style = Type.Footnote, color = Ink.Secondary)
+        Segments(listOf(1 to "1 h", 3 to "3 h", 6 to "6 h", 12 to "12 h", 24 to "24 h"), status.intervalHours) { h -> app.act("Lendo a Viewx a cada $h h") { api.viewxInterval(h) } }
     }
     if (!status.connected || status.authExpired) {
-        Segments(listOf(false to "E-mail", true to "Browser cookie"), byCookie) { byCookie = it }
+        Segments(listOf(false to "E-mail", true to "Cookie do navegador"), byCookie) { byCookie = it }
         if (byCookie) {
             Field(cookie, "Cookie", hint = "__Secure-viral.session_token=…", lines = 3) { cookie = it }
-            Text("On a computer signed in to viewx.com.br, copy the request's Cookie header from the browser's network tab.", style = Type.Footnote, color = Ink.Tertiary)
+            Text("Num computador logado na viewx.com.br, copie o cabeçalho Cookie de uma requisição na aba Rede do navegador.", style = Type.Footnote, color = Ink.Tertiary)
         } else {
             Field(email, "E-mail", keyboard = KeyboardOptions(keyboardType = KeyboardType.Email)) { email = it; codeSent = false }
             if (codeSent) {
-                Field(code, "Code from the e-mail", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { code = it.trim() }
-                Text("Viewx sent a sign-in code to $email.", style = Type.Footnote, color = Ink.Tertiary)
+                Field(code, "Código do e-mail", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { code = it.trim() }
+                Text("A Viewx mandou um código de acesso para $email.", style = Type.Footnote, color = Ink.Tertiary)
             }
         }
         if (!byCookie && !codeSent) {
-            GlassButton("Send me a code", Modifier.fillMaxWidth(), Look.Solid, Icons.Send, busy = busy, enabled = email.isNotBlank()) {
+            GlassButton("Me mande um código", Modifier.fillMaxWidth(), Look.Solid, Icons.Send, busy = busy, enabled = email.isNotBlank()) {
                 busy = true
-                app.act("Code sent. Check your e-mail.") {
+                app.act("Código enviado. Veja seu e-mail.") {
                     try {
                         api.viewxCode(email.trim())
                         codeSent = true
@@ -368,30 +375,30 @@ private fun ColumnScope.ViewxSettings(status: VxStatus, cost: Double, onCost: (D
             }
         } else {
             GlassButton(
-                "Connect Viewx", Modifier.fillMaxWidth(), Look.Solid, Icons.Trophy, busy = busy,
+                "Conectar a Viewx", Modifier.fillMaxWidth(), Look.Solid, Icons.Trophy, busy = busy,
                 enabled = if (byCookie) cookie.isNotBlank() else code.isNotBlank(),
             ) {
                 busy = true
-                app.act("Viewx connected. Reading your account…") {
+                app.act("Viewx conectada. Lendo sua conta…") {
                     try {
                         api.connectViewx(if (byCookie) VxConnectBody(cookie = cookie) else VxConnectBody(email = email.trim(), code = code))
                         sheets.hide()
                     } finally { busy = false; code = "" }
                 }
             }
-            if (!byCookie) GlassButton("Send a new code", Modifier.fillMaxWidth(), Look.Glass, Icons.Retry, enabled = !busy) {
-                app.act("New code sent.") { api.viewxCode(email.trim()); code = "" }
+            if (!byCookie) GlassButton("Mandar novo código", Modifier.fillMaxWidth(), Look.Glass, Icons.Retry, enabled = !busy) {
+                app.act("Novo código enviado.") { api.viewxCode(email.trim()); code = "" }
             }
         }
-        Text("The session goes to your ClipForge server, which keeps it encrypted and talks to Viewx. It never leaves your server otherwise.", style = Type.Footnote, color = Ink.Tertiary)
+        Text("A sessão vai para o seu servidor ClipForge, que a guarda criptografada e fala com a Viewx. Fora isso, ela nunca sai do seu servidor.", style = Type.Footnote, color = Ink.Tertiary)
     }
-    Field(costText, "Monthly costs (R$)", hint = "Electricity, AI, tools…", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) {
+    Field(costText, "Custos mensais (R$)", hint = "Luz, IA, ferramentas…", keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) {
         costText = it.filter { c -> c.isDigit() }
         onCost(costText.toDoubleOrNull() ?: 0.0)
     }
-    if (status.connected) GlassButton("Disconnect Viewx", Modifier.fillMaxWidth(), Look.Danger, Icons.SignOut) {
-        sheets.confirm("Disconnect Viewx?", "The session is deleted from your server. The readings already taken stay.", "Disconnect", Look.Danger) {
-            app.act("Viewx disconnected") { api.disconnectViewx() }
+    if (status.connected) GlassButton("Desconectar a Viewx", Modifier.fillMaxWidth(), Look.Danger, Icons.SignOut) {
+        sheets.confirm("Desconectar a Viewx?", "A sessão é apagada do seu servidor. As leituras já feitas ficam.", "Desconectar", Look.Danger) {
+            app.act("Viewx desconectada") { api.disconnectViewx() }
         }
     }
 }
