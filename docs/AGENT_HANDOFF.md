@@ -677,6 +677,14 @@ measurements; this is what an agent needs on top of it.
 
 ## Open items (in rough order of value)
 
+- **Quick responses for fix requests (owner asked, 2026-12-22, next
+  release).** In the app's Settings the owner adds any number of quick
+  responses, each a short balloon title and the full note it sends. When
+  asking for fixes (the note sheet in Revisão and Revisão rápida), the
+  balloons show above the text field; one tap adds that note and sends the
+  clip back for fixes (to Claude), no typing. Store them on the server
+  (e.g. AppSetting `review:quickNotes`, GET/PUT route) so the web and MCP
+  see the same list; edit, delete and reorder in Settings.
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.
   A generic kill-feed motion signal would count everyone's kills, so it was
   deliberately not built.
