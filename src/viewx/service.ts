@@ -14,6 +14,20 @@ import { openKey, sealKey } from "@/ai/keys";
 import { forecast, pointOf, type ViewxForecast } from "@/lib/viewx/forecast";
 import type { ViewxData, ViewxPoint } from "@/lib/viewx/types";
 import {
+  advise,
+  gains,
+  goalProgress,
+  myStats,
+  simulate,
+  type Advice,
+  type Gains,
+  type GoalProgress,
+  type MyStats,
+  type Simulation,
+  type SimulationInput,
+  type ViewxGoals,
+} from "@/lib/viewx/insights";
+import {
   ViewxError,
   cookieFromPaste,
   refreshSession,
@@ -304,20 +318,70 @@ export interface ViewxReport {
   takenAt: string | null;
   data: ViewxData | null;
   forecast: ViewxForecast | null;
+  /** Gains over `gainDays`, join/stay/leave advice, the owner's averages and goals (lib/viewx/insights.ts). */
+  insights: {
+    stats: MyStats;
+    gains: Gains;
+    advice: Advice[];
+    goals: ViewxGoals;
+    progress: GoalProgress[];
+  } | null;
+}
+
+const GOALS = "viewx:goals";
+
+export async function viewxGoals(): Promise<ViewxGoals> {
+  const raw = await getSetting(GOALS);
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw) as ViewxGoals;
+  } catch {
+    return {};
+  }
+}
+
+/** Replace the goals; a missing or zero target clears that goal. */
+export async function setViewxGoals(goals: ViewxGoals): Promise<ViewxGoals> {
+  const clean: ViewxGoals = {
+    monthlyEarnings: goals.monthlyEarnings && goals.monthlyEarnings > 0 ? goals.monthlyEarnings : null,
+    dailyViews: goals.dailyViews && goals.dailyViews > 0 ? Math.round(goals.dailyViews) : null,
+    positions: Object.fromEntries(
+      Object.entries(goals.positions ?? {}).filter(([, p]) => Number.isInteger(p) && p > 0).slice(0, 50),
+    ),
+  };
+  await putSetting(GOALS, JSON.stringify(clean));
+  return clean;
+}
+
+/** "If I bring N views a day": the latest snapshot, run forward (lib/viewx/insights.ts). */
+export async function simulateViewx(input: SimulationInput): Promise<Simulation | null> {
+  const latest = await latestSnapshot();
+  if (!latest) return null;
+  return simulate(latest.data, await history(HISTORY_DAYS, latest.takenAt), input);
 }
 
 /** The latest snapshot, its forecast for the window asked, and the sync status. */
 export async function viewxReport(
-  options: { horizonDays?: number; monthlyCost?: number } = {},
+  options: { horizonDays?: number; monthlyCost?: number; gainDays?: number } = {},
 ): Promise<ViewxReport> {
-  const [status, latest] = await Promise.all([viewxStatus(), latestSnapshot()]);
-  if (!latest) return { status, takenAt: null, data: null, forecast: null };
-  const past = await history(HISTORY_DAYS, latest.takenAt);
+  const [status, latest, goals] = await Promise.all([viewxStatus(), latestSnapshot(), viewxGoals()]);
+  if (!latest) return { status, takenAt: null, data: null, forecast: null, insights: null };
+  // Gains may look further back than the forecast needs.
+  const gainDays = Math.min(365, Math.max(1, Math.round(options.gainDays ?? 7)));
+  const past = await history(Math.max(HISTORY_DAYS, gainDays + 1), latest.takenAt);
+  const outlook = forecast(latest.data, past, options);
   return {
     status,
     takenAt: latest.takenAt.toISOString(),
     data: latest.data,
-    forecast: forecast(latest.data, past, options),
+    forecast: outlook,
+    insights: {
+      stats: myStats(latest.data),
+      gains: gains(latest.data, past, gainDays),
+      advice: advise(latest.data, past, outlook),
+      goals,
+      progress: goalProgress(goals, latest.data, past, outlook),
+    },
   };
 }
 

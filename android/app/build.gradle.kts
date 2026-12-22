@@ -20,11 +20,20 @@ android {
         applicationId = "app.clipforge.android"
         minSdk = 31 // Real backdrop blur (RenderEffect) starts here.
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.3.0"
+        versionCode = 7
+        versionName = "1.4.0"
     }
 
     signingConfigs {
+        // One debug key for every machine and CI, kept out of git (android/README.md, "Signing"): the phone
+        // updates itself from the server (data/Updater.kt), and Android installs an update only when it is
+        // signed with the same key. Without the file, the machine's own debug key signs.
+        if (rootProject.file("debug.keystore").exists()) getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         if (signing.isNotEmpty()) create("personal") {
             storeFile = rootProject.file(signing.getProperty("storeFile"))
             storePassword = signing.getProperty("storePassword")

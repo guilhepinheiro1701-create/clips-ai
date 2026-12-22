@@ -16,6 +16,8 @@ The signed app is `app/build/outputs/apk/release/app-release.apk`. Add `--offlin
 
 The release build is signed with a personal key: `personal.jks`, with its passwords in `keystore.properties`. Git ignores both. **Back up the two files together, somewhere private.** Android only installs an update signed with the same key; without it the app has to be uninstalled first.
 
+The **debug** build (`app.clipforge.android.debug`, the one CI bundles into the server image) is signed with `android/debug.keystore` when the file is there (git ignores it; password `android`, alias `androiddebugkey`). Every machine and CI must use the same file, or a build cannot install over the last and the app cannot update itself. CI reads it from the repository secret `ANDROID_DEBUG_KEYSTORE` (the file in base64: `base64 -w0 debug.keystore`); without the secret the image is built without the phone app.
+
 To make a new key, create one with `keytool -genkeypair -keystore personal.jks -storetype PKCS12 -alias clipforge -keyalg RSA -keysize 3072 -validity 10950` and write `keystore.properties` with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`.
 
 ## Install on the phone
@@ -31,7 +33,8 @@ With USB debugging on: `adb install -r app-release.apk`.
 - **Login.** umbrelOS puts its login in front of ClipForge and recognises a signed-in browser by a cookie. The app shows Umbrel's own page in a web view and uses that cookie for the API, the posters and the video. The password never passes through app code, and the server needs no change. When the session ends, the login page comes back.
 - **Network.** Umbrel serves apps over plain HTTP at home, so the app allows it. Use it at home or through Tailscale; don't open the port to the internet. The address is typed or found, never built in.
 - **Honest posts.** A TikTok post that ClipForge calls published but has no link shows as "Draft in TikTok": it waits in the TikTok inbox and is not public (`data/Posts.kt`).
-- **Ranking.** The server reads the owner's Viewx account and leaderboards every few hours and forecasts views, final positions and prizes (`/api/viewx`); the tab only draws what it answers, for a window of 7 to 90 days, with the monthly costs typed in its sheet taken off as profit. Connecting Viewx sends the login to the ClipForge server, which keeps it encrypted.
+- **Viewx.** The server reads the owner's Viewx account and leaderboards every few hours and forecasts views, final positions and prizes (`/api/viewx`); the tab (`ui/Ranking.kt`, `ui/ViewxParts.kt`) only draws what it answers: Overview (balance, profit for 7 to 90 days after the monthly costs, what to do next, goals, charts, views per platform), Campaigns (search and categories, join / stay / leave advice), Rankings (clippers by views gained over 24 h to 30 d, or by total), Simulate (clips a day × views a clip over N days, with what each paid place needs) and Goals. Connecting Viewx sends the login to the ClipForge server, which keeps it encrypted.
+- **Updates.** CI builds the debug APK next to the server image and bundles it (`apk/README.md`); the server offers it at `/api/app/android`. The app checks on start and every 3 hours, downloads a newer build, checks its SHA-256 and installs it with PackageInstaller (`data/Updater.kt`, `ui/Updates.kt`, Settings › App updates). Android asks once to allow installs from ClipForge and to confirm the first update; after that the app is the installer of record and updates go in without a prompt. "Ask first" in Settings turns the automatic install into a button.
 - **Freshness.** Lists refresh every 10 seconds while the app is open. There are no background notifications.
 
 | Where | What |

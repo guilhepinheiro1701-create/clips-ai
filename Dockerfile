@@ -71,6 +71,8 @@ COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/next.config.mjs ./next.config.mjs
+# The phone app CI builds beside the image (apk/README.md); only the README locally.
+COPY apk/ ./apk/
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 
 # /data/storage holds uploads and renders and is mounted as a volume, so they

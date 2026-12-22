@@ -31,3 +31,7 @@ next-env.d.ts
 .DS_Store
 *.log
 npm-debug.log*
+
+# The phone app CI bundles into the image (apk/README.md).
+/apk/*.apk
+/apk/android.json

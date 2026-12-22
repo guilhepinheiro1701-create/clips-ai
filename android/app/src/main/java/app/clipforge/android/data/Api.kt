@@ -55,6 +55,8 @@ val json = Json { ignoreUnknownKeys = true; coerceInputValues = true; explicitNu
 class Api(val base: HttpUrl) {
     fun fileUrl(key: String): String = base.newBuilder().addPathSegments("api/files").apply { key.split('/').forEach(::addPathSegment) }.build().toString()
     fun sourceUrl(projectId: String): String = base.newBuilder().addPathSegments("api/projects/$projectId/source").build().toString()
+    fun absolute(path: String): String = base.resolve(path.removePrefix("/"))!!.toString()
+    suspend fun androidRelease() = get<AndroidRelease>("app/android")
     fun cookieHeader(): String = CookieManager.getInstance().getCookie(base.toString()).orEmpty()
 
     /** Is this ClipForge, and may we in? Throws [SignInNeeded] or [ApiError]. */
@@ -88,7 +90,9 @@ class Api(val base: HttpUrl) {
     suspend fun changePost(id: String, action: String) = send<PostAnswer, _>("PATCH", "social/posts/$id", ActionBody(action)).post
     suspend fun social() = get<Social>("social")
 
-    suspend fun viewx(days: Int, monthlyCost: Double) = get<VxReport>("viewx?days=$days&cost=$monthlyCost")
+    suspend fun viewx(days: Int, monthlyCost: Double, gainDays: Int = 7) = get<VxReport>("viewx?days=$days&cost=$monthlyCost&gain=$gainDays")
+    suspend fun simulateViewx(body: VxSimBody) = send<VxSimAnswer, _>("POST", "viewx/simulate", body).simulation
+    suspend fun saveViewxGoals(goals: VxGoals) = send<VxGoalsAnswer, _>("PUT", "viewx/goals", goals).goals
     suspend fun syncViewx() = send<VxSyncAnswer, Unit>("POST", "viewx/sync", null).sync
     suspend fun viewxCode(email: String) = send<VxCodeSent, _>("POST", "settings/viewx", VxCodeBody(email))
     suspend fun connectViewx(body: VxConnectBody) = send<VxStatus, _>("PUT", "settings/viewx", body)

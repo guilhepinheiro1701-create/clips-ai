@@ -1,6 +1,11 @@
 /**
- * Ranking: the Viewx championships. What the account holds, where it stands on each leaderboard, and the server's
- * forecast for a window the owner picks: daily views, final positions, prizes, and profit after their costs.
+ * The Viewx tab: the championships, organised in five parts with a search over campaigns and clippers.
+ * - Overview: balance, profit forecast, charts, what to do next and the goals at a glance;
+ * - Campaigns: every running campaign by category, with join / stay / leave advice (ViewxParts.kt);
+ * - Rankings: leaderboards by views gained over a chosen number of days, or by total;
+ * - Simulate: "if I post N clips a day at M views", where each campaign ends and what it pays;
+ * - Goals: earnings a month, views a day, target positions, with progress and the pace still needed.
+ * Every number comes from the server (src/lib/viewx), so the phone, the website and Claude's tools agree.
  */
 package app.clipforge.android.ui
 
@@ -51,12 +56,15 @@ fun RankingScreen() {
     var report by remember { mutableStateOf<VxReport?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var syncing by remember { mutableStateOf(false) }
+    var part by rememberSaveable { mutableStateOf(prefs.getString("part", "overview")!!) }
+    var gainDays by rememberSaveable { mutableIntStateOf(prefs.getInt("gainDays", 7)) }
+    var search by rememberSaveable { mutableStateOf("") }
 
     suspend fun load() {
-        app.attempt(onError = { problem = it }) { api.viewx(days, cost) }?.let { report = it; problem = null }
+        app.attempt(onError = { problem = it }) { api.viewx(days, cost, gainDays) }?.let { report = it; problem = null }
     }
     // Viewx is read on the server every few hours; this only follows the latest snapshot.
-    WhileVisible(days to cost, 60_000) { load() }
+    WhileVisible(Triple(days, cost, gainDays), 60_000) { load() }
 
     fun sync() {
         syncing = true
@@ -72,7 +80,7 @@ fun RankingScreen() {
     Column(
         Modifier.fillMaxSize().fadeTop(statusBarHeight()).verticalScroll(rememberScrollState()).padding(screenPadding()), Arrangement.spacedBy(12.dp),
     ) {
-        LargeTitle("Ranking") {
+        LargeTitle("Viewx") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (report?.status?.connected == true || report?.data != null) {
                     if (syncing || report?.status?.syncing == true) Box(Modifier.size(48.dp), Alignment.Center) { Spinner() }
@@ -98,43 +106,59 @@ fun RankingScreen() {
             return@Column
         }
         val f = r.forecast
-        r.data.account?.let { Balance(it) } ?: Tag("Public data only: connect your account for positions and earnings", Ink.Warn, onClick = ::settings)
+        val i = r.insights
+        Segments(
+            listOf("overview" to "Overview", "campaigns" to "Campaigns", "rankings" to "Rankings", "simulate" to "Simulate", "goals" to "Goals"), part,
+        ) { part = it; prefs.edit { putString("part", it) } }
+        if (part == "campaigns" || part == "rankings") Field(
+            search, if (part == "campaigns") "Search campaigns" else "Search clippers or campaigns", hint = "Name, @user or #hashtag",
+        ) { search = it }
 
-        Segments(Windows.map { it to "$it d" }, days) { days = it; prefs.edit { putInt("days", it) } }
-        if (f != null) {
-            Profit(f)
-            SectionTitle("Earnings, next ${f.horizonDays} days")
-            Chart(
-                f.earnings.map { ChartPoint(it.date, it.earned, it.low, it.base, it.high) }, ::brl, Modifier.fillMaxWidth().glass().padding(16.dp),
-                "Earnings so far and the forecast range",
-            )
-            SectionTitle("Daily views")
-            Column(Modifier.fillMaxWidth().glass().padding(16.dp), Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Figure("Next ${f.horizonDays} days", compact(f.viewsTotal.base), "${compact(f.viewsTotal.low)} – ${compact(f.viewsTotal.high)}")
-                    val last7 = f.views.filter { it.views != null }.takeLast(7).sumOf { it.views ?: 0.0 }
-                    Figure("Last 7 days", compact(last7), null)
+        when (part) {
+            "campaigns" -> CampaignsPart(r.data, f, i, search) { goTo -> part = goTo; prefs.edit { putString("part", goTo) } }
+            "rankings" -> RankingsPart(r.data, i, gainDays, search) { gainDays = it; prefs.edit { putInt("gainDays", it) } }
+            "simulate" -> SimulatePart(r.data, i, days)
+            "goals" -> GoalsPart(r.data, i) { app.act { load() } }
+            else -> {
+                r.data.account?.let { Balance(it) } ?: Tag("Public data only: connect your account for positions and earnings", Ink.Warn, onClick = ::settings)
+                Segments(Windows.map { it to "$it d" }, days) { days = it; prefs.edit { putInt("days", it) } }
+                if (f != null) {
+                    Profit(f)
+                    i?.let { NextSteps(it, r.data) { part = "campaigns"; prefs.edit { putString("part", "campaigns") } } }
+                    i?.progress?.takeIf { it.isNotEmpty() }?.let { goals ->
+                        SectionTitle("Goals")
+                        goals.forEach { GoalCard(it) }
+                    }
+                    SectionTitle("Earnings, next ${f.horizonDays} days")
+                    Chart(
+                        f.earnings.map { ChartPoint(it.date, it.earned, it.low, it.base, it.high) }, ::brl, Modifier.fillMaxWidth().glass().padding(16.dp),
+                        "Earnings so far and the forecast range",
+                    )
+                    SectionTitle("Daily views")
+                    Column(Modifier.fillMaxWidth().glass().padding(16.dp), Arrangement.spacedBy(10.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                            Figure("Next ${f.horizonDays} days", compact(f.viewsTotal.base), "${compact(f.viewsTotal.low)} – ${compact(f.viewsTotal.high)}")
+                            Figure("A day (7 d)", compact(i?.stats?.viewsPerDay7 ?: 0.0), i?.stats?.let { "${compact(it.viewsPerPost30)} a post" })
+                            Figure("Posts a day", i?.stats?.postsPerDay30?.let { String.format(java.util.Locale.forLanguageTag("pt-BR"), "%.1f", it) } ?: "—", "last 30 d")
+                        }
+                        Chart(f.views.map { ChartPoint(it.date, it.views, it.low, it.base, it.high) }, ::compact, Modifier.fillMaxWidth(), "Daily views and the forecast range")
+                        i?.stats?.byPlatform30?.takeIf { it.isNotEmpty() }?.let { PlatformBars(it) }
+                    }
+                    if (f.campaigns.isNotEmpty()) SectionTitle("Your campaigns")
+                    f.campaigns.forEach { o ->
+                        val campaign = r.data.campaigns.find { it.id == o.campaignId }
+                        Outlook(o, campaign) { sheets.show(campaign?.shortName ?: o.name) { Leaderboard(o, campaign, r.data.boards[o.campaignId]) } }
+                    }
+                    f.notes.forEach { Status(it, Ink.Tertiary, Modifier.padding(horizontal = 6.dp), lines = 4) }
                 }
-                Chart(f.views.map { ChartPoint(it.date, it.views, it.low, it.base, it.high) }, ::compact, Modifier.fillMaxWidth(), "Daily views and the forecast range")
             }
-            if (f.campaigns.isNotEmpty()) SectionTitle("Campaigns")
-            f.campaigns.forEach { o ->
-                val campaign = r.data.campaigns.find { it.id == o.campaignId }
-                Outlook(o, campaign) { sheets.show(campaign?.shortName ?: o.name) { Leaderboard(o, campaign, r.data.boards[o.campaignId]) } }
-            }
-            f.notes.forEach { Status(it, Ink.Tertiary, Modifier.padding(horizontal = 6.dp), lines = 4) }
-        }
-        val open = r.data.campaigns.filter { !it.joined && it.status == "active" }
-        if (open.isNotEmpty()) {
-            SectionTitle("Open campaigns you're not in")
-            Column(Modifier.fillMaxWidth().glass().padding(horizontal = 18.dp, vertical = 8.dp)) { open.forEach { OpenCampaign(it, r.data.boards[it.id]) } }
         }
         r.takenAt?.let { Text("Read from Viewx ${Instant.parse(it).dayAndTime()}", Modifier.padding(horizontal = 20.dp), style = Type.Footnote, color = Ink.Tertiary) }
     }
 }
 
 @Composable
-private fun Figure(label: String, value: String, range: String?, color: Color = Ink.Primary) {
+internal fun Figure(label: String, value: String, range: String?, color: Color = Ink.Primary) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(label, style = Type.Footnote, color = Ink.Secondary)
         Text(value, style = Type.Title, color = color, maxLines = 1)
@@ -194,7 +218,7 @@ private fun Outlook(o: VxOutlook, c: VxCampaign?, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun ColumnScope.Leaderboard(o: VxOutlook, c: VxCampaign?, board: VxBoard?) {
+internal fun ColumnScope.Leaderboard(o: VxOutlook, c: VxCampaign?, board: VxBoard?) {
     val links = LocalUriHandler.current
     val me = board?.me
     Column(Modifier.fillMaxWidth().well().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -218,7 +242,7 @@ private fun ColumnScope.Leaderboard(o: VxOutlook, c: VxCampaign?, board: VxBoard
 }
 
 @Composable
-private fun BoardRow(row: VxRow, mine: Boolean, c: VxCampaign?) {
+internal fun BoardRow(row: VxRow, mine: Boolean, c: VxCampaign?) {
     val accent = LocalAccent.current
     val prize = c?.prizes?.find { it.position == row.position }?.amount
     Row(

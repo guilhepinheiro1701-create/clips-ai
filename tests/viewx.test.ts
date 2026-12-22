@@ -20,6 +20,7 @@ import {
   positionFor,
 } from "@/lib/viewx/forecast";
 import type { ViewxData, ViewxPoint } from "@/lib/viewx/types";
+import { advise, gains, goalProgress, myStats, runCampaign, simulate } from "@/lib/viewx/insights";
 import { account, board, campaign, viewsByDay } from "@/viewx/normalize";
 import {
   cookieFromPaste,
@@ -669,6 +670,93 @@ describe("the Ranking forecast", () => {
     });
     expect(f.campaigns).toHaveLength(1);
     expect(f.notes.some((n) => n.includes("No Viewx session"))).toBe(true);
+  });
+
+  // --- The Viewx tab's tools (lib/viewx/insights.ts) ---
+
+  const weekAgo: ViewxPoint = {
+    takenAt: "2026-12-14T12:00:00.000Z",
+    views: { cmp_lumo: { a: 90_000, b: 30_000, me: 40_000, c: 39_000 } },
+    mine: { cmp_lumo: 40_000 },
+  };
+
+  it("measures who gained most views in the window, from the readings", () => {
+    const g = gains(data, [weekAgo], 7);
+    const lumoGains = g.campaigns[0]!;
+    expect(lumoGains.since).toBe(weekAgo.takenAt);
+    expect(lumoGains.days).toBe(7);
+    expect(lumoGains.rows.map((r) => [r.username, r.gained])).toEqual([
+      ["b", 30_000],
+      ["a", 10_000],
+      ["eu", 10_000],
+      ["c", 1_000],
+    ]);
+    expect(lumoGains.me).toMatchObject({ gained: 10_000, perDay: 1429, mine: true });
+    // The account: the 7 whole days before today (3300..3900 views, 3 posts each).
+    expect(g.account).toMatchObject({ views: 25_200, posts: 21, perDay: 3600 });
+  });
+
+  it("falls back to Viewx's daily gain without readings", () => {
+    const g = gains(data, [], 3);
+    expect(g.campaigns[0]!.since).toBeNull();
+    expect(g.campaigns[0]!.rows[0]).toMatchObject({ username: "b", gained: 9000, perDay: 3000 });
+  });
+
+  it("averages the owner's numbers", () => {
+    expect(myStats(data)).toMatchObject({ viewsPerDay7: 3600, viewsPerDay30: 2950, postsPerDay30: 3, viewsPerPost30: 983 });
+  });
+
+  it("runs a pace to the campaign's end, with the views each paid place needs", () => {
+    const run = runCampaign(lumo, data, [], 5000);
+    expect(run.position).toBe(2);
+    expect(run.prize).toBe(2000);
+    expect(run.ladder).toHaveLength(10);
+    const first = run.ladder[0]!;
+    expect(first.position).toBe(1);
+    expect(first.perDay).toBeGreaterThan(5000);
+    // Nobody else is at #5 and below: they need nothing more.
+    expect(run.ladder[4]).toMatchObject({ position: 5, views: 0, perDay: 0 });
+  });
+
+  it("advises staying where the pace pays, leaving where it cannot, skipping what is out of reach", () => {
+    const giant = { ...lumo, id: "cmp_giant", slug: "giant", name: "Campeonato de Cortes - Giant", joined: false, prizes: [{ position: 1, amount: 5000 }] };
+    const lost = { ...lumo, id: "cmp_lost", slug: "lost", name: "Campeonato de Cortes - Lost", joined: true, prizes: [{ position: 1, amount: 5000 }] };
+    const far = (id: string) => ({
+      campaignId: id,
+      periodId: "p",
+      rows: [{ position: 1, userId: "x", username: "x", totalViews: 5_000_000, viewsGained: 200_000, posts: 900, positionChange: 0, projectedPrize: null }],
+      me: null,
+    });
+    const more: ViewxData = { ...data, campaigns: [lumo, giant, lost], boards: { ...data.boards, cmp_giant: far("cmp_giant"), cmp_lost: far("cmp_lost") } };
+    const f = forecast(more, [], { horizonDays: 30 });
+    const advice = advise(more, [], f);
+    const by = Object.fromEntries(advice.map((a) => [a.campaignId, a]));
+    expect(by.cmp_lumo).toMatchObject({ verdict: "stay", joined: true });
+    expect(by.cmp_lumo!.expected).toBeGreaterThan(0);
+    expect(by.cmp_lost!.verdict).toBe("leave");
+    expect(by.cmp_giant!.verdict).toBe("skip");
+    expect(advice[0]!.verdict).toBe("leave");
+  });
+
+  it("simulates a daily pace over the days asked", () => {
+    const sim = simulate(data, [], { viewsPerDay: 5000, days: 30 });
+    expect(sim.totalViews).toBe(150_000);
+    expect(sim.campaigns[0]).toMatchObject({ campaignId: "cmp_lumo", position: 2, prize: 2000, paidInWindow: true });
+    expect(sim.earnings).toBe(2000);
+    // Three days: the campaign ends later, so its prize is counted apart.
+    const short = simulate(data, [], { viewsPerDay: 5000, days: 3 });
+    expect(short.earnings).toBe(0);
+    expect(short.later).toBe(2000);
+  });
+
+  it("tracks goals and the pace they still need", () => {
+    const progress = goalProgress({ monthlyEarnings: 1000, dailyViews: 4000, positions: { cmp_lumo: 2 } }, data, [], forecast(data, [], { horizonDays: 30 }));
+    const by = Object.fromEntries(progress.map((p) => [p.kind, p]));
+    expect(by.monthlyEarnings).toMatchObject({ current: 450, target: 1000, progress: 0.45, onTrack: true });
+    expect(by.monthlyEarnings!.needPerDay).toBeCloseTo(550 / 11, 1);
+    expect(by.dailyViews).toMatchObject({ current: 3600, needPerDay: 400, onTrack: false });
+    expect(by.position).toMatchObject({ campaignId: "cmp_lumo", target: 2, current: 3, onTrack: false });
+    expect(by.position!.needPerDay).toBeGreaterThan(2000);
   });
 });
 

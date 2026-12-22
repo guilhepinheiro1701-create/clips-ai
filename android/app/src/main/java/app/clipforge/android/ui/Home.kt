@@ -25,7 +25,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import app.clipforge.android.BuildConfig
 import app.clipforge.android.Overview
 import app.clipforge.android.data.*
 import java.time.Duration
@@ -269,7 +268,7 @@ private fun ColumnScope.Settings() {
         }
         Text("Accounts are connected in ClipForge on a computer, under Settings.", style = Type.Footnote, color = Ink.Tertiary)
     }
+    UpdatesCard()
     GlassButton("Change server", Modifier.fillMaxWidth(), icon = Icons.Server) { sheets.hide(); app.changeServer() }
     GlassButton("Sign out", Modifier.fillMaxWidth(), Look.Danger, Icons.SignOut) { sheets.hide(); app.signOut() }
-    Text("ClipForge for Android ${BuildConfig.VERSION_NAME}", Modifier.align(Alignment.CenterHorizontally), style = Type.Caption, color = Ink.Tertiary)
 }

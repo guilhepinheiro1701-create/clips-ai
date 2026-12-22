@@ -17,11 +17,13 @@ import java.util.Locale
 )
 
 @Serializable data class VxPrize(val position: Int, val amount: Double)
-@Serializable data class VxCpm(val payRate: Double = 0.0)
+@Serializable data class VxCpm(val payRate: Double = 0.0, val minViews: Double? = null, val maxViewsPerPost: Double? = null)
+@Serializable data class VxBudget(val value: Double = 0.0, val spent: Double = 0.0, val remaining: Double = 0.0)
 @Serializable data class VxCampaign(
     val id: String, val slug: String, val name: String = "", val image: String? = null, val status: String = "", val model: String = "",
     val endDate: String = "", val periodEnd: String? = null, val prizes: List<VxPrize> = emptyList(), val cpm: VxCpm? = null,
     val participantCount: Double? = null, val joined: Boolean = false, val hashtags: List<String> = emptyList(),
+    val budget: VxBudget? = null, val platforms: List<String> = emptyList(),
 ) {
     /** The name without Viewx's "Campeonato de Cortes - " prefix. */
     val shortName get() = name.substringAfter(" - ", name)
@@ -63,7 +65,56 @@ import java.util.Locale
     val cost: Double = 0.0, val profit: Range = Range(), val recentPerDay: Double = 0.0, val notes: List<String> = emptyList(),
 )
 
-@Serializable data class VxReport(val status: VxStatus = VxStatus(), val takenAt: String? = null, val data: VxData? = null, val forecast: VxForecast? = null)
+// --- The Viewx tab's tools (src/lib/viewx/insights.ts) ------------------------------
+
+@Serializable data class VxStats(
+    val viewsPerDay7: Double = 0.0, val viewsPerDay30: Double = 0.0, val postsPerDay30: Double = 0.0, val viewsPerPost30: Double = 0.0,
+    val byPlatform30: Map<String, Double> = emptyMap(),
+)
+@Serializable data class VxGainRow(
+    val position: Int = 0, val userId: String? = null, val username: String = "", val totalViews: Double = 0.0,
+    val gained: Double = 0.0, val perDay: Double = 0.0, val mine: Boolean = false,
+)
+@Serializable data class VxCampaignGains(val campaignId: String, val since: String? = null, val days: Double = 0.0, val rows: List<VxGainRow> = emptyList(), val me: VxGainRow? = null)
+@Serializable data class VxAccountGains(val views: Double = 0.0, val posts: Double = 0.0, val perDay: Double = 0.0, val byPlatform: Map<String, Double> = emptyMap())
+@Serializable data class VxGains(val days: Int = 7, val account: VxAccountGains = VxAccountGains(), val campaigns: List<VxCampaignGains> = emptyList())
+@Serializable data class VxRung(val position: Int, val prize: Double = 0.0, val views: Double = 0.0, val perDay: Double = 0.0)
+@Serializable data class VxAdvice(
+    val campaignId: String, val slug: String = "", val name: String = "", val model: String = "", val joined: Boolean = false,
+    val daysLeft: Int = 0, val verdict: String = "skip", val expected: Double = 0.0, val perThousand: Double = 0.0, val pace: Double = 0.0,
+    val position: Int? = null, val lastPaid: VxRung? = null, val participants: Double? = null, val reasons: List<String> = emptyList(),
+    val score: Double = 0.0,
+) {
+    val shortName get() = name.substringAfter(" - ", name)
+}
+@Serializable data class VxGoals(val monthlyEarnings: Double? = null, val dailyViews: Double? = null, val positions: Map<String, Int> = emptyMap())
+@Serializable data class VxGoalsAnswer(val goals: VxGoals)
+@Serializable data class VxGoalProgress(
+    val kind: String = "", val campaignId: String? = null, val label: String = "", val target: Double = 0.0, val current: Double = 0.0,
+    val progress: Double = 0.0, val needPerDay: Double? = null, val onTrack: Boolean = false, val note: String = "",
+)
+@Serializable data class VxInsights(
+    val stats: VxStats = VxStats(), val gains: VxGains = VxGains(), val advice: List<VxAdvice> = emptyList(),
+    val goals: VxGoals = VxGoals(), val progress: List<VxGoalProgress> = emptyList(),
+)
+@Serializable data class VxRun(
+    val campaignId: String, val name: String = "", val model: String = "", val daysLeft: Int = 0, val daysCounted: Double = 0.0,
+    val viewsNow: Double = 0.0, val viewsAtEnd: Double = 0.0, val position: Int? = null, val prize: Double = 0.0,
+    val paidInWindow: Boolean = true, val ladder: List<VxRung> = emptyList(),
+) {
+    val shortName get() = name.substringAfter(" - ", name)
+}
+@Serializable data class VxSimulation(
+    val viewsPerDay: Double = 0.0, val days: Int = 0, val totalViews: Double = 0.0, val earnings: Double = 0.0, val later: Double = 0.0,
+    val campaigns: List<VxRun> = emptyList(),
+)
+@Serializable data class VxSimAnswer(val simulation: VxSimulation)
+@Serializable data class VxSimBody(val viewsPerDay: Double, val days: Int, val campaignIds: List<String>? = null)
+
+@Serializable data class VxReport(
+    val status: VxStatus = VxStatus(), val takenAt: String? = null, val data: VxData? = null, val forecast: VxForecast? = null,
+    val insights: VxInsights? = null,
+)
 
 @Serializable data class VxSync(val scope: String = "", val campaigns: Int = 0, val boards: Int = 0, val authExpired: Boolean = false)
 @Serializable data class VxSyncAnswer(val sync: VxSync)

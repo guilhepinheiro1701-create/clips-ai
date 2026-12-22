@@ -547,6 +547,62 @@ measurements; this is what an agent needs on top of it.
     - Not run on a phone (no emulator here): compile, unit tests and the
       server path (copy made, served, listed) were checked.
 
+18. Viewx tab, doubled (server 1.12.5, APK 1.4.0). The owner asked for a
+    simulator, goals, the system's own maths for views gained over a chosen
+    time, and which campaigns are worth joining or leaving, organised with
+    search and quick categories.
+    - **Maths** (`src/lib/viewx/insights.ts`, client-safe, tested in
+      `tests/viewx.test.ts`): `myStats` (views a day 7/30 d, posts a day,
+      views a post, per platform); `gains(data, history, days)` (per
+      campaign, every clipper's views gained since the reading nearest
+      `days` ago, else Viewx's `viewsGained` × days); `runCampaign` (a pace
+      run to the campaign's end against everyone else's measured pace, with
+      the views a day each paid place needs: the "ladder"); `advise` (join /
+      stay / leave / skip, BRL expected, BRL per 1000 views, reasons; an
+      unjoined campaign assumes the owner's daily views split over what
+      they are in plus it); `simulate` (N views a day over D days spread on
+      chosen campaigns; prizes of campaigns ending after D counted apart as
+      `later`); `goalProgress` (BRL this month with prizes expected before
+      month end, views a day, target positions).
+    - **Server**: `GET /api/viewx?gain=N` adds `insights`; `POST
+      /api/viewx/simulate`; `GET/PUT /api/viewx/goals` (AppSetting
+      `viewx:goals`). MCP: `viewx_advice`, `viewx_gains`, `viewx_simulate`,
+      `viewx_goals` (writes only when the owner asks).
+    - **App**: the tab is labelled "Viewx" (route still `ranking`), five
+      parts (Overview, Campaigns, Rankings, Simulate, Goals), a search field
+      on Campaigns/Rankings, category chips (Mine, Worth joining, Worth
+      leaving, Ending soon, Leaderboard, Per view). A campaign sheet can
+      jump to Simulate or Goals with it picked (`ViewxPicks`).
+    - Checked: unit tests; the routes against a seeded snapshot on a local
+      production build. Not seen on a phone.
+
+19. The app updates itself (server 1.12.5, APK 1.4.0, versionCode 7).
+    - CI (`umbrel-image.yml`): job `apk` builds the debug APK, writes
+      `android.json` (versionCode, versionName, sha256 from
+      `app/build.gradle.kts`) and the image job copies both into `apk/`
+      → `/app/apk` (Dockerfile `COPY apk/`; locally only `apk/README.md`).
+    - Server: `src/services/android-app.ts`, `GET /api/app/android`
+      (`available`, version, sha256, size, url) and `/api/app/android/apk`.
+    - App: `data/Updater.kt` (check, download with progress to cache, SHA-256
+      check, PackageInstaller session with USER_ACTION_NOT_REQUIRED,
+      `InstallReceiver` opens Android's confirm page when needed),
+      `ui/Updates.kt` (`AutoUpdate` in `Main`: on start and every 3 h;
+      Settings › App updates card with "Install on its own / Ask first").
+      Permissions REQUEST_INSTALL_PACKAGES and
+      UPDATE_PACKAGES_WITHOUT_USER_ACTION.
+    - **Signing**: the APKs sent so far (1.2.x–1.4.0) are signed with one
+      debug key (certificate SHA-256 415f9d99…6473). It is kept out of git:
+      CI decodes the repository secret `ANDROID_DEBUG_KEYSTORE` (base64 of
+      the keystore) into `android/debug.keystore`, and Gradle uses that file
+      when present. Without the secret the image ships without the app
+      (`/api/app/android` answers `available: false`). An agent building
+      locally needs the same file there, or its APK will not install over
+      the phone's. An install signed otherwise cannot be updated: the app
+      says to uninstall once. **Every release must raise `versionCode`**,
+      or phones will not see it.
+    - Not run on a phone: build, signature, manifest and the server routes
+      (download byte-identical, checksum matches) were checked.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

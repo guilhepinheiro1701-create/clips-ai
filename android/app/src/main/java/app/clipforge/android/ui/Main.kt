@@ -36,7 +36,7 @@ enum class Tab(val route: String, val label: String, val icon: ImageVector, val 
     Review("review", "Review", Icons.Review, Accent(345f)),
     Calendar("calendar", "Calendar", Icons.Calendar, Accent(252f)),
     Projects("projects", "Projects", Icons.Projects, Accent(165f)),
-    Ranking("ranking", "Ranking", Icons.Trophy, Accent(85f)),
+    Ranking("ranking", "Viewx", Icons.Trophy, Accent(85f)),
 }
 
 val LocalNav = staticCompositionLocalOf<NavHostController> { error("No navigation") }
@@ -84,6 +84,7 @@ fun Main(backdrop: HazeState) {
 
     // Reviews, renders and posts move on by themselves, on the server.
     WhileVisible(Unit, 10_000) { app.refresh() }
+    AutoUpdate()
 
     CompositionLocalProvider(LocalNav provides nav) {
         Box(Modifier.fillMaxSize()) {
