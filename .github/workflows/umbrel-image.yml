@@ -50,7 +50,14 @@ jobs:
       - name: Build
         if: steps.key.outputs.present == 'true'
         working-directory: android
-        run: bash ./gradlew --no-daemon -q testDebugUnitTest assembleDebug
+        # Google's and Maven Central's repositories sometimes refuse a burst of downloads (429) or drop one:
+        # try again, waiting longer each time, before giving up on the phone app.
+        run: |
+          for i in 1 2 3 4; do
+            bash ./gradlew --no-daemon -q testDebugUnitTest assembleDebug && exit 0
+            echo "Gradle failed (attempt $i), retrying in $((i * 60)) s"; sleep $((i * 60))
+          done
+          exit 1
       - name: Describe
         if: steps.key.outputs.present == 'true'
         run: |
