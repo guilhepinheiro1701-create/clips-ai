@@ -54,7 +54,8 @@ jobs:
         # try again, waiting longer each time, before giving up on the phone app.
         run: |
           for i in 1 2 3 4; do
-            bash ./gradlew --no-daemon -q testDebugUnitTest assembleDebug && exit 0
+            # gradle.properties asks for the Windows certificate store (the owner's PC); Linux has none.
+            bash ./gradlew --no-daemon -q "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8" testDebugUnitTest assembleDebug && exit 0
             echo "Gradle failed (attempt $i), retrying in $((i * 60)) s"; sleep $((i * 60))
           done
           exit 1

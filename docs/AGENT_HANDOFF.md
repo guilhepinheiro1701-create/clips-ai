@@ -670,6 +670,10 @@ measurements; this is what an agent needs on top of it.
     2026-12-22, so CI now signs the APK with the same key as the phones and
     bundles it: from here on phones update themselves from the server. The
     owner keeps a copy of the keystore; never commit it.
+    `android/gradle.properties` sets `-Djavax.net.ssl.trustStoreType=Windows-ROOT`
+    for the owner's Windows PC; on Linux it breaks every download ("Could not
+    initialize SSL context", plugin not found). CI overrides
+    `org.gradle.jvmargs` on the command line; do the same on any Linux box.
 
 ## Open items (in rough order of value)
 
