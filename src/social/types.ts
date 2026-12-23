@@ -55,7 +55,8 @@ export interface Connector {
   label: string;
   /** Scopes asked for, shown in the setup guide. */
   scopes: string[];
-  authorizeUrl(cfg: AppConfig, a: { state: string; verifier: string }): string;
+  /** `scopes` replaces the ones above, to ask for the metrics too. */
+  authorizeUrl(cfg: AppConfig, a: { state: string; verifier: string; scopes?: string[] }): string;
   exchange(cfg: AppConfig, a: { code: string; verifier: string }): Promise<{ tokens: Tokens; profile: AccountProfile }>;
   /** A fresh token, or null when this one is still good. */
   refresh(cfg: AppConfig, tokens: Tokens): Promise<Tokens | null>;

@@ -107,10 +107,10 @@ export const tiktok: Connector = {
   label: 'TikTok',
   scopes: ['user.info.basic', 'video.publish', 'video.upload'],
 
-  authorizeUrl(cfg, { state, verifier }) {
+  authorizeUrl(cfg, { state, verifier, scopes }) {
     const q = new URLSearchParams({
       client_key: cfg.clientId,
-      scope: this.scopes.join(','),
+      scope: (scopes ?? this.scopes).join(','),
       response_type: 'code',
       redirect_uri: cfg.redirectUri,
       state,

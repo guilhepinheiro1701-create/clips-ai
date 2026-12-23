@@ -7,6 +7,6 @@ import { PLATFORMS } from '@/social/types';
 export const runtime = 'nodejs';
 
 export const POST = route(async ({ req, user }) => {
-  const { platform } = await parseBody(req, z.object({ platform: z.enum(PLATFORMS) }));
-  return json(await startConnect(user.id, platform));
+  const { platform, metrics } = await parseBody(req, z.object({ platform: z.enum(PLATFORMS), metrics: z.boolean().optional() }));
+  return json(await startConnect(user.id, platform, metrics));
 });

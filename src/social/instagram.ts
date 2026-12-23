@@ -49,13 +49,13 @@ export const instagram: Connector = {
   label: 'Instagram Reels',
   scopes: ['instagram_basic', 'instagram_content_publish', 'pages_show_list', 'pages_read_engagement', 'business_management'],
 
-  authorizeUrl(cfg, { state }) {
+  authorizeUrl(cfg, { state, scopes }) {
     const q = new URLSearchParams({
       client_id: cfg.clientId,
       redirect_uri: cfg.redirectUri,
       state,
       response_type: 'code',
-      scope: this.scopes.join(','),
+      scope: (scopes ?? this.scopes).join(','),
     });
     return `${DIALOG}?${q}`;
   },

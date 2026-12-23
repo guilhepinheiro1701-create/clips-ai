@@ -134,6 +134,31 @@ again.
 
 ---
 
+## Reading the numbers (optional)
+
+Posting needs none of this. To let ClipForge, and Claude over MCP, read how
+the videos did, each app needs a few more permissions. Add them first, then
+press **Liberar métricas** next to the account in Settings and approve again.
+
+| Platform | Add in the developer console | Opens |
+| --- | --- | --- |
+| YouTube | Enable **YouTube Analytics API** in the same Google Cloud project. Scopes `yt-analytics.readonly` and `yt-analytics-monetary.readonly` | watch time, retention curve, traffic sources, search terms, countries, age and gender, subscribers won, revenue |
+| TikTok | Scopes `video.list` and `user.info.stats` | views, likes, comments and shares per video; followers |
+| Instagram | `instagram_manage_insights`, `instagram_manage_comments` | views, reach, watch time, skip rate, shares, saves, audience; comment text |
+| Facebook | `read_insights`, `pages_read_user_content` | plays, watch time, retention, reactions, followers won; comment text |
+
+- TikTok and Meta refuse the whole sign-in when the app lacks a permission it
+  asks for. So **Connect** asks only for posting, until **Liberar métricas**
+  has worked once for that platform.
+- Without them the public totals still come: YouTube views, likes and
+  comments, Instagram likes and comments.
+- What no app can read: TikTok's retention, saves, reach and comments, and
+  Instagram's retention curve.
+- YouTube comments may be refused: Google documents them under a permission
+  that can also delete videos, which ClipForge does not ask for.
+
+---
+
 ## Running posts
 
 - **Post now** queues the post at once. **Schedule** keeps it until the time

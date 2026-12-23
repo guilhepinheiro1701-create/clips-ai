@@ -749,6 +749,19 @@ model LearningExample {
 
 /// A connected account. Its OAuth tokens are sealed (AES-256-GCM, key from
 /// AUTH_SECRET) and never leave the server.
+/// A published post's totals as they stood at the end of each day: how it grew.
+model SocialPostDay {
+  postId String
+  post   SocialPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+  /// "YYYY-MM-DD" on the owner's clock.
+  day    String
+  views  Int?
+  /// likes, comments, shares, saves, reach, follows, watchTimeSec.
+  data   Json
+
+  @@id([postId, day])
+}
+
 model SocialAccount {
   id         String       @id @default(cuid())
   userId     String
@@ -804,9 +817,12 @@ model SocialPost {
   externalId  String?
   url         String?
   error       String?
-  /// Views the platform last reported (YouTube only for now) and when.
+  /// Views the platform last reported and when.
   views       Int?
   viewsAt     DateTime?
+  /// Every total the platform last reported (social/insights VideoStats).
+  stats       Json?
+  statsDays   SocialPostDay[]
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
 

@@ -12,6 +12,7 @@ import 'server-only';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { DEFAULT_PROCESSING_OPTIONS } from '@/types';
+import { ANALYTICS_TOOLS } from './mcp-analytics';
 import { EDITOR_TOOLS } from './mcp-editor';
 import { call, num, obj, str, type RpcContext, type Tool } from './mcp-kit';
 import { isReadProcedure } from '@/viewx/client';
@@ -660,10 +661,11 @@ export const TOOLS: Tool[] = [
     },
   },
   // --- Metrics and the owner's overview ----------------------------------------
+  ...ANALYTICS_TOOLS,
   {
     name: 'get_metrics',
     description:
-      "Views over the last N days: total, change against the N days before, per day, per channel (TikTok, Instagram, YouTube, Kwai...) and posts. From the owner's Viewx account (every platform) and ClipForge's own posts (YouTube views). Use it to see what is working before choosing the next clips.",
+      "Views over the last N days: total, change against the N days before, per day, per channel (TikTok, Instagram, YouTube, Kwai...) and posts. From the owner's Viewx account (every platform, Kwai too) and ClipForge's own posts. For likes, watch time, retention and the rest use list_video_analytics. Use it to see what is working before choosing the next clips.",
     inputSchema: obj({ days: num('Window in days; 0 = everything. Default 30.') }),
     run: async (a) => {
       const days = a.days === undefined ? 30 : Math.max(0, Number(a.days) || 0);
@@ -982,9 +984,9 @@ export async function handleRpc(msg: RpcRequest, context: RpcContext = {}): Prom
       return reply({
         protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: 'clipforge', version: '2.0.0' },
+        serverInfo: { name: 'clipforge', version: '2.1.0' },
         instructions:
-          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_editing_guide and the whole get_transcript, then create_clip for each cut you choose (start on the hook, end on the conclusion, with emphasis_words) and render_clip. ClipForge is also a full video editor for you: import_media brings footage, pictures and sounds by link or data (create_upload_link for files, search_videos to find footage), get_edit_reference explains every edit, get_clip_timeline reads a clip, edit_clip changes layers, b-roll, layout, colour, effects, sounds, captions, cuts and speed in one call, and view_clip shows you frames of the result before you render: always look. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. list_quick_responses shows the fixes the owner asks for most, so avoid them up front. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them); viewx_advice says which campaigns to join or leave, viewx_gains who gained most views lately, viewx_simulate runs "what if" paces and viewx_goals tracks their goals, so you can choose which campaign the next clips should go to. get_metrics and list_top_videos show views per channel and the videos that worked best; get_dashboard, list_posts and list_clips show where everything stands.',
+          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_editing_guide and the whole get_transcript, then create_clip for each cut you choose (start on the hook, end on the conclusion, with emphasis_words) and render_clip. ClipForge is also a full video editor for you: import_media brings footage, pictures and sounds by link or data (create_upload_link for files, search_videos to find footage), get_edit_reference explains every edit, get_clip_timeline reads a clip, edit_clip changes layers, b-roll, layout, colour, effects, sounds, captions, cuts and speed in one call, and view_clip shows you frames of the result before you render: always look. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. list_quick_responses shows the fixes the owner asks for most, so avoid them up front. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them); viewx_advice says which campaigns to join or leave, viewx_gains who gained most views lately, viewx_simulate runs "what if" paces and viewx_goals tracks their goals, so you can choose which campaign the next clips should go to. To learn what works, read get_analytics_guide, then list_video_analytics (every video, every number), get_video_analytics (one video: retention, sources, audience, transcript), compare_video_groups, get_channel_analytics and get_video_comments; get_analytics_access says which permissions are still off. get_metrics and list_top_videos show views per channel including Viewx; get_dashboard, list_posts and list_clips show where everything stands.',
       });
     case 'ping':
       return reply({});

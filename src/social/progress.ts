@@ -1,10 +1,10 @@
 /**
- * Progress: keeps YouTube view counts of published posts fresh, and tells
+ * Progress: keeps the numbers of published posts fresh, and tells
  * the owner's phone (src/services/push.ts) about goals reached and how the
  * day went, so the slow early weeks of a channel still show movement.
  *
- * - Views: every published YouTube post of the last 60 days, refreshed at
- *   most every 2 hours (videos.list, 1 quota unit per 50 videos).
+ * - Numbers: every platform's, for posts of the last 180 days
+ *   (src/services/analytics.ts refreshPostStats). The goals count YouTube.
  * - Goals: total YouTube views, views of one video, posts published, and days
  *   in a row with at least one post. Each is announced once (pushState.sent).
  * - Daily summary: once a day after SUMMARY_AT local time.
@@ -16,16 +16,14 @@ import { NotificationLevel, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { notificationService } from '@/services/notifications';
 import { push } from '@/services/push';
-import { tokensFor, CONNECTORS } from './service';
-import { videoViews } from './youtube';
+import { refreshPostStats } from '@/services/analytics';
+import { CONNECTORS } from './service';
 import { isPlatform } from './types';
 
 /** The owner's clock: days and the summary hour are counted here. */
 const TZ = 'America/Sao_Paulo';
 /** Local time ("HH:MM") after which the day's summary goes out. */
 const SUMMARY_AT = '21:30';
-const VIEWS_MAX_AGE_MS = 2 * 3600 * 1000;
-const VIEWS_WINDOW_MS = 60 * 24 * 3600 * 1000;
 
 const TOTAL_VIEW_GOALS = [1_000, 5_000, 10_000, 25_000, 50_000, 100_000, 250_000, 500_000, 1_000_000, 2_500_000, 5_000_000, 10_000_000];
 const VIDEO_VIEW_GOALS = [1_000, 10_000, 100_000, 1_000_000];
@@ -72,37 +70,6 @@ export function streak(days: Set<string>, now: Date): { length: number; start: s
   return { length, start };
 }
 
-async function refreshViews(): Promise<void> {
-  const accounts = await prisma.socialAccount.findMany({ where: { platform: 'youtube' } });
-  for (const account of accounts) {
-    const stale = await prisma.socialPost.findMany({
-      where: {
-        accountId: account.id,
-        status: 'published',
-        externalId: { not: null },
-        publishedAt: { gte: new Date(Date.now() - VIEWS_WINDOW_MS) },
-        OR: [{ viewsAt: null }, { viewsAt: { lt: new Date(Date.now() - VIEWS_MAX_AGE_MS) } }],
-      },
-      select: { id: true, externalId: true },
-    });
-    if (!stale.length) continue;
-    try {
-      const tokens = await tokensFor(account);
-      for (let i = 0; i < stale.length; i += 50) {
-        const batch = stale.slice(i, i + 50);
-        const views = await videoViews(tokens, batch.map((p) => p.externalId!));
-        const now = new Date();
-        for (const p of batch) {
-          const n = views.get(p.externalId!);
-          if (n !== undefined) await prisma.socialPost.update({ where: { id: p.id }, data: { views: n, viewsAt: now } });
-        }
-      }
-    } catch (err) {
-      console.warn('[progress] views not refreshed:', (err as Error).message);
-    }
-  }
-}
-
 interface Snapshot {
   totalViews: number;
   posts: Array<{ id: string; platform: string; title: string; caption: string; views: number | null; url: string | null; publishedAt: Date | null }>;
@@ -114,7 +81,7 @@ async function snapshot(userId: string): Promise<Snapshot> {
   const [views, posts, publishedCount, dates] = await Promise.all([
     prisma.socialPost.aggregate({ where: { userId, platform: 'youtube', status: 'published' }, _sum: { views: true } }),
     prisma.socialPost.findMany({
-      where: { userId, status: 'published', views: { not: null } },
+      where: { userId, platform: 'youtube', status: 'published', views: { not: null } },
       select: { id: true, platform: true, title: true, caption: true, views: true, url: true, publishedAt: true },
     }),
     prisma.socialPost.count({ where: { userId, status: 'published' } }),
@@ -244,7 +211,7 @@ let running: Promise<void> | null = null;
 export function progressTick(): Promise<void> {
   running ??= (async () => {
     try {
-      await refreshViews();
+      await refreshPostStats();
       const owners = await prisma.userSettings.findMany({ where: { OR: [{ pushUrl: { not: null } }, { appSeenAt: { gte: new Date(Date.now() - 14 * 24 * 3600_000) } }] }, select: { userId: true, pushState: true } });
       const now = new Date();
       for (const o of owners) await runFor(o.userId, o.pushState, now);

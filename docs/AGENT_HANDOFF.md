@@ -800,6 +800,34 @@ measurements; this is what an agent needs on top of it.
       WebView studio behind Umbrel's login.
     - CI builds with `tools/mirror.init.gradle` (Google's Maven Central
       mirror) and a Gradle cache, after 429s failed four attempts.
+29. Analytics of every platform over MCP (server 1.15.1, MCP 2.1.0), asked by
+    the owner: "todas as informações que sejam possíveis de conseguir a partir
+    das APIs".
+    - **Readers:** `src/social/insights/{youtube,tiktok,meta}.ts`, one
+      `InsightReader` per platform. `VideoStats` has the same words for all;
+      null means not known, never zero. A part that fails is a `missing` entry
+      with the reason, and the rest of the report still comes.
+    - **Meta** renames metrics often and refuses a whole request over one
+      unknown name: `insights()` asks together, then one by one, and remembers
+      what was refused until a restart. Insights use Graph v25.0; posting
+      stays on v21.0. Metric names came from Meta's Python SDK and from
+      developers' reports, because Meta's, Google's and TikTok's docs could
+      not be opened from the sandbox. **Not yet tried on the real accounts.**
+    - **Kept numbers:** `refreshPostStats` (`src/services/analytics.ts`, run by
+      the progress ticker): posts under 3 days every 2 h, under 14 days every
+      6 h, up to 180 days daily. `SocialPost.stats` is the latest reading and
+      `SocialPostDay` one row a day, the only way to see growth on TikTok and
+      Meta. Goals and the daily summary still count YouTube only.
+    - **TikTok drafts** have a publish id, not a video id. `matchDraft` links
+      one to the only video of the same length posted since, else leaves it.
+    - **Permissions:** `INSIGHTS[p].scopes`; asked by `metrics: true` on
+      `/api/social/oauth/start` (always on YouTube). See SOCIAL_POSTING.md.
+    - **MCP** (`src/services/mcp-analytics.ts`): `get_analytics_guide`,
+      `get_analytics_access`, `list_video_analytics`, `get_video_analytics`,
+      `get_channel_analytics`, `compare_video_groups`, `get_video_comments`,
+      `query_youtube_analytics`. They call `/api/analytics/*`.
+    - `next.config.mjs` ignores every module `instrumentation.ts` imports in
+      the non-Node bundles; one left out makes `next dev` answer 500.
 
 ## Open items (in rough order of value)
 

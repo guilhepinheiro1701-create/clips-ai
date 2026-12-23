@@ -62,13 +62,13 @@ export const facebook: Connector = {
   label: 'Facebook Reels',
   scopes: ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'business_management'],
 
-  authorizeUrl(cfg, { state }) {
+  authorizeUrl(cfg, { state, scopes }) {
     const q = new URLSearchParams({
       client_id: cfg.clientId,
       redirect_uri: cfg.redirectUri,
       state,
       response_type: 'code',
-      scope: this.scopes.join(','),
+      scope: (scopes ?? this.scopes).join(','),
     });
     return `${DIALOG}?${q}`;
   },

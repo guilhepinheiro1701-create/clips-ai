@@ -31,9 +31,16 @@ import { youtube } from './youtube';
 import { tiktok, creatorInfo, type CreatorInfo } from './tiktok';
 import { instagram } from './instagram';
 import { facebook } from './facebook';
+import { facebookInsights, instagramInsights } from './insights/meta';
+import { tiktokInsights } from './insights/tiktok';
+import type { InsightReader } from './insights/types';
+import { youtubeInsights } from './insights/youtube';
 import { isPlatform, PLATFORMS, type AppConfig, type Connector, type Platform, type Tokens } from './types';
 
 export const CONNECTORS: Record<Platform, Connector> = { youtube, tiktok, instagram, facebook };
+
+/** Who reads the numbers back (src/services/analytics.ts serves them). */
+export const INSIGHTS: Record<Platform, InsightReader> = { youtube: youtubeInsights, tiktok: tiktokInsights, instagram: instagramInsights, facebook: facebookInsights };
 
 /** Redirect URIs that need nothing listening (see docs/SOCIAL_POSTING.md). */
 export const DEFAULT_REDIRECT: Record<Platform, string> = {
@@ -46,22 +53,21 @@ export const DEFAULT_REDIRECT: Record<Platform, string> = {
 /** What each platform still asks of the owner, shown next to its settings. */
 export const PLATFORM_NOTES: Record<Platform, string[]> = {
   youtube: [
-    'Until Google audits your Cloud project, every upload is locked to Private (you can make it public by hand in YouTube Studio).',
-    'Quota: 10,000 units a day, and one upload costs about 1,600: about 6 uploads a day.',
-    'Put the OAuth consent screen "In production": in "Testing" the connection expires after 7 days.',
+    'Até o Google auditar seu projeto, todo envio entra como Privado. Você libera à mão no YouTube Studio.',
+    'A cota é de 10.000 unidades por dia e cada envio gasta cerca de 1.600: dá uns 6 envios por dia.',
+    'Deixe a tela de consentimento OAuth em “In production”. Em “Testing” a conexão expira em 7 dias.',
   ],
   tiktok: [
-    'Until TikTok audits your app, videos go to your TikTok inbox as drafts: open the TikTok app and publish them from the notification. Reconnect the account once so ClipForge gets the upload permission.',
-    'TikTok asks you to choose who can see each post; there is no default.',
+    'Até o TikTok auditar seu app, os vídeos chegam como rascunho na caixa de entrada do TikTok: abra o app e publique pela notificação.',
+    'O TikTok exige que você escolha quem pode ver cada post.',
   ],
   instagram: [
-    'Needs an Instagram Business or Creator account linked to a Facebook Page.',
-    'A Meta app in development mode works for your own accounts (anyone with a role on the app), with no review.',
+    'Precisa de uma conta Business ou Creator ligada a uma Página do Facebook.',
+    'Em modo de desenvolvimento, o app da Meta já funciona nas contas de quem tem uma função nele, sem revisão.',
   ],
   facebook: [
-    'Posts Reels (3 to 90 seconds) to a Facebook Page you manage; Meta does not let apps post to personal profiles.',
-    'Uses the Instagram Meta app when Facebook has none of its own. Add the "Facebook Login for Business" product and its pages_manage_posts permission to that app, then connect.',
-    'In development mode it works for Pages of people with a role on the app, with no review.',
+    'Posta Reels de 3 a 90 segundos numa Página que você administra. A Meta não deixa apps postarem em perfis pessoais.',
+    'Sem um app próprio, usa o do Instagram. Adicione a ele o produto “Facebook Login for Business” com a permissão pages_manage_posts e conecte.',
   ],
 };
 
@@ -147,10 +153,20 @@ interface PendingAuth {
   userId: string;
   verifier: string;
   at: number;
+  /** Asked for the permissions the numbers need, not only the ones for posting. */
+  metrics?: boolean;
 }
 
-/** Start connecting: the address to open, and where the platform will send the browser back. */
-export async function startConnect(userId: string, p: Platform): Promise<{ authorizeUrl: string; redirectUri: string }> {
+const METRICS_KEY = (p: Platform) => `social:${p}:metrics`;
+
+/**
+ * Start connecting: the address to open, and where the platform will send the browser back.
+ *
+ * `metrics` asks for the permissions behind the numbers as well. TikTok and
+ * Meta refuse the whole sign-in when the developer app does not have one of
+ * them, so there it is only asked on request, or once it has worked before.
+ */
+export async function startConnect(userId: string, p: Platform, wanted?: boolean): Promise<{ authorizeUrl: string; redirectUri: string }> {
   const cfg = await appConfig(p);
   if (!cfg?.clientId || !cfg.clientSecret) throw errors.validation(`Add the ${CONNECTORS[p].label} app's client id and secret first.`);
   // Forget connection attempts nobody finished.
@@ -158,10 +174,11 @@ export async function startConnect(userId: string, p: Platform): Promise<{ autho
   const stale = old.filter((r) => Date.now() - (openJson<PendingAuth>(r.value)?.at ?? 0) > STATE_TTL_MS).map((r) => r.key);
   if (stale.length) await prisma.appSetting.deleteMany({ where: { key: { in: stale } } });
 
+  const metrics = wanted ?? (p === 'youtube' || Boolean(await prisma.appSetting.findUnique({ where: { key: METRICS_KEY(p) } })));
   const state = randomBytes(24).toString('base64url');
   const verifier = newVerifier();
-  await prisma.appSetting.create({ data: { key: STATE_KEY(state), value: sealJson({ platform: p, userId, verifier, at: Date.now() } satisfies PendingAuth) } });
-  return { authorizeUrl: CONNECTORS[p].authorizeUrl(cfg, { state, verifier }), redirectUri: cfg.redirectUri };
+  await prisma.appSetting.create({ data: { key: STATE_KEY(state), value: sealJson({ platform: p, userId, verifier, at: Date.now(), metrics } satisfies PendingAuth) } });
+  return { authorizeUrl: CONNECTORS[p].authorizeUrl(cfg, { state, verifier, scopes: [...CONNECTORS[p].scopes, ...(metrics ? Object.keys(INSIGHTS[p].scopes) : [])] }), redirectUri: cfg.redirectUri };
 }
 
 /** The code and state from the address the platform sent the browser to (or just its query string). */
@@ -201,6 +218,7 @@ export async function finishConnect(userId: string, pasted: string) {
   } catch (err) {
     throw errors.validation(`${connector.label}: ${(err as Error).message}`);
   }
+  if (pending.metrics) await prisma.appSetting.upsert({ where: { key: METRICS_KEY(pending.platform) }, create: { key: METRICS_KEY(pending.platform), value: '1' }, update: {} });
   const { tokens, profile } = result;
   const data = {
     name: profile.name,

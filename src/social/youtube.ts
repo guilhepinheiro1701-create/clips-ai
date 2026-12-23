@@ -54,12 +54,12 @@ export const youtube: Connector = {
   label: 'YouTube Shorts',
   scopes: ['https://www.googleapis.com/auth/youtube.upload', 'https://www.googleapis.com/auth/youtube.readonly'],
 
-  authorizeUrl(cfg, { state, verifier }) {
+  authorizeUrl(cfg, { state, verifier, scopes }) {
     const q = new URLSearchParams({
       client_id: cfg.clientId,
       redirect_uri: cfg.redirectUri,
       response_type: 'code',
-      scope: this.scopes.join(' '),
+      scope: (scopes ?? this.scopes).join(' '),
       access_type: 'offline',
       // Without consent Google gives no refresh token on a second connect.
       prompt: 'consent',
@@ -201,19 +201,4 @@ export async function searchChannels(tokens: Tokens, q: string, max = 5): Promis
       avatarUrl: c!.snippet!.thumbnails?.default?.url ?? null,
       followers: c!.statistics?.hiddenSubscriberCount ? null : Number(c!.statistics?.subscriberCount ?? NaN) || null,
     }));
-}
-
-/** View counts of up to 50 of the channel's videos (videos.list, 1 quota unit). */
-export async function videoViews(tokens: Tokens, ids: string[]): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  if (!ids.length) return out;
-  const { data } = await request<{ items?: Array<{ id: string; statistics?: { viewCount?: string } }> }>(
-    `${API}/videos?part=statistics&id=${ids.slice(0, 50).map(encodeURIComponent).join(',')}`,
-    { headers: bearer(tokens) },
-  );
-  for (const item of data.items ?? []) {
-    const n = Number(item.statistics?.viewCount);
-    if (Number.isFinite(n)) out.set(item.id, n);
-  }
-  return out;
 }

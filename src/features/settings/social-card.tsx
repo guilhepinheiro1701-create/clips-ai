@@ -49,7 +49,21 @@ const CONSOLE: Record<SocialPlatformView['id'], { href: string; name: string }> 
   facebook: { href: 'https://developers.facebook.com/apps', name: 'Meta for Developers' },
 };
 
-function PlatformSection({ platform, accounts, onChange }: { platform: SocialPlatformView; accounts: SocialAccountView[]; onChange: () => void }) {
+/** Which numbers an account may read (GET /api/analytics/access). */
+interface Access { platform: string; problem: string | null; permissions: Array<{ permission: string; granted: boolean }> }
+
+const OPENS: Record<string, string> = {
+  'yt-analytics.readonly': 'tempo assistido, curva de retenção, origem das views, público e inscritos por vídeo',
+  'yt-analytics-monetary.readonly': 'receita e CPM, se o canal for monetizado',
+  'video.list': 'views, curtidas, comentários e envios de cada vídeo',
+  'user.info.stats': 'seguidores e total de curtidas',
+  instagram_manage_insights: 'views, alcance, tempo assistido, envios e salvamentos de cada Reel, e o público',
+  instagram_manage_comments: 'o texto dos comentários',
+  read_insights: 'views, tempo assistido, retenção e seguidores ganhos por Reel, e os números da Página',
+  pages_read_user_content: 'o texto dos comentários',
+};
+
+function PlatformSection({ platform, accounts, access, onChange }: { platform: SocialPlatformView; accounts: SocialAccountView[]; access?: Access; onChange: () => void }) {
   const [clientId, setClientId] = useState(platform.config.clientId);
   const [secret, setSecret] = useState('');
   const [redirect, setRedirect] = useState(platform.config.redirectUri);
@@ -82,9 +96,9 @@ function PlatformSection({ platform, accounts, onChange }: { platform: SocialPla
     }
   };
 
-  const connect = async () => {
+  const connect = async (metrics?: boolean) => {
     try {
-      const r = await api.post<{ authorizeUrl: string; redirectUri: string }>('/api/social/oauth/start', { platform: platform.id });
+      const r = await api.post<{ authorizeUrl: string; redirectUri: string }>('/api/social/oauth/start', { platform: platform.id, metrics });
       setPending({ redirectUri: r.redirectUri });
       setPasted('');
       window.open(r.authorizeUrl, '_blank', 'noopener');
@@ -118,6 +132,7 @@ function PlatformSection({ platform, accounts, onChange }: { platform: SocialPla
   };
 
   const console_ = CONSOLE[platform.id];
+  const locked = access?.permissions.filter((s) => !s.granted) ?? [];
   return (
     <div className="space-y-3 rounded-lg border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -184,6 +199,16 @@ function PlatformSection({ platform, accounts, onChange }: { platform: SocialPla
           </div>
         </div>
       )}
+      {accounts.length > 0 && locked.length > 0 && (
+        <div className="space-y-2 rounded-md bg-muted p-3 text-sm">
+          <p>Dá para ler mais números: {locked.map((s) => OPENS[s.permission.split('/').pop()!] ?? s.permission).join('; ')}.</p>
+          <p className="text-xs text-muted-foreground">
+            {platform.id === 'youtube' ? 'Antes, ative a “YouTube Analytics API” no mesmo projeto do Google Cloud.' : `Antes, adicione ao seu app no ${console_.name}: ${locked.map((s) => s.permission).join(', ')}. Sem isso o login é recusado.`}
+          </p>
+          <Button size="sm" variant="outline" onClick={() => void connect(true)}>Liberar métricas</Button>
+        </div>
+      )}
+      {accounts.length > 0 && access?.problem && <p className="text-xs text-destructive">Métricas: {access.problem}</p>}
       {accounts.length > 0 && (
         <ul className="space-y-1">
           {accounts.map((a) => (
@@ -205,12 +230,15 @@ function PlatformSection({ platform, accounts, onChange }: { platform: SocialPla
 
 export function SocialCard() {
   const [data, setData] = useState<SocialOverview | null>(null);
+  const [access, setAccess] = useState<Access[]>([]);
   const load = useCallback(async () => {
     try {
       setData(await api.get<SocialOverview>('/api/social'));
     } catch {
       setData(null);
     }
+    // Asks the platforms themselves, so it comes after the card.
+    api.get<{ accounts: Access[] }>('/api/analytics/access').then((r) => setAccess(r.accounts), () => undefined);
   }, []);
   useEffect(() => {
     void load();
@@ -232,7 +260,7 @@ export function SocialCard() {
       </CardHeader>
       <CardContent className="space-y-4">
         {data.platforms.map((p) => (
-          <PlatformSection key={p.id} platform={p} accounts={data.accounts.filter((a) => a.platform === p.id)} onChange={() => void load()} />
+          <PlatformSection key={p.id} platform={p} accounts={data.accounts.filter((a) => a.platform === p.id)} access={access.find((a) => a.platform === p.id)} onChange={() => void load()} />
         ))}
       </CardContent>
     </Card>
