@@ -28,6 +28,7 @@ import { localFileUrl, signedUrl } from '@/lib/client/media';
 import { cn, formatDuration } from '@/lib/utils';
 import { count } from '@/lib/words';
 import type { ClipDto } from '@/services/clips';
+import { ModeChip } from './modes';
 import { PlatformMark, PostRow, dayAndTime } from './post-row';
 import { KIND_LABEL, KIND_TONE, TT_PRIVACY, YT_CATEGORIES, instantOf, isOn, kindOf, parseTags, platformName, usePosts, type Post } from './posts';
 
@@ -167,7 +168,7 @@ export function PostView() {
 
   return (
     <div className="space-y-7">
-      <PageHeader title="Postar" />
+      <PageHeader title="Postar" actions={<ModeChip />} />
       {!clip ? (
         <Picker clips={clips} posts={posts ?? []} onPick={pick} />
       ) : (

@@ -25,6 +25,7 @@ import java.time.ZoneId
 @Composable
 fun CalendarScreen(o: Overview) {
     val app = LocalApp.current
+    val nav = LocalNav.current
     var day by remember { mutableStateOf(LocalDate.now()) }
     var month by remember { mutableStateOf(YearMonth.now()) }
     val days = remember(o.posts) { o.posts.orEmpty().byDay(ZoneId.systemDefault()) }
@@ -32,6 +33,7 @@ fun CalendarScreen(o: Overview) {
         Modifier.fillMaxSize().fadeTop(statusBarHeight()).verticalScroll(rememberScrollState()).padding(screenPadding()), Arrangement.spacedBy(12.dp),
     ) {
         LargeTitle("Agenda") {
+            RoundButton(Icons.FastForward, "Modos de postagem") { nav.navigate("modes") { launchSingleTop = true } }
             if (day != LocalDate.now() || month != YearMonth.now()) Text(
                 "Hoje",
                 Modifier.pressable { day = LocalDate.now(); month = YearMonth.now() }.glass(Shapes.Pill).padding(horizontal = 18.dp, vertical = 13.dp), style = Type.Subhead,

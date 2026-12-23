@@ -21,6 +21,7 @@ import { usePageCommands } from '@/components/layout/page-commands';
 import { AnimatedNumber } from '@/components/ui/animated-number';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { ModeChip } from '@/features/post/modes';
 import { PostRow } from '@/features/post/post-row';
 import { platformHue, usePosts } from '@/features/post/posts';
 import { api } from '@/lib/client/api';
@@ -80,7 +81,7 @@ export function PlanView() {
       <PageHeader
         title="Agenda"
         description={posts ? `${todays} de ${count(quotaOn(today), 'vídeo')} hoje · ${count(queued, 'post')} na fila` : undefined}
-        actions={<Button asChild variant="outline"><Link href="/post"><Plus /> Agendar post</Link></Button>}
+        actions={<><ModeChip /><Button asChild variant="outline"><Link href="/post"><Plus /> Agendar post</Link></Button></>}
       />
       <Segments label="Parte da agenda" value={part} onChange={setPart} options={[{ value: 'calendar', label: 'Calendário', icon: CalendarDays }, { value: 'campaigns', label: 'Campanhas', icon: Flag }, { value: 'goals', label: 'Projeção', icon: TrendingUp }]} />
       {part === 'calendar' && (

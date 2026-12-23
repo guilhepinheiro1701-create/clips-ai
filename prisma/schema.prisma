@@ -129,6 +129,9 @@ model User {
   socialPosts      SocialPost[]
   reviewItems      ReviewItem[]
   socialHandles    SocialHandle[]
+  agentChats       AgentChat[]
+  agentMemories    AgentMemory[]
+  claudeRequests   ClaudeRequest[]
 
   @@index([email])
 }
@@ -917,4 +920,69 @@ model ViewxSnapshot {
   point     Json?
 
   @@index([takenAt])
+}
+
+// ---------------------------------------------------------------------------
+// Lumi, the assistant that lives in the app (src/agent)
+// ---------------------------------------------------------------------------
+
+model AgentChat {
+  id        String         @id @default(cuid())
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  messages  AgentMessage[]
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([userId, updatedAt])
+}
+
+model AgentMessage {
+  id        String    @id @default(cuid())
+  chatId    String
+  chat      AgentChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  /// "user" | "assistant" | "claude"
+  role      String
+  text      String    @default("")
+  /// Step[] and Card[] of lib/agent/cards.ts
+  steps     Json?
+  cards     Json?
+  /// "running" | "done" | "failed" | "stopped"
+  status    String    @default("done")
+  note      String?
+  createdAt DateTime  @default(now())
+
+  @@index([chatId, createdAt])
+}
+
+model AgentMemory {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "fact" (the owner asked to remember it) | "lesson" (read from the channel's own numbers, rewritten daily)
+  kind      String   @default("fact")
+  text      String
+  createdAt DateTime @default(now())
+
+  @@index([userId, kind, createdAt])
+}
+
+/// Something the owner asked Claude to do, through Lumi. Claude reads it over MCP.
+model ClaudeRequest {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chatId     String?
+  title      String
+  body       String
+  /// "waiting" | "working" | "done" | "cancelled"
+  status     String    @default("waiting")
+  reply      String?
+  /// The Claude session a routine started for it.
+  sessionUrl String?
+  createdAt  DateTime  @default(now())
+  answeredAt DateTime?
+
+  @@index([userId, status, createdAt])
 }

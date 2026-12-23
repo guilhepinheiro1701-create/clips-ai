@@ -67,6 +67,11 @@ export function ollamaTarget(): OllamaTarget {
       label: env.OLLAMA_ALT_LABEL || 'Second AI server',
     };
   }
+  return mainTarget();
+}
+
+/** The Ollama on this machine, whatever engine judges the clips: what the assistant (src/agent) always uses. */
+export function mainTarget(): OllamaTarget {
   const model = chosenModel || env.OLLAMA_MODEL;
   return {
     engine: 'main',

@@ -58,7 +58,7 @@ export function thinkFor(model: string): boolean | 'low' | 'medium' | 'high' | u
 }
 
 /** How Ollama and llama.cpp say a model did not fit in the card's memory. */
-const OUT_OF_MEMORY = /out of memory|cudaMalloc|failed to allocate|insufficient memory|unable to allocate|requires more system memory|exit status|unable to load model/i;
+export const OUT_OF_MEMORY = /out of memory|cudaMalloc|failed to allocate|insufficient memory|unable to allocate|requires more system memory|exit status|unable to load model/i;
 
 /** No new word for this long, once a reply has started, means Ollama is stuck. */
 const STALL_MS = 120_000;
@@ -108,6 +108,12 @@ export function contextFor(system: string, user: string, maxTokens: number, floo
 export function stickyContextFor(system: string, user: string, maxTokens: number): number {
   const max = ollamaTarget().maxCtx;
   stickyContext = Math.min(max, Math.max(stickyContext, contextFor(system, user, maxTokens, env.OLLAMA_NUM_CTX)));
+  return stickyContext;
+}
+
+/** Widen the window to what a conversation with tools needs, for every later call too, so neither side reloads the model. */
+export function holdContext(size: number): number {
+  stickyContext = Math.max(stickyContext, size);
   return stickyContext;
 }
 

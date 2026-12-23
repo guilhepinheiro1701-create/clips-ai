@@ -7,7 +7,9 @@ package app.clipforge.android.data
 
 import android.webkit.CookieManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
@@ -102,6 +104,45 @@ class Api(val base: HttpUrl) {
     suspend fun createPosts(body: PostsBody) = send<PostList, _>("POST", "social/posts", body).posts
     suspend fun changePost(id: String, action: String) = send<PostAnswer, _>("PATCH", "social/posts/$id", ActionBody(action)).post
     suspend fun social() = get<Social>("social")
+    suspend fun modes() = get<ModeState>("social/autopost")
+    /** What these settings would do, without saving them. */
+    suspend fun tryModes(s: ModeSettings) = get<ModeState>("social/autopost?try=${android.net.Uri.encode(s.body().toString())}")
+    suspend fun setModes(s: ModeSettings) = send<ModeState, _>("PUT", "social/autopost", s.body())
+
+    // --- Lumi ---------------------------------------------------------------
+
+    suspend fun lumi() = get<LumiState>("agent")
+    suspend fun lumiChat(id: String) = get<LumiMessages>("agent/chats/$id").messages
+    suspend fun lumiAsk(text: String, chatId: String?, think: Boolean) = send<LumiAsked, _>("POST", "agent/ask", LumiAsk(text, chatId, think))
+    suspend fun lumiStop(id: String) { send<JsonObject, Unit>("POST", "agent/messages/$id/stop", null) }
+    suspend fun lumiTap(id: String, tap: LumiTap) = send<LumiTapped, _>("POST", "agent/messages/$id/cards", tap).message
+    suspend fun lumiKnown() = get<LumiKnown>("agent/memory")
+    suspend fun lumiLearn(text: String) = send<LumiKnown, _>("POST", "agent/memory", buildJsonObject { put("text", text) })
+    suspend fun lumiUnlearn(id: String) = send<LumiKnown, Unit>("DELETE", "agent/memory?id=$id", null)
+    suspend fun lumiForget(chatId: String) { send<JsonObject, Unit>("DELETE", "agent/chats/$chatId", null) }
+
+    /** The answer [id] as it is written: the whole message at every change. Returns when the line ends, finished or not. */
+    suspend fun lumiFollow(id: String, onChange: suspend (LumiMessage) -> Unit) = withContext(Dispatchers.IO) {
+        val call = slow.newCall(request("agent/messages/$id/stream").build())
+        // Reading blocks this thread: leaving the screen has to break the line itself.
+        val watcher = launch { try { awaitCancellation() } finally { call.cancel() } }
+        try {
+            call.execute().use { response ->
+                if (response.isRedirect || response.code == 401) throw SignInNeeded()
+                val source = response.body?.source()
+                if (!response.isSuccessful || source == null) throw ApiError(serverMessage(response.body?.string().orEmpty()) ?: LOST)
+                while (true) {
+                    val line = source.readUtf8Line() ?: break
+                    if (line.isNotBlank()) { val m = json.decodeFromString<LumiMessage>(line); withContext(Dispatchers.Main.immediate) { onChange(m) } }
+                }
+            }
+        } catch (e: IOException) {
+            ensureActive()
+            throw ApiError(OFFLINE)
+        } finally {
+            watcher.cancel()
+        }
+    }
 
     // --- Making and editing -------------------------------------------------
 

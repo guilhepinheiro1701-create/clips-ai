@@ -104,8 +104,46 @@ export function McpPane() {
           <p className="text-[13px] leading-[18px] text-foreground/50">O Claude Desktop precisa do Node.js no computador.</p>
         </Panel>
       )}
+      <LumiToClaude />
       <ConfirmDialog open={asking} onOpenChange={setAsking} loading={busy} title="Gerar outro token?" description="O token de agora para de funcionar em todo lugar onde você o usa." confirmLabel="Gerar" onConfirm={() => void fresh()} />
     </div>
+  );
+}
+
+interface RoutineData { connected: boolean; routine: string | null; prompt: string }
+
+/** Requests the owner sends Claude through Lumi: always left in the MCP, and started at once with a routine. */
+function LumiToClaude() {
+  const { data, problem, busy, run } = useSetting<RoutineData>('/api/agent/claude');
+  const [url, setUrl] = useState('');
+  const [token, setToken] = useState('');
+  if (problem) return <InlineError message={problem} />;
+  if (!data) return <Skeleton className="h-40 rounded-2xl" />;
+  return (
+    <Panel title="Pedidos do Lumi para o Claude" className="space-y-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <Status tone={data.connected ? 'good' : 'quiet'} className="mr-auto text-[15px]">{data.connected ? 'O Claude começa na hora' : 'O Claude vê quando você abrir uma conversa'}</Status>
+        {data.connected && <Button variant="ghost" disabled={busy} onClick={() => void run(() => api.delete<RoutineData>('/api/agent/claude'), 'Rotina desligada')}>Desligar</Button>}
+      </div>
+      <p className="text-[15px] leading-[21px] text-muted-foreground">{data.connected ? 'Cada pedido que você confirma no Lumi abre uma sessão no Claude Code, usando a sua assinatura.' : 'Os pedidos ficam na fila do MCP: diga ao Claude “veja os pedidos do Lumi”. Para ele começar sozinho, crie uma rotina:'}</p>
+      {!data.connected && (
+        <>
+          <ol className="list-decimal space-y-2 pl-5 text-[15px] leading-[21px] marker:text-tint">
+            <li>Abra <a href="https://claude.ai/code/routines" target="_blank" rel="noreferrer" className="text-tint underline underline-offset-4">claude.ai/code/routines</a> e crie uma rotina com o texto abaixo.</li>
+            <li>Nas opções avançadas, ligue o conector do ClipForge.</li>
+            <li>Em Trigger, escolha API, copie o endereço e gere o token.</li>
+          </ol>
+          <Snippet label="Texto da rotina" text={data.prompt} />
+          <form className="space-y-2.5" onSubmit={(e) => { e.preventDefault(); void run(() => api.put<RoutineData>('/api/agent/claude', { url: url.trim(), token: token.trim() }), 'Rotina ligada').then((ok) => { if (ok) { setUrl(''); setToken(''); } }); }}>
+            <Input aria-label="Endereço da rotina" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://api.anthropic.com/v1/claude_code/routines/…/fire" />
+            <div className="flex gap-2.5">
+              <Input type="password" autoComplete="off" aria-label="Token da rotina" value={token} onChange={(e) => setToken(e.target.value)} placeholder="sk-ant-oat01-…" />
+              <Button type="submit" variant="secondary" className="h-12" disabled={busy || !url.trim() || !token.trim()}><KeyRound /> Salvar</Button>
+            </div>
+          </form>
+        </>
+      )}
+    </Panel>
   );
 }
 

@@ -126,7 +126,9 @@ fun Main(backdrop: HazeState) {
                             screen("library") { LibraryScreen() }
                             screen("clips?favorites={favorites}") { ClipsScreen(it.arguments?.getString("favorites") == "true") }
                             screen("alerts") { AlertsScreen() }
+                            screen("modes") { ModesScreen() }
                             screen("notify-settings") { NotifySettingsScreen() }
+                            screen("lumi?chat={chat}") { LumiScreen(it.arguments?.getString("chat")?.ifEmpty { null }) }
                             screen("tools") { ToolsScreen() }
                             screen("studio?path={path}&title={title}") { StudioScreen(it.arguments?.getString("path") ?: "/", it.arguments?.getString("title").orEmpty()) }
                         }
@@ -134,6 +136,11 @@ fun Main(backdrop: HazeState) {
                 }
             }
             val waiting = overview.review?.count { it.needsOwner } ?: 0
+            // Lumi, over every tab.
+            AnimatedVisibility(
+                tab != null, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(end = 14.dp, bottom = if (wide) 14.dp else 84.dp),
+                enter = scaleIn(Motion.settle()) + fadeIn(), exit = scaleOut(tween(180)) + fadeOut(tween(160)),
+            ) { LumiButton { nav.navigate("lumi") } }
             AnimatedVisibility(
                 tab != null && !wide, Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically(Motion.settle()) { it } + fadeIn(), exit = slideOutVertically(tween(260, easing = Motion.Out)) { it } + fadeOut(),

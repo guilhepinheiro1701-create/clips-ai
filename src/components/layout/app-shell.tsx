@@ -19,6 +19,7 @@ import { lit, projectHue, useRouteLight } from '@/components/glass/light';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { LumiFloat } from '@/components/lumi/float';
 import { api } from '@/lib/client/api';
 import { localFileUrl } from '@/lib/client/media';
 import { cn, formatRelativeTime } from '@/lib/utils';
@@ -194,6 +195,8 @@ export function AppShell({
       </div>
 
       {!embedded && docked && <Dock current={pathname} waiting={waiting} />}
+
+      {!embedded && !isEditor && pathname !== '/lumi' && <LumiFloat page={pathname} docked={docked} />}
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onSignOut={canSignOut ? () => void signOut() : undefined} />
     </PageCommandsProvider>

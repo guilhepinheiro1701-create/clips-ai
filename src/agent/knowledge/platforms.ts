@@ -1,0 +1,39 @@
+/** How each network picks videos. Format: see ./index.ts. */
+const notes = `
+# Redes
+## Como o feed do YouTube Shorts escolhe | shorts youtube algoritmo feed ranking distribuicao entrega | plataforma
+O YouTube não publica pesos nem uma nota de corte. O que ele mostra ao criador são os sinais que importam: "Exibido no feed" (quantas vezes o Short apareceu) e "Escolheram assistir" (a parte que assistiu em vez de deslizar). Depois vêm duração média, porcentagem assistida, curtidas, envios e inscritos ganhos. Leitura prática: se poucos escolhem assistir, o problema é o primeiro quadro e a primeira frase. Se escolhem mas saem logo, o problema é o ritmo. Qualquer número mágico ("precisa de 70%") é palpite de blog; compare com os seus próprios vídeos.
+## Como o YouTube conta uma view | shorts youtube view visualizacao contagem engaged views engajada | plataforma
+Desde 31 de março de 2025 um Short conta view assim que começa a tocar ou repete, sem tempo mínimo. Em agosto de 2026 a mesma contagem, desde o primeiro quadro, passou a valer para os outros formatos. A contagem antiga continua com o nome "engaged views" (views engajadas), no modo avançado do Analytics, e é ela que vale para o Programa de Parcerias e para o pagamento. Por isso não compare views de antes e depois dessas datas, e olhe as engajadas quando a pergunta for dinheiro.
+## Short sobe dias depois | shorts youtube cauda longa demora dias viralizar tarde evergreen | pratica
+Um Short pode ficar parado e subir dias ou semanas depois, porque o feed continua testando o vídeo com públicos novos e a busca não expira. Regra: não julgue antes de 48 horas, não apague e não reposte igual. Assunto que continua valendo no mês que vem (história, opinião forte, curiosidade) tem cauda; notícia do dia não tem.
+## Como o TikTok recomenda | tiktok algoritmo para voce fyp ranking recomendacao | plataforma
+O TikTok descreve três etapas: escolher vídeos possíveis, prever como a pessoa vai reagir e ordenar. O que mais pesa é o que a pessoa faz: quanto assiste, curte, comenta, envia, segue. Informações do vídeo (legenda, som, hashtags) pesam menos. Número de seguidores e vídeos antigos de sucesso não são fatores diretos, então conta pequena pode estourar. O TikTok não confirma nenhuma tabela de pontos por interação.
+## O que o TikTok entrega e não entrega de números | tiktok api metricas retencao salvamentos alcance limite dados | plataforma
+Pela API o TikTok só dá views, curtidas, comentários (quantidade) e envios. Retenção, salvamentos, alcance e o texto dos comentários só existem dentro do app do TikTok, em Ferramentas do criador. Se precisar deles, peça ao dono para olhar lá. Vídeo mandado como rascunho só ganha número depois que o dono publica pelo app do TikTok.
+## Como o Instagram ordena Reels | instagram reels algoritmo ranking mosseri sinais curtidas envios | plataforma
+O chefe do Instagram, Adam Mosseri, citou em 2025 três sinais entre os mais importantes: tempo assistido, curtidas por alcance e envios por alcance. Envio por mensagem costuma ser ligado a chegar em quem ainda não segue; curtida, a quem já segue. Prática: faça o clipe que alguém manda para um amigo ("olha isso", "é você"). Conteúdo original tem prioridade sobre repost, e marca d'água de outra rede atrapalha.
+## Taxa de pulo no Instagram | instagram reels skip rate pular tres segundos gancho | plataforma
+A taxa de pulo é a parte que saiu nos 3 primeiros segundos. É a nota do gancho. Alta significa que o quadro de abertura ou a primeira frase falhou, mesmo que o resto seja bom. Conserto: começar na frase mais forte, texto grande na tela desde o primeiro quadro, rosto já no plano, cortar qualquer "então", "gente" ou respiro.
+## Facebook Reels e conteúdo original | facebook reels original originalidade repost alcance punicao meta | plataforma
+Desde julho de 2025 a Meta tira alcance e monetização de contas que republicam vídeos dos outros repetidamente. Em março de 2026 ela detalhou: vale como original o que o dono da página filmou ou produziu, e também remix que acrescenta algo novo de verdade, como análise, discussão ou informação. Não vale: só reagir com a cara, juntar clipes, narrar o que já aparece, ou mudar borda, legenda e velocidade. Para cortes: acrescente contexto, tese ou montagem própria, e tenha autorização do criador.
+## Facebook ou Instagram: vale postar nos dois | facebook instagram repostar mesmo video copiar cruzado crosspost | pratica
+Vale. Público do Facebook no Brasil é mais velho e aceita vídeo um pouco mais lento e mais explicado. O mesmo clipe pode ir para os dois com texto próprio. Não julgue o Facebook pela régua do Instagram: compare cada rede com a mediana dela mesma.
+## Limite de hashtags | hashtag hashtags limite quantas quantidade instagram tiktok | plataforma
+Instagram e TikTok hoje aceitam no máximo 5 hashtags por post (TikTok desde agosto de 2025, Instagram desde dezembro de 2025). Use de 3 a 5, todas sobre o assunto: 1 do nome da pessoa ou do jogo, 1 ou 2 do tema, 1 da campanha se houver. "#fyp" e "#viral" não dizem nada sobre o vídeo e gastam vaga. No YouTube 2 ou 3 bastam.
+## Tamanho e formato certo do vídeo | formato resolucao proporcao 9:16 1080 1920 zona segura margem | plataforma
+Vertical 9:16, 1080x1920, som alto e claro. Todas as redes cobrem parte da tela com botões: deixe livre o topo (uns 10%), o rodapé (uns 20%) e a lateral direita. Título e legenda ficam entre isso. O ClipForge já faz a legenda na área segura.
+## Duração em cada rede | duracao tamanho segundos quanto tempo ideal curto longo minuto | estudo
+Não existe duração mágica. Shorts vão até 3 minutos e Reels e TikTok aceitam mais. Compilações de mercado apontam a faixa de 21 a 34 segundos com bom engajamento, mas sem método claro. Regra que funciona: o tempo que a ideia pede, sem um segundo a mais. Piada ou lance: 10 a 25 s. Opinião ou história: 30 a 60 s. Acima de 60 s só quando a história segura, e no TikTok quando a meta é o programa de recompensas, que pede mais de 1 minuto.
+## Repostar o mesmo vídeo | repostar duplicado mesmo video de novo duas vezes | pratica
+O mesmo arquivo duas vezes na mesma rede costuma ir pior e parece spam. O certo é refazer: outro gancho, outro começo, outra moldura e outro título, com semanas de distância. Em redes diferentes, o mesmo clipe pode ir no mesmo dia. No ClipForge cada vídeo vai uma vez por rede.
+## Marca d'água de outra rede | marca dagua logo tiktok baixar watermark | plataforma
+Nunca suba no Instagram ou no YouTube um arquivo baixado do TikTok com a marca. O Instagram já disse que recomenda menos vídeos com logo de outro app. Use sempre o arquivo que saiu do ClipForge.
+## Shadowban e queda de views | shadowban queda views caiu cairam caindo diminuiram punicao flop parou alcance diminuiu | pratica
+Antes de achar que é punição, siga a ordem: 1) os vídeos têm menos de 48 h? 2) caiu em todas as redes ou em uma? Uma só costuma ser mudança da rede ou aviso na conta; todas costuma ser o conteúdo. 3) Mudou assunto, duração ou horário? 4) A taxa de pulo ou a porcentagem assistida piorou? 5) Tem aviso em "Status da conta" (Instagram, TikTok) ou "Suporte" (Facebook)? Compare a mediana dos últimos 10 vídeos com os 10 anteriores, não o último com o recorde.
+## Conta nova | conta nova comecar do zero primeiros videos aquecer seguidores | pratica
+Nos primeiros 20 a 30 vídeos o objetivo é ensinar à rede para quem você fala: um nicho só, um formato só, 1 a 3 vídeos por dia bons, nome e foto ligados ao assunto. Não compre seguidores: eles não assistem e derrubam a resposta inicial. O crescimento vem do formato que repete, não de um vídeo isolado.
+## Kwai | kwai rede brasil publico | pratica
+O Kwai tem público forte fora das capitais e aceita humor direto, histórias, futebol e curiosidade. O ClipForge não posta nele nem lê suas métricas; as views aparecem só quando a Viewx mede.
+`;
+export default notes;

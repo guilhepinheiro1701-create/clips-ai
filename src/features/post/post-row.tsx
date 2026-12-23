@@ -37,7 +37,7 @@ export function PostRow({ post, onChanged, when = 'full' }: { post: Post; onChan
         onClick={() => setOpen(true)}
         lead={<PlatformMark platform={post.platform} />}
         title={titleOf(post)}
-        detail={<Status tone={KIND_TONE[kind]}>{platformName(post.platform)} · {KIND_LABEL[kind]}</Status>}
+        detail={<Status tone={KIND_TONE[kind]}><span className="max-sm:hidden">{platformName(post.platform)} · </span>{KIND_LABEL[kind]}</Status>}
         trail={at && <span className="shrink-0 text-[13px] tabular-nums text-foreground/55">{when === 'time' ? time(at) : dayAndTime(at)}</span>}
       />
       <PostDialog post={post} open={open} onOpenChange={setOpen} onChanged={onChanged} />

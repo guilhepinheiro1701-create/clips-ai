@@ -10,9 +10,11 @@ export const HUE = {
   clips: 78,
   alerts: 28,
   tools: 210,
+  lumi: 72,
 } as const;
 
 const ROUTES: Array<[prefix: string, hue: number]> = [
+  ['/lumi', HUE.lumi],
   ['/review', HUE.review],
   ['/analytics', HUE.metrics],
   ['/plano', HUE.calendar],

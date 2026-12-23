@@ -29,6 +29,7 @@ enum class Kind(val server: Set<String>, val label: String, val hint: String, va
     Draft(setOf("draft"), "Rascunho no TikTok", "Chegou na caixa de entrada e espera você publicar"),
     Failed(setOf("failed"), "Post que falhou", "Uma rede recusou o vídeo"),
     Review(setOf("review"), "Clipe para revisar", "O Claude terminou um clipe ou uma correção"),
+    Claude(setOf("claude"), "Resposta do Claude", "Terminou um pedido que você mandou pelo Lumi"),
     Project(setOf("project", "project_failed"), "Projeto pronto", "A análise de um vídeo terminou ou falhou"),
     Render(setOf("render", "render_failed"), "Render pronto", "Um clipe terminou de renderizar ou falhou", on = false),
     Goal(setOf("goal"), "Metas batidas", "Views, seguidos dias postando e total de posts"),
@@ -164,6 +165,7 @@ object Notes {
             Kind.Review -> all.distinctBy { it.data?.clipId ?: it.id }.let { clips ->
                 if (clips.size == 1) make(kind, last.title, last.about, "review") else make(kind, "${clips.size} clipes para revisar", last.about, "review", clips.reversed().map { it.about })
             }
+            Kind.Claude -> make(kind, last.title, last.body, route(last))
             Kind.Project -> make(kind, if (last.kind == "project_failed") "A análise falhou" else "Projeto pronto", if (last.kind == "project_failed") last.body else last.about, route(last))
             Kind.Render -> make(kind, if (last.kind == "render_failed") "O render falhou" else "Render pronto", if (last.kind == "render_failed") last.body else last.about, last.data?.clipId?.let { "clip/$it" } ?: route(last))
             else -> make(kind, last.title, last.body, "metrics", links = listOfNotNull(last.data?.url?.takeIf { it.startsWith("https://") }?.let { "Abrir vídeo" to it }))

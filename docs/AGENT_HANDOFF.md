@@ -86,6 +86,7 @@ were removed on purpose.
 | Setup and update scripts (Windows `.bat` + `.mjs`) | `scripts/`, `setup*.bat`, `update.*` |
 | Social posting (YouTube, TikTok, Instagram; Postar page, Settings card, MCP tools) | `src/social/*`, `src/app/api/social/*`, `src/features/post/*`, `src/features/settings/social.tsx`, `docs/SOCIAL_POSTING.md` |
 | Viewx championships scraper (account, leaderboards, forecasts; Ranking tab, MCP `viewx_*`) | `src/viewx/*`, `src/lib/viewx/*`, `src/app/api/viewx/*`, `src/app/api/settings/viewx`, `android/.../ui/Ranking.kt` |
+| Lumi, the assistant (local model, study, tools, cards, requests to Claude) | `src/agent/*`, `src/lib/agent/cards.ts`, `src/app/api/agent/*`, `src/services/mcp-requests.ts`, `src/components/lumi/*`, `android/.../ui/Lumi*.kt` |
 | Android app (Kotlin, Compose) | `android/` (its own README) |
 
 ## Rules that keep it working
@@ -865,6 +866,40 @@ measurements; this is what an agent needs on top of it.
       build does not set it. Look at `/` without it too: a server page must
       import `Gem` from `glass/pip` (the index is a client module and icons
       cannot be passed into one).
+
+31. Lumi, the assistant inside ClipForge (server 1.17.0, APK 1.10.0), asked
+    by the owner: a chat with a mascot on the site and in the app, fully
+    local, that knows short-form work deeply, reaches every function, draws
+    cards and can pass work to Claude.
+    - **Why not Hermes:** Hermes Agent wants 64K of context and the owner's
+      4 GB card holds 16K; training from zero is out of reach on it. Lumi is
+      our own loop over the Qwen 3.5 4B the clips already use, so nothing new
+      is downloaded and the two never fight for the card. While a
+      transcription or render holds the card, Lumi answers on the CPU.
+    - **`src/agent/`:** `lumi.ts` (the turn; it runs on the server, so closing
+      the page loses nothing), `ahead.ts` (reads what a question needs and
+      hears plain orders before the model starts: a 4B model forgets to do
+      either), `tools.ts` (few MCP tools at a time, picked by words;
+      `needsYes`), `present.ts` (tool result to cards and to short text;
+      `unsupported*` mark numbers and shares nobody read), `draw.ts` (cards
+      the model asks for), `study.ts` (lessons from the owner's own videos),
+      `knowledge/*` (the study, 86 notes with how sure each is; update them
+      when platforms change), `claude.ts`, `suggest.ts`.
+    - **Whatever changes something asks first.** Every tool not in the free
+      list becomes a confirm card and runs only on the owner's tap; `claim`
+      stops a double tap from posting twice. New MCP tools ask by default.
+    - **Cards** (`src/lib/agent/cards.ts`) are drawn by
+      `components/lumi/cards.tsx` and by `ui/LumiCards.kt`. The Android
+      model is one flat shape; an unknown card type is skipped, so add new
+      ones to both.
+    - **Claude:** a request the owner sends is a `ClaudeRequest`. Claude reads
+      it with `list_owner_requests` and replies with `answer_owner_request`
+      (message in the chat plus a `claude` notification). With a Claude Code
+      routine (address and token saved sealed in Ajustes > Claude), sending
+      also starts a session; without one the request waits for the next.
+    - **The mascot** is ours, drawn twice from the same numbers:
+      `components/lumi/lumi.tsx` (SVG) and `ui/Lumi.kt` (Canvas).
+    - Checked with the real model on a CPU, not on the owner's card.
 
 ## Open items (in rough order of value)
 

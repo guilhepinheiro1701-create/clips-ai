@@ -51,11 +51,13 @@ private val Groups by lazy {
         )),
         ToolGroup("Postar e crescer", listOf(
             Tool(Icons.Calendar, "Agenda", "O que saiu e o que vai sair", "calendar"),
+            Tool(Icons.FastForward, "Modos de postagem", "Manual, Regrado ou Sem leis", "modes"),
             web(Icons.Send, "Postar", "Escrever e agendar com sugestões", "/post"),
             web(Icons.Trend, "Plano", "Campeonatos, cotas e metas de views", "/plano"),
             web(Icons.Chart, "Analytics", "Uso do ClipForge e resultados", "/analytics"),
         )),
         ToolGroup("Estilo e IA", listOf(
+            Tool(Icons.Note, "Lumi", "Pergunte sobre números, posts e campanhas", "lumi"),
             web(Icons.Note, "Modelos de legenda", "Fontes, cores e animação", "/templates"),
             web(Icons.Wand, "Brand Kit", "Logo, cores e marca d'água", "/brand-kit"),
             web(Icons.Cpu, "Aprendizado", "Ensine a IA com exemplos", "/learning"),

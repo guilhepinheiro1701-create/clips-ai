@@ -46,6 +46,7 @@ fun routeFor(href: String): String {
         "projects" -> if (id == null) "projects" else if (id == "new") "new" else "project/$id"
         "review" -> "review"
         "post" -> "calendar"
+        "lumi" -> "lumi?chat=" + (Regex("[?&]chat=([a-z0-9]+)").find(href)?.groupValues?.get(1) ?: "")
         "favorites" -> "clips?favorites=true"
         "dashboard", "" -> "home"
         else -> null

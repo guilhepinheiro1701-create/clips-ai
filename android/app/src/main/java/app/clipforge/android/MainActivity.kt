@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
     /** Opened by one of our notifications, or by another app sharing a video or a link. */
     private fun take(intent: Intent) {
         // The activity is exported (it is the launcher): only the app's own screens can be asked for.
-        intent.getStringExtra(Notifier.ROUTE)?.takeIf { it.matches(Regex("(home|review|calendar|metrics|projects|notify-settings|(clip|project)/[a-z0-9]+)")) }?.let { model.goTo = it }
+        intent.getStringExtra(Notifier.ROUTE)?.takeIf { it.matches(Regex("(home|review|calendar|metrics|projects|notify-settings|(clip|project)/[a-z0-9]+|lumi\\?chat=[a-z0-9]*)")) }?.let { model.goTo = it }
         if (intent.action != Intent.ACTION_SEND) return
         val file = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { it.scheme == "content" }
         val link = intent.getStringExtra(Intent.EXTRA_TEXT)?.let(::firstLink)

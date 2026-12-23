@@ -6,7 +6,7 @@ import { NotificationLevel, type Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 
 /** What happened. The phone app has a switch for each. "draft" is a TikTok post that waits in its inbox. */
-export type NotificationKind = 'published' | 'draft' | 'failed' | 'review' | 'project' | 'project_failed' | 'render' | 'render_failed' | 'goal' | 'daily';
+export type NotificationKind = 'published' | 'draft' | 'failed' | 'review' | 'project' | 'project_failed' | 'render' | 'render_failed' | 'goal' | 'daily' | 'claude';
 
 export interface NotificationData {
   clipId?: string | null;

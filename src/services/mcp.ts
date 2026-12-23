@@ -13,6 +13,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { DEFAULT_PROCESSING_OPTIONS } from '@/types';
 import { ANALYTICS_TOOLS } from './mcp-analytics';
+import { REQUEST_TOOLS } from './mcp-requests';
 import { EDITOR_TOOLS } from './mcp-editor';
 import { call, num, obj, str, type RpcContext, type Tool } from './mcp-kit';
 import { isReadProcedure } from '@/viewx/client';
@@ -133,6 +134,8 @@ const clipsOf = (r: ProjectResponse) => r.clips ?? r.project?.clips ?? [];
 export const TOOLS: Tool[] = [
   // The editor's own tools (mcp-editor.ts) come first: they are most of the work.
   ...EDITOR_TOOLS,
+  // What the owner asked for through Lumi (src/agent).
+  ...REQUEST_TOOLS,
   {
     name: 'get_editing_guide',
     description: 'How to pick and edit clips that hold a stranger: the rules to follow before calling create_clip. Read it once per session.',
@@ -507,6 +510,27 @@ export const TOOLS: Tool[] = [
       }
       return saved.map((h) => ({ name: h.name, platform: h.platform, handle: `@${h.handle}` }));
     },
+  },
+  {
+    name: 'get_posting_mode',
+    description:
+      'Who decides what gets posted. "manual": only the owner. "approved" (Regrado): ClipForge itself gives every clip approved in Revisão the next free time. "free" (Sem leis): every ready clip goes out, approved or not. Also the times of day, networks, what is queued by the mode (next) and how many clips wait. With "approved" or "free" on, do not schedule those clips yourself.',
+    inputSchema: obj({}),
+    run: () => call('GET', '/api/social/autopost'),
+  },
+  {
+    name: 'set_posting_mode',
+    description:
+      'Change the posting mode. It starts posting to the owner\'s real accounts by itself, so call it only when the owner explicitly asked for this mode. Changing anything plans the queue made by the mode again.',
+    inputSchema: obj({
+      mode: { type: 'string', enum: ['manual', 'approved', 'free'] },
+      times: { type: 'array', items: { type: 'string' }, description: 'Times of day in Brasília, "HH:MM": one post per network at each.' },
+      platforms: { type: 'array', items: { type: 'string', enum: ['youtube', 'tiktok', 'instagram', 'facebook'] } },
+      min_score: { type: 'number', description: 'free: leave out unapproved clips scoring below this, 0 to 100.' },
+      include_old: { type: 'boolean', description: 'free: also clips that were ready before.' },
+      auto_render: { type: 'boolean', description: 'free: render new clips by itself.' },
+    }),
+    run: (a) => call('PUT', '/api/social/autopost', { mode: a.mode, times: a.times, platforms: a.platforms, minScore: a.min_score, includeOld: a.include_old, autoRender: a.auto_render }),
   },
   {
     name: 'schedule_review_item',
@@ -984,9 +1008,9 @@ export async function handleRpc(msg: RpcRequest, context: RpcContext = {}): Prom
       return reply({
         protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: 'clipforge', version: '2.1.0' },
+        serverInfo: { name: 'clipforge', version: '2.2.0' },
         instructions:
-          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_editing_guide and the whole get_transcript, then create_clip for each cut you choose (start on the hook, end on the conclusion, with emphasis_words) and render_clip. ClipForge is also a full video editor for you: import_media brings footage, pictures and sounds by link or data (create_upload_link for files, search_videos to find footage), get_edit_reference explains every edit, get_clip_timeline reads a clip, edit_clip changes layers, b-roll, layout, colour, effects, sounds, captions, cuts and speed in one call, and view_clip shows you frames of the result before you render: always look. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. list_quick_responses shows the fixes the owner asks for most, so avoid them up front. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them); viewx_advice says which campaigns to join or leave, viewx_gains who gained most views lately, viewx_simulate runs "what if" paces and viewx_goals tracks their goals, so you can choose which campaign the next clips should go to. To learn what works, read get_analytics_guide, then list_video_analytics (every video, every number), get_video_analytics (one video: retention, sources, audience, transcript), compare_video_groups, get_channel_analytics and get_video_comments; get_analytics_access says which permissions are still off. get_metrics and list_top_videos show views per channel including Viewx; get_dashboard, list_posts and list_clips show where everything stands.',
+          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. The owner can send you work from inside the app: call list_owner_requests at the start and answer with answer_owner_request. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_editing_guide and the whole get_transcript, then create_clip for each cut you choose (start on the hook, end on the conclusion, with emphasis_words) and render_clip. ClipForge is also a full video editor for you: import_media brings footage, pictures and sounds by link or data (create_upload_link for files, search_videos to find footage), get_edit_reference explains every edit, get_clip_timeline reads a clip, edit_clip changes layers, b-roll, layout, colour, effects, sounds, captions, cuts and speed in one call, and view_clip shows you frames of the result before you render: always look. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. list_quick_responses shows the fixes the owner asks for most, so avoid them up front. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time, unless get_posting_mode says ClipForge does it by itself. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them); viewx_advice says which campaigns to join or leave, viewx_gains who gained most views lately, viewx_simulate runs "what if" paces and viewx_goals tracks their goals, so you can choose which campaign the next clips should go to. To learn what works, read get_analytics_guide, then list_video_analytics (every video, every number), get_video_analytics (one video: retention, sources, audience, transcript), compare_video_groups, get_channel_analytics and get_video_comments; get_analytics_access says which permissions are still off. get_metrics and list_top_videos show views per channel including Viewx; get_dashboard, list_posts and list_clips show where everything stands.',
       });
     case 'ping':
       return reply({});

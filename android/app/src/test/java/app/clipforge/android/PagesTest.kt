@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,7 +71,7 @@ class PagesTest {
                     Box(Modifier.fillMaxSize()) {
                         Wallpaper()
                         content()
-                        if (tab) { if (isWide()) Box(Modifier.align(Alignment.CenterStart)) { Rail(Tab.Home, 3) {} } else Box(Modifier.align(Alignment.BottomCenter)) { Dock(Tab.Home, 3) {} } }
+                        if (tab) { if (isWide()) Box(Modifier.align(Alignment.CenterStart)) { Rail(Tab.Home, 3) {} } else Box(Modifier.align(Alignment.BottomCenter)) { Dock(Tab.Home, 3) {} }; Box(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = if (isWide()) 14.dp else 84.dp)) { LumiButton {} } }
                     }
                 }
             }
@@ -88,6 +89,41 @@ class PagesTest {
 
     @Test fun home() = shoot("home", true) { Home(o) }
     @Test @Config(qualifiers = LAND) fun homeWide() = shoot("home-wide", true) { Home(o) }
+    private val talk = listOf(
+        LumiMessage("1", role = "user", text = "Como foram as minhas views este mês, e o que faço agora?"),
+        LumiMessage("2", text = "Foram **1,28 milhão de views**, 31% a mais que no mês passado. O TikTok puxou.\n\n- Poste às **18h**, seu melhor horário\n- Repita o formato de pergunta curta\n1. Abra a [Agenda](/plano)", note = "Confira este número: 4.200. Não achei nos dados que li.",
+            steps = listOf(LumiStep("get_metrics", "Lendo as views", "done"), LumiStep("x", "Lendo os números dos vídeos", "done")),
+            cards = json.decodeFromString<List<LumiCard>>("""[
+              {"type":"figures","title":"Últimos 30 dias","items":[{"label":"Views","value":"1.284.530","note":"+31%"},{"label":"Por dia","value":"42.817"},{"label":"Posts","value":"61"}]},
+              {"type":"line","title":"Views por dia","unit":"whole","points":[{"date":"2026-12-01","value":20000},{"date":"2026-12-08","value":52000},{"date":"2026-12-15","value":38000},{"date":"2026-12-22","value":61000}]},
+              {"type":"bars","title":"Por rede","unit":"whole","items":[{"name":"TikTok","value":812000,"note":"63%"},{"name":"Instagram","value":301000,"note":"23%"}]}]""")),
+        LumiMessage("3", role = "user", text = "Posta de novo o que falhou, amanhã às 18h"),
+        LumiMessage("4", text = "Deixei pronto. Confira o cartão e toque em **Confirmar**.", cards = json.decodeFromString<List<LumiCard>>("""[
+              {"type":"confirm","title":"Postar de novo","status":"waiting","lines":[{"label":"Post","value":"Yamal é o melhor do mundo? (Instagram)"},{"label":"Quando","value":"24/12 18:00"}],"tool":"retry_post","args":{"a":1}},
+              {"type":"claude","title":"5 clipes do podcast do Rick","body":"Faça 5 clipes verticais do podcast do Rick para a Viewx.","status":"waiting","requestId":"r"},
+              {"type":"plan","title":"Plano da semana","items":[{"text":"Postar o clipe do Yamal no TikTok","when":"qui, 18h","done":true},{"text":"Revisar dois clipes","done":false}]},
+              {"type":"table","title":"Campanhas","columns":["Campanha","Views","Prêmio"],"rows":[["Campeonato de Cortes","120 mil","R$ 1.500"],["Lumo","80 mil","R$ 900"]]},
+              {"type":"list","title":"Posts","items":[{"title":"O lance que calou o Maracanã inteiro em dez segundos","detail":"Instagram · falhou","value":"1,49x","href":"/post"}]},
+              {"type":"future","title":"x"}]""")),
+        LumiMessage("5", status = "running", steps = listOf(LumiStep("x", "Avaliando as campanhas", "running"))),
+    )
+    @Composable private fun Talk() = Lit(LumiAccent) {
+        androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(16.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(22.dp)) { talk.forEach { Message(it) { _, _, _ -> } } }
+    }
+    @Test @Config(qualifiers = "w360dp-h2900dp-xhdpi") fun lumiTalk() = shoot("lumi-talk") { Talk() }
+    @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun lumiMoods() = shoot("lumi-moods") {
+        Lit(LumiAccent) {
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(16.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp)) {
+                Mood.entries.chunked(2).forEach { row -> androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp)) { row.forEach { Lumi(150.dp, mood = it) } } }
+            }
+        }
+    }
+    @Test fun lumiHello() = shoot("lumi-hello") {
+        Lit(LumiAccent) { Box(Modifier.fillMaxSize().padding(16.dp)) { Hello(LumiState(true, true, null, emptyList(), listOf("Como foram as minhas views este mês?", "O que os meus melhores vídeos têm em comum?", "Vale a pena entrar em qual campanha da Viewx?")), null) {} } }
+    }
+    @Test fun lumi() { LumiMemory.state = LumiState(true, true, null, emptyList(), listOf("Como foram as minhas views este mês?", "O que os meus melhores vídeos têm em comum?", "Vale a pena entrar em qual campanha da Viewx?")); shoot("lumi") { LumiScreen(null) } }
+    @Test @Config(qualifiers = LAND) fun lumiWide() { LumiMemory.state = LumiState(true, true, null, emptyList(), listOf("Como foram as minhas views este mês?")); shoot("lumi-wide") { LumiScreen(null) } }
+
     @Test fun review() = shoot("review") { ReviewFlow("1", o) }
     @Test fun quick() = shoot("quick") { ReviewFlow(null, o) }
     @Test @Config(qualifiers = LAND) fun reviewWide() = shoot("review-wide") { ReviewFlow("1", o) }
@@ -98,6 +134,9 @@ class PagesTest {
     @Test @Config(qualifiers = LAND) fun clipWide() = shoot("clip-wide") { ClipScreen("c1", o) }
     @Test @Config(qualifiers = LAND) fun projectsWide() = shoot("projects-wide") { ProjectsScreen(o) }
     @Test @Config(qualifiers = LAND) fun toolsWide() = shoot("tools-wide") { ToolsScreen() }
+    private val modes = ModeState(ModeSettings("free", PLATFORMS, listOf("12:00", "18:00", "21:00")), PLATFORMS, 0, listOf(ModePost("c", "O lance que calou o Maracanã inteiro", "youtube", "2026-12-24T15:00:00Z"), ModePost("c", "Yamal é o melhor do mundo?", "instagram", "2026-12-24T21:00:00Z")))
+    @Test fun modes() { ModeMemory.state = modes; shoot("modes") { ModesScreen() } }
+    @Test @Config(qualifiers = LAND) fun modesWide() { ModeMemory.state = modes; shoot("modes-wide") { ModesScreen() } }
     @Test fun tools() = shoot("tools") { ToolsScreen() }
     @Test @Config(qualifiers = LAND) fun createWide() = shoot("new-wide") { NewProjectScreen() }
     @Test @Config(qualifiers = "w360dp-h1900dp-xhdpi") fun create() = shoot("new") { NewProjectScreen() }

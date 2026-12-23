@@ -2,6 +2,8 @@
 import {
   BarChart3, Brain, CalendarDays, ClipboardCheck, FolderKanban, Home, Image as ImageIcon, LayoutTemplate, Library, Palette, Send, Settings, Star, Trophy,
 } from 'lucide-react';
+import { Lumi } from '@/components/lumi/lumi';
+import { cn } from '@/lib/utils';
 
 export interface NavItem {
   href: string;
@@ -14,8 +16,12 @@ export interface NavItem {
   dock?: boolean;
 }
 
+/** The app's agent has a face instead of an icon. */
+const LumiFace = ({ className }: { className?: string }) => <span className={cn('grid place-items-center', className)}><Lumi size={24} still /></span>;
+
 export const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard', label: 'Início', icon: Home, section: 'main', dock: true },
+  { href: '/lumi', label: 'Lumi', icon: LumiFace, section: 'main' },
   { href: '/review', label: 'Revisão', icon: ClipboardCheck, section: 'main', dock: true },
   { href: '/analytics', label: 'Métricas', icon: BarChart3, section: 'main', dock: true },
   { href: '/plano', label: 'Agenda', icon: CalendarDays, section: 'main', dock: true },
