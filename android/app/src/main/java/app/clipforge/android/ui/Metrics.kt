@@ -71,26 +71,34 @@ fun MetricsScreen() {
     Column(
         Modifier.fillMaxSize().fadeTop(statusBarHeight()).verticalScroll(rememberScrollState()).padding(screenPadding()), Arrangement.spacedBy(12.dp),
     ) {
-        LargeTitle("Métricas") { RoundButton(Icons.Retry, "Atualizar") { app.act { load() } } }
-        Segments(Windows, days) { days = it; prefs.edit { putInt("days", it) } }
+        val window: @Composable (Modifier) -> Unit = { Segments(Windows, days, it) { d -> days = d; prefs.edit { putInt("days", d) } } }
+        LargeTitle("Métricas") {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (isWide()) window(Modifier.width(320.dp))
+                RoundButton(Icons.Retry, "Atualizar") { app.act { load() } }
+            }
+        }
+        if (!isWide()) window(Modifier)
         val r = m
         if (r == null) { Loading(problem) { app.act { load() } }; return@Column }
         problem?.let { Status("Mostrando o que havia antes. $it", Ink.Warn, Modifier.padding(horizontal = 6.dp), lines = 4) }
         if (r.days != days) Status("Atualizando…", Ink.Tertiary, Modifier.padding(horizontal = 6.dp))
 
+        Board {
         Totals(r)
-        if (r.daily.size >= 2) {
+        if (r.daily.size >= 2) Group {
             SectionTitle("Views por dia")
             Chart(
                 r.daily.map { ChartPoint(it.date, it.views, null, null, null) }, ::compact,
                 Modifier.fillMaxWidth().glass().padding(16.dp), "Views por dia no período",
             )
         }
-        if (r.byChannel.isNotEmpty()) {
+        if (r.byChannel.isNotEmpty()) Group {
             SectionTitle("Por canal")
             Channels(r.byChannel)
         }
 
+        Group {
         SectionTitle("Vídeos com mais views")
         val platforms = r.top.map { it.platform }.distinct()
         if (platforms.size > 1) ChipRow {
@@ -101,6 +109,8 @@ fun MetricsScreen() {
         if (shown.isEmpty()) Empty(Icons.Film, "Nenhum vídeo no período", "Os vídeos aparecem aqui quando a Viewx ou o ClipForge registram views neles.")
         else Column(Modifier.fillMaxWidth().glass().padding(horizontal = 12.dp, vertical = 6.dp)) {
             shown.forEachIndexed { i, v -> VideoRow(i + 1, v) }
+        }
+        }
         }
 
         Text(

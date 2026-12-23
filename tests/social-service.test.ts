@@ -143,6 +143,11 @@ describe('posting', () => {
     await tick();
     const [done] = await listPosts(USER, { id: queued!.id });
     expect(done).toMatchObject({ status: 'published', url: 'https://www.youtube.com/shorts/abc123', error: null });
+    // The phone app sorts and groups by this.
+    expect(db.tables.notification!.at(-1)).toMatchObject({
+      kind: 'published',
+      data: { clipId: 'clip-1', platform: 'youtube', clipTitle: 'Title clip-1', url: 'https://www.youtube.com/shorts/abc123', waiting: [] },
+    });
   });
 
   it('never posts the same video twice on one platform, even from another clip', async () => {

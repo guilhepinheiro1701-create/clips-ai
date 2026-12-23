@@ -66,6 +66,10 @@ export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
   // the learning that compares the pipeline's picks with what was kept.
   const onlyFavorite = body.favorite !== undefined && Object.keys(body).length === 1;
 
+  // The star and the words posted with the clip are not in the picture: its render still matches.
+  const outside = ['favorite', 'title', 'description', 'hook', 'hashtags', 'keywords', 'selected', 'thumbnailTime'];
+  const sameVideo = Object.keys(body).every((k) => outside.includes(k));
+
   const updated = await prisma.clip.update({
     where: { id: params.id },
     data: {
@@ -101,8 +105,8 @@ export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
             ),
           }
         : {}),
-      // Any edit invalidates a completed render: the file no longer matches.
-      ...(existing.status === ClipStatus.RENDERED ? { status: ClipStatus.READY } : {}),
+      // Any other edit invalidates a completed render: the file no longer matches.
+      ...(!sameVideo && existing.status === ClipStatus.RENDERED ? { status: ClipStatus.READY } : {}),
       // Re-deriving captions after a trim is handled by clearing manual cues.
       ...(timingChanged && body.captions === undefined ? { captions: Prisma.JsonNull } : {}),
       errorMessage: null,

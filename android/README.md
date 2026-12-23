@@ -39,7 +39,10 @@ With USB debugging on: `adb install -r app-release.apk`.
 - **Updates.** CI builds the debug APK next to the server image and bundles it (`apk/README.md`); the server offers it at `/api/app/android`. The app checks on start and every 3 hours, downloads a newer build, checks its SHA-256 and installs it with PackageInstaller (`data/Updater.kt`, `ui/Updates.kt`, Settings › App updates). Android asks once to allow installs from ClipForge and to confirm the first update; after that the app is the installer of record and updates go in without a prompt. "Ask first" in Settings turns the automatic install into a button.
 - **Language.** The app speaks Portuguese (pt-BR); text lives inline in the screens. Tabs: Início, Revisão, Métricas, Agenda, Viewx; Projetos opens from Início.
 - **Métricas.** `ui/Metrics.kt` draws `/api/metrics`: total views for 7, 30, 90 days or everything, the change against the period before, views per day and per channel, and the videos with the most views (Viewx statement plus ClipForge's own posts).
-- **Freshness.** Lists refresh every 10 seconds while the app is open. There are no background notifications.
+- **Freshness.** Lists refresh every 10 seconds while the app is open.
+- **Notifications.** They come straight from the server, with no push service in between: an open connection ("Na hora", which Android marks with a fixed notice) or a check every 15 minutes. They arrive while the phone reaches the server, and what was missed comes on reconnecting. `data/Notes.kt` decides what is told and how it is grouped; `data/Notifier.kt` shows it.
+- **Everything else on the site.** What has no native screen opens as the site itself inside the app (`ui/Studio.kt`), with the same login.
+- **Landscape.** A rail replaces the dock and `Board` (`ui/Wide.kt`) spreads a page's panels over columns; reviewing becomes a desk (`ui/ReviewFlow.kt`).
 
 | Where | What |
 | --- | --- |
@@ -47,7 +50,8 @@ With USB debugging on: `adb install -r app-release.apk`.
 | `AppModel.kt` | Server, session and the lists every tab shares |
 | `ui/Glass.kt`, `Theme.kt`, `Parts.kt`, `Sheet.kt` | The design: the light, panes, type, controls, sheets. Each tab and each project has one hue (`Accent`) |
 | `ui/Pip.kt` | Pip, the play mark with a face, and the glossy icon tiles |
-| `ui/Home.kt`, `Review.kt`, `Calendar.kt`, `Projects.kt`, `Metrics.kt`, `Ranking.kt`, `Schedule.kt`, `Player.kt`, `Connect.kt` | The screens |
+| `ui/Home.kt`, `Review.kt`, `Calendar.kt`, `Projects.kt`, `Metrics.kt`, `Ranking.kt`, `Schedule.kt`, `Player.kt`, `Connect.kt`, `Create.kt`, `ClipTools.kt`, `Library.kt`, `ReviewFlow.kt`, `NotifySettings.kt` | The screens |
+| `ui/Deck.kt` | The review cards that are dragged aside |
 
 ## Try it without the real server
 

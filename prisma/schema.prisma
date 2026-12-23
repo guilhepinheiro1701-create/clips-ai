@@ -149,6 +149,8 @@ model UserSettings {
   /// ntfy topic URL (https://ntfy.sh/<topic> or a self-hosted server) that
   /// gets phone notifications; null = off.
   pushUrl            String?
+  /// When the phone app last asked for notifications: goals and the daily summary run for it too.
+  appSeenAt DateTime?
   /// What src/social/progress.ts already announced: { sent: string[], summaryDay?: "YYYY-MM-DD" }.
   pushState          Json?
 
@@ -606,6 +608,10 @@ model Notification {
   title     String
   body      String            @default("")
   href      String?
+  /// What happened (NotificationKind in services/notifications.ts), for the phone app to sort and group by.
+  kind      String?
+  /// NotificationData: the clip, platform and link it is about.
+  data      Json?
   readAt    DateTime?
   createdAt DateTime          @default(now())
 

@@ -38,6 +38,8 @@ data class Overview(
     val recent: List<Clip>? = null,
     val accounts: List<Account> = emptyList(),
     val problem: String? = null,
+    /** Notices not seen yet. */
+    val unread: Int = 0,
 )
 
 class AppModel(app: Application) : AndroidViewModel(app) {
@@ -59,6 +61,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** TikTok's "who can see it", chosen once in a quick review and used for the rest of it. */
     var quickPrivacy by mutableStateOf<String?>(null)
+
+    /** How fast clips play while reviewing. */
+    var reviewSpeed by mutableStateOf(1f)
+
+    /** A screen to open, from a tapped notification, and a video another app shared. */
+    var goTo by mutableStateOf<String?>(null)
+    var incoming by mutableStateOf<app.clipforge.android.data.Source?>(null)
 
     val lastAddress: String? get() = prefs.getString("address", null)
 
@@ -102,7 +111,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun enter(api: Api) {
-        prefs.edit { putString("address", api.base.toString()) }
+        val moved = lastAddress != null && lastAddress != api.base.toString()
+        prefs.edit(commit = true) { putString("address", api.base.toString()) }
+        if (moved) Notifier.forget(getApplication()) else Notifier.apply(getApplication())
         _session.value = Session.Ready(api)
     }
 
@@ -110,7 +121,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Forget the server and everything its pages stored here. */
     fun signOut() {
-        prefs.edit { clear() }
+        prefs.edit(commit = true) { clear() }
+        Notifier.forget(getApplication())
         Store.clear(getApplication())
         CookieManager.getInstance().removeAllCookies(null)
         WebStorage.getInstance().deleteAllData()
@@ -128,7 +140,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val projects = async { api.projects().items }
                 val recent = async { api.recentClips() }
                 val social = async { api.social().accounts }
-                val fresh = Overview(dashboard.await(), review.await(), posts.await(), projects.await(), recent.await(), social.await())
+                val unread = async { try { api.alerts().unread } catch (_: ApiError) { 0 } }
+                val fresh = Overview(dashboard.await(), review.await(), posts.await(), projects.await(), recent.await(), social.await(), unread = unread.await())
                 _overview.value = fresh
                 Store.write(getApplication(), api.base.toString(), "overview", Overview.serializer(), fresh)
             }

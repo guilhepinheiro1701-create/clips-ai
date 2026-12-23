@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -86,6 +87,11 @@ fun Main(backdrop: HazeState) {
     WhileVisible(Unit, 10_000) { app.refresh() }
     AutoUpdate()
 
+    // A tapped notification, or a video shared from another app.
+    LaunchedEffect(app.goTo) { app.goTo?.let { route -> app.goTo = null; Tab.entries.find { it.route == route }?.let(nav::openTab) ?: runCatching { nav.navigate(route) } } }
+    LaunchedEffect(app.incoming) { if (app.incoming != null) nav.navigate("new") { launchSingleTop = true } }
+    val wide = isWide()
+
     CompositionLocalProvider(LocalNav provides nav) {
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().hazeSource(backdrop)) {
@@ -102,7 +108,9 @@ fun Main(backdrop: HazeState) {
                             fun screen(route: String, content: @Composable (NavBackStackEntry) -> Unit) = composable(route) {
                                 CompositionLocalProvider(LocalScreen provides this) { content(it) }
                             }
-                            fun tab(tab: Tab, content: @Composable () -> Unit) = screen(tab.route) { Lit(tab.accent, content) }
+                            fun tab(tab: Tab, content: @Composable () -> Unit) = screen(tab.route) {
+                                CompositionLocalProvider(LocalRail provides if (wide) RailWidth else 0.dp) { Lit(tab.accent, content = content) }
+                            }
                             tab(Tab.Home) { Home(overview) }
                             tab(Tab.Review) { ReviewScreen(overview) }
                             tab(Tab.Calendar) { CalendarScreen(overview) }
@@ -110,18 +118,57 @@ fun Main(backdrop: HazeState) {
                             // Projects open from Home (the dock keeps five tabs).
                             screen("projects") { Lit(Accent(165f)) { ProjectsScreen(overview) } }
                             tab(Tab.Ranking) { RankingScreen() }
-                            screen("quick-review") { QuickReview(overview) }
-                            screen("review/{id}") { ReviewDetail(it.arguments!!.getString("id")!!, overview) }
+                            screen("quick-review") { ReviewFlow(null, overview) }
+                            screen("review/{id}") { ReviewFlow(it.arguments!!.getString("id")!!, overview) }
                             screen("project/{id}") { ProjectScreen(it.arguments!!.getString("id")!!) }
                             screen("clip/{id}") { ClipScreen(it.arguments!!.getString("id")!!, overview) }
+                            screen("new") { NewProjectScreen() }
+                            screen("library") { LibraryScreen() }
+                            screen("clips?favorites={favorites}") { ClipsScreen(it.arguments?.getString("favorites") == "true") }
+                            screen("alerts") { AlertsScreen() }
+                            screen("notify-settings") { NotifySettingsScreen() }
+                            screen("tools") { ToolsScreen() }
+                            screen("studio?path={path}&title={title}") { StudioScreen(it.arguments?.getString("path") ?: "/", it.arguments?.getString("title").orEmpty()) }
                         }
                     }
                 }
             }
+            val waiting = overview.review?.count { it.needsOwner } ?: 0
             AnimatedVisibility(
-                tab != null, Modifier.align(Alignment.BottomCenter),
+                tab != null && !wide, Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically(Motion.settle()) { it } + fadeIn(), exit = slideOutVertically(tween(260, easing = Motion.Out)) { it } + fadeOut(),
-            ) { Dock(place, overview.review?.count { it.needsOwner } ?: 0, nav::openTab) }
+            ) { Dock(place, waiting, nav::openTab) }
+            AnimatedVisibility(
+                tab != null && wide, Modifier.align(Alignment.CenterStart),
+                enter = slideInHorizontally(Motion.settle()) { -it } + fadeIn(), exit = slideOutHorizontally(tween(260, easing = Motion.Out)) { -it } + fadeOut(),
+            ) { Rail(place, waiting, nav::openTab) }
+        }
+    }
+}
+
+/** The dock, standing at the side of a phone lying down. */
+@Composable
+internal fun Rail(current: Tab, waiting: Int, onOpen: (Tab) -> Unit) {
+    val accent = LocalAccent.current
+    Column(
+        Modifier.safeDrawingPadding().padding(start = 10.dp).floatingGlass(LocalBackdrop.current, Shapes.Pane).padding(5.dp).width(RailWidth - 20.dp),
+        Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally,
+    ) {
+        Tab.entries.forEach { tab ->
+            val on = tab == current
+            val fill by animateColorAsState(accent.color.copy(alpha = if (on) 0.16f else 0f), tween(240), label = "rail")
+            Column(
+                Modifier.fillMaxWidth().pressable(role = Role.Tab, sink = 0.94f) { onOpen(tab) }
+                    .semantics { selected = on; contentDescription = if (tab == Tab.Review && waiting > 0) "${tab.label}, $waiting para revisar" else tab.label }
+                    .clip(Shapes.Inner).background(fill).heightIn(min = 54.dp).padding(vertical = 6.dp),
+                Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
+            ) {
+                Box {
+                    Icon(tab.icon, null, Modifier.size(21.dp), if (on) accent.light else Ink.Secondary)
+                    if (tab == Tab.Review && waiting > 0) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-3).dp).size(9.dp).clip(Shapes.Pill).background(accent.color))
+                }
+                Text(tab.label, style = Type.Caption, fontSize = 10.5.sp, color = if (on) accent.light else Ink.Tertiary, maxLines = 1, softWrap = false)
+            }
         }
     }
 }

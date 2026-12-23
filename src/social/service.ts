@@ -502,14 +502,36 @@ async function fail(id: string, err: unknown, accountId?: string | null) {
 }
 
 /** Tell the owner (inbox and phone) that a post went live or failed. */
-async function announce(post: { userId: string; platform: string; title: string; caption: string; status: string; url: string | null; error: string | null }) {
+async function announce(post: { id: string; clipId: string | null; userId: string; platform: string; title: string; caption: string; status: string; url: string | null; error: string | null }) {
   const label = isPlatform(post.platform) ? CONNECTORS[post.platform].label : post.platform;
   const what = (post.title || post.caption).split('\n')[0].slice(0, 120) || 'Clip';
   const published = post.status === 'published';
   const title = published ? `Postado no ${label}` : `Falhou no ${label}`;
   const body = published ? what : `${what}\n${post.error ?? ''}`.trim();
+  const clip = post.clipId ? await prisma.clip.findFirst({ where: { id: post.clipId }, select: { title: true, thumbnailKey: true } }) : null;
+  const waiting = post.clipId
+    ? await prisma.socialPost.findMany({
+        where: {
+          clipId: post.clipId,
+          id: { not: post.id },
+          OR: [{ status: { in: ['posting', 'processing'] } }, { status: 'scheduled', scheduledAt: { lte: new Date(Date.now() + 10 * 60_000) } }],
+        },
+        select: { platform: true },
+      })
+    : [];
   await notificationService.notify({
     userId: post.userId,
+    // TikTok without a link is a draft in the owner's inbox: it is not public until they publish it there.
+    kind: !published ? 'failed' : post.platform === 'tiktok' && !post.url ? 'draft' : 'published',
+    data: {
+      postId: post.id,
+      clipId: post.clipId,
+      platform: post.platform,
+      clipTitle: clip?.title || what,
+      thumbnailKey: clip?.thumbnailKey,
+      url: post.url,
+      waiting: waiting.map((p) => p.platform),
+    },
     level: published ? NotificationLevel.SUCCESS : NotificationLevel.ERROR,
     title,
     body,

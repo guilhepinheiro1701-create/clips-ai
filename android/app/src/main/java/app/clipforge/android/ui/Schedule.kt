@@ -95,7 +95,7 @@ fun ColumnScope.Schedule(plan: PostPlan) {
     val open = PLATFORMS.filter { p -> p !in plan.taken && accounts.any { it.platform == p } }
     if (open.isEmpty()) {
         Text(
-            if (accounts.isEmpty()) "Nenhuma conta para postar está conectada. Conecte no ClipForge pelo computador, em Configurações."
+            if (accounts.isEmpty()) "Nenhuma conta para postar está conectada. Conecte em Ferramentas › Configurações do ClipForge."
             else "Este vídeo já está postado ou agendado em todas as contas conectadas.",
             Modifier.padding(horizontal = 4.dp), color = Ink.Secondary,
         )
@@ -120,7 +120,7 @@ fun ColumnScope.Schedule(plan: PostPlan) {
         open.forEach { p -> Chip(platformName(p), p in platforms) { platforms = if (p in platforms) platforms - p else platforms + p } }
     }
     if (plan.taken.isNotEmpty()) Text(
-        "Já postado ou agendado no ${PLATFORMS.filter { it in plan.taken }.joinToString(" and ", transform = ::platformName)}.",
+        "Já postado ou agendado no ${PLATFORMS.filter { it in plan.taken }.joinToString(" e ", transform = ::platformName)}.",
         Modifier.padding(horizontal = 16.dp), style = Type.Footnote, color = Ink.Tertiary,
     )
     if (plan.editable) {
@@ -198,10 +198,11 @@ fun MonthGrid(month: YearMonth, selected: LocalDate, marks: Map<LocalDate, List<
     val firstDay: DayOfWeek = remember { WeekFields.of(Locale.getDefault()).firstDayOfWeek }
     val today = LocalDate.now()
     val lead = (month.atDay(1).dayOfWeek.value - firstDay.value + 7) % 7
+    val cell = if (isWide()) 38.dp else 48.dp
     Column {
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).clearAndSetSemantics {}) {
+        Row(Modifier.fillMaxWidth().padding(vertical = if (isWide()) 0.dp else 4.dp).clearAndSetSemantics {}) {
             (0L..6L).forEach {
-                Text(firstDay.plus(it).getDisplayName(java.time.format.TextStyle.NARROW, Locale.ENGLISH), Modifier.weight(1f), Ink.Tertiary, style = Type.Caption, textAlign = TextAlign.Center)
+                Text(firstDay.plus(it).getDisplayName(java.time.format.TextStyle.NARROW, Locale.forLanguageTag("pt-BR")), Modifier.weight(1f), Ink.Tertiary, style = Type.Caption, textAlign = TextAlign.Center)
             }
         }
         (0 until (lead + month.lengthOfMonth() + 6) / 7).forEach { week ->
@@ -217,15 +218,15 @@ fun MonthGrid(month: YearMonth, selected: LocalDate, marks: Map<LocalDate, List<
                         Modifier.weight(1f).pressable(usable, sink = 0.9f) { onSelect(day) }.semantics {
                             this.selected = on
                             contentDescription = day.format(ptBr("EEEE, d 'de' MMMM")) + if (dots.isEmpty()) "" else ", ${count(dots.size, "post")}"
-                        }.height(48.dp),
+                        }.height(cell),
                         Alignment.Center,
                     ) {
                         Box(
-                            Modifier.size(42.dp).then(if (on) Modifier.solid() else if (day == today) Modifier.glass(Shapes.Pill) else Modifier).clearAndSetSemantics {},
+                            Modifier.size(minOf(cell, 42.dp)).then(if (on) Modifier.solid() else if (day == today) Modifier.glass(Shapes.Pill) else Modifier).clearAndSetSemantics {},
                             Alignment.Center,
                         ) {
                             Text("$n", style = Type.Subhead, color = if (on) Ink.Night else if (usable) Ink.Primary else Ink.Primary.copy(alpha = 0.25f))
-                            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp), Arrangement.spacedBy(2.5.dp)) {
+                            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = if (isWide()) 3.dp else 5.dp), Arrangement.spacedBy(2.5.dp)) {
                                 dots.distinct().take(3).forEach { Box(Modifier.size(4.5.dp).clip(Shapes.Pill).background(if (on) Ink.Night else it)) }
                             }
                         }
@@ -241,7 +242,7 @@ fun MonthGrid(month: YearMonth, selected: LocalDate, marks: Map<LocalDate, List<
 private val Notch = 44.dp
 
 @Composable
-private fun TimeWheels(time: LocalTime, onTime: (LocalTime) -> Unit) {
+fun TimeWheels(time: LocalTime, onTime: (LocalTime) -> Unit) {
     Box(Modifier.fillMaxWidth().well(Shapes.Pane), Alignment.Center) {
         Box(Modifier.width(220.dp).height(Notch).clip(Shapes.Small).background(Color.White.copy(alpha = 0.12f)))
         Row(verticalAlignment = Alignment.CenterVertically) {

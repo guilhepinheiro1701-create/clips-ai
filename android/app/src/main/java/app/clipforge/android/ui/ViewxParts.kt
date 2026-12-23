@@ -172,12 +172,12 @@ fun ColumnScope.CampaignsPart(data: VxData, f: VxForecast?, i: VxInsights?, sear
     val shown = live.filter { it.matches(search) && inCategory(it) }
         .sortedWith(compareBy<VxCampaign> { listOf("join", "leave", "stay", "skip").indexOf(advice[it.id]?.verdict ?: "skip") }.thenByDescending { advice[it.id]?.score ?: 0.0 })
     if (shown.isEmpty()) Empty(Icons.Search, "Nenhuma campanha aqui", if (search.isBlank()) "Tente outra categoria." else "Nada combina com \"$search\".")
-    shown.forEach { c ->
+    Board { shown.forEach { c ->
         val a = advice[c.id]
         AdviceCard(c, a) {
             sheets.show(c.shortName) { CampaignSheet(c, a, f?.campaigns?.find { it.campaignId == c.id }, data.boards[c.id], goTo) }
         }
-    }
+    } }
 }
 
 @Composable
@@ -247,12 +247,13 @@ fun ColumnScope.RankingsPart(data: VxData, i: VxInsights?, gainDays: Int, search
     val matching = boards.filter { it.matches(search) }
     val campaignId = if (q.isNotBlank() && matching.isNotEmpty() && boards.none { it.id == picked && it.matches(search) }) matching.first().id else picked
     val c = boards.find { it.id == campaignId } ?: boards.first()
+    val g = i?.gains?.campaigns?.find { it.campaignId == c.id }
 
+    Board { Group {
     ChipRow { boards.forEach { b -> Chip(b.shortName, b.id == c.id) { picked = b.id } } }
     Segments(GainWindows, gainDays) { onDays(it) }
     Segments(listOf(true to "Por views ganhas", false to "Pelo total"), byGain) { byGain = it }
 
-    val g = i?.gains?.campaigns?.find { it.campaignId == c.id }
     i?.gains?.account?.let { acc ->
         Row(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(12.dp)) {
             Figure("Você, ${i.gains.days} d", compact(acc.views), "${compact(acc.perDay)}/dia")
@@ -267,6 +268,7 @@ fun ColumnScope.RankingsPart(data: VxData, i: VxInsights?, gainDays: Int, search
             else "Ainda não há leitura tão antiga: os ganhos usam o ganho diário da Viewx × ${it.days.toInt()} dias.",
             Modifier.padding(horizontal = 6.dp), style = Type.Caption, color = Ink.Tertiary,
         )
+    }
     }
     val accent = LocalAccent.current
     val rows: List<VxGainRow> = (g?.rows ?: data.boards[c.id]?.rows.orEmpty().map { VxGainRow(it.position, it.userId, it.username, it.totalViews, it.viewsGained ?: 0.0, it.viewsGained ?: 0.0, it.userId != null && it.userId == data.boards[c.id]?.me?.userId, it.avatar) })
@@ -292,7 +294,7 @@ fun ColumnScope.RankingsPart(data: VxData, i: VxInsights?, gainDays: Int, search
             }
         }
         if (rows.isEmpty()) Text("Ninguém combina com \"$search\".", Modifier.padding(vertical = 12.dp), color = Ink.Tertiary)
-    }
+    } }
 }
 
 // --- Simulator ------------------------------------------------------------------------------
@@ -321,6 +323,7 @@ fun ColumnScope.SimulatePart(data: VxData, i: VxInsights?, window: Int) {
         app.attempt({ problem = it }) { api.simulateViewx(VxSimBody(perDay, days, chosen.toList().ifEmpty { null })) }?.let { result = it; problem = null }
     }
 
+    Board {
     Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(10.dp)) {
         Text("E se", style = Type.Headline)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -339,7 +342,7 @@ fun ColumnScope.SimulatePart(data: VxData, i: VxInsights?, window: Int) {
         if (chosen.isEmpty()) Text("Nenhuma escolhida: as campanhas em que você está.", style = Type.Caption, color = Ink.Tertiary)
     }
     problem?.let { Status(it, Ink.Warn, Modifier.padding(horizontal = 6.dp), lines = 3) }
-    val r = result ?: return
+    result?.let { r ->
     Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(6.dp)) {
         Text("Em ${r.days} dias", style = Type.Subhead, color = Ink.Secondary)
         Text(brl(r.earnings), style = Type.Large, color = if (r.earnings > 0) Ink.Good else Ink.Primary)
@@ -350,6 +353,8 @@ fun ColumnScope.SimulatePart(data: VxData, i: VxInsights?, window: Int) {
         }
     }
     r.campaigns.forEach { run -> RunCard(run, data.campaigns.find { it.id == run.campaignId }?.image) }
+    }
+    }
 }
 
 @Composable
@@ -395,6 +400,7 @@ fun ColumnScope.GoalsPart(data: VxData, i: VxInsights?, reload: () -> Unit) {
     }
     var busy by remember { mutableStateOf(false) }
 
+    Board {
     i?.progress?.forEach { GoalCard(it) }
     if (i?.progress.isNullOrEmpty()) Empty(Icons.Star, "Nenhuma meta ainda", "Defina quanto quer ganhar por mês, quantas views por dia busca, ou a posição para terminar numa campanha.")
 
@@ -429,5 +435,6 @@ fun ColumnScope.GoalsPart(data: VxData, i: VxInsights?, reload: () -> Unit) {
                 } finally { busy = false }
             }
         }
+    }
     }
 }

@@ -756,11 +756,50 @@ measurements; this is what an agent needs on top of it.
     - Not tried for real here (no network): yt-dlp link import into the
       library and `search_videos`. Watch the first ones on the Umbrel.
 
-27. Instagram upload retries (server 1.14.1). A container whose upload
+27. Instagram upload retries (built as 1.14.1, never published: the APK build hit
+    Maven Central's 429; released in 1.15.0). A container whose upload
     failed refuses every later byte, so the old retry always ended in "not in
     the status to upload a video". `start()` now makes a new container per
     attempt. `PATCH /api/social/posts/:id` takes `scheduleAt` with `retry`;
     MCP `retry_post`.
+
+28. The phone app as a whole ClipForge (server 1.15.0, APK 1.9.0, versionCode
+    13), asked by the owner: nearly every site function on the phone,
+    notifications from our own app, review by dragging cards, landscape.
+    - **Native or studio.** Daily things are native (`ui/Create.kt`,
+      `ClipTools.kt`, `Library.kt`, project menu). The visual editor, Brand
+      Kit, templates, learning, thumbnails, plan, analytics and settings are
+      the site in a WebView (`ui/Studio.kt`, route `studio?path=`). The user
+      agent carries `ClipForgeApp/`, and `(app)/layout.tsx` then leaves out
+      the sidebar and header (`embedded`). `routeFor()` maps a site path to
+      the app's screen, or to the studio.
+    - **Notifications** have no FCM (the server is private). `Notification`
+      has `kind` and `data`; `GET /api/notifications?after=&seen=&wait=`
+      long-polls. `data/Notifier.kt`: "Na hora" is a foreground service
+      (Android demands its fixed notice), "A cada 15 min" a JobScheduler job.
+      They arrive only while the phone reaches the server (home or
+      Tailscale); what was missed comes on reconnecting. All grouping rules
+      are pure, in `data/Notes.kt` (`NotesTest`). `data.waiting` names the
+      networks still going, so one notice can speak for all.
+      A new `kind` needs an entry in the app's `Kind`.
+    - **Review** is `ui/ReviewFlow.kt` over `ui/Deck.kt`: ids are fixed on
+      opening, so approving never shifts the cards. Left is next, right is
+      previous. One player, held by the flow, for the front card. Upright:
+      `ReviewPage` or `QuickCard`; on its side both are `ReviewDesk`, where a
+      quick correction notes, sends to Claude and moves on in one tap.
+    - **Landscape**: `isWide()`, a `Rail` in place of the dock, and `Board`
+      (`ui/Wide.kt`), which spreads panels over columns. A new page should
+      put its panels in a `Board`; `DetailFrame(media=)` puts the video left.
+      The activity is not recreated on rotation.
+    - `PATCH /api/clips/:id` keeps the render when only texts, favourite or
+      cover change.
+    - Tests: `PagesTest` draws whole pages both ways, `DeckTest` drags the
+      cards (both with `-Pscreens`), `ServerTest` runs the app's calls
+      against a live ClipForge (`-Pscreens -Pserver=http://127.0.0.1:3000`).
+      Not tried on a real phone: the foreground service over days, and the
+      WebView studio behind Umbrel's login.
+    - CI builds with `tools/mirror.init.gradle` (Google's Maven Central
+      mirror) and a Gradle cache, after 429s failed four attempts.
 
 ## Open items (in rough order of value)
 

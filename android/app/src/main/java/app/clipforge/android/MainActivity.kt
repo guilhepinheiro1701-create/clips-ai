@@ -22,7 +22,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.clipforge.android.data.http
+import android.content.Intent
+import android.net.Uri
+import androidx.core.content.IntentCompat
+import app.clipforge.android.data.*
 import app.clipforge.android.ui.*
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -48,6 +51,26 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(clear, clear)
         super.onCreate(savedInstanceState)
         setContent { ClipForgeTheme { Root(model) } }
+        if (savedInstanceState == null) take(intent)
+        Notifier.apply(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        take(intent)
+    }
+
+    override fun onStart() { super.onStart(); Notifier.open = true }
+    override fun onStop() { super.onStop(); Notifier.open = false }
+
+    /** Opened by one of our notifications, or by another app sharing a video or a link. */
+    private fun take(intent: Intent) {
+        // The activity is exported (it is the launcher): only the app's own screens can be asked for.
+        intent.getStringExtra(Notifier.ROUTE)?.takeIf { it.matches(Regex("(home|review|calendar|metrics|projects|notify-settings|(clip|project)/[a-z0-9]+)")) }?.let { model.goTo = it }
+        if (intent.action != Intent.ACTION_SEND) return
+        val file = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { it.scheme == "content" }
+        val link = intent.getStringExtra(Intent.EXTRA_TEXT)?.let(::firstLink)
+        if (file != null) model.incoming = Source.FromFile(Picked.of(this, file)) else if (link != null) model.incoming = Source.Link(link)
     }
 }
 

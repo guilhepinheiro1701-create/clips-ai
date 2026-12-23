@@ -2,10 +2,27 @@
  * NotificationService — the in-app inbox.
  */
 import 'server-only';
-import { NotificationLevel } from '@prisma/client';
+import { NotificationLevel, type Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 
+/** What happened. The phone app has a switch for each. "draft" is a TikTok post that waits in its inbox. */
+export type NotificationKind = 'published' | 'draft' | 'failed' | 'review' | 'project' | 'project_failed' | 'render' | 'render_failed' | 'goal' | 'daily';
+
+export interface NotificationData {
+  clipId?: string | null;
+  postId?: string;
+  platform?: string;
+  /** The clip's own title, the same for every platform. */
+  clipTitle?: string;
+  thumbnailKey?: string | null;
+  url?: string | null;
+  /** Platforms this clip is still on its way to, so a phone can hold one message for all of them. */
+  waiting?: string[];
+}
+
 export interface NotifyInput {
+  kind?: NotificationKind;
+  data?: NotificationData;
   userId: string;
   level?: NotificationLevel;
   title: string;
@@ -23,6 +40,8 @@ export class NotificationService {
           title: input.title.slice(0, 200),
           body: (input.body ?? '').slice(0, 1000),
           href: input.href,
+          kind: input.kind,
+          ...(input.data ? { data: input.data as Prisma.InputJsonValue } : {}),
         },
       })
       .catch(() => null); // Never let a notification failure break the caller.
@@ -34,6 +53,19 @@ export class NotificationService {
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
+  }
+
+  /** Everything since `after`, oldest first. The phone may see one twice (same millisecond) and drops it by id. */
+  async since(userId: string, after: Date) {
+    return prisma.notification.findMany({ where: { userId, createdAt: { gte: after } }, orderBy: { createdAt: 'asc' }, take: 100 });
+  }
+
+  /** The phone app is listening: remembered at most once an hour. */
+  async appSeen(userId: string) {
+    const s = await prisma.userSettings.findUnique({ where: { userId }, select: { appSeenAt: true } });
+    if (s?.appSeenAt && Date.now() - s.appSeenAt.getTime() < 3600_000) return;
+    const appSeenAt = new Date();
+    await prisma.userSettings.upsert({ where: { userId }, create: { userId, appSeenAt }, update: { appSeenAt } });
   }
 
   async unreadCount(userId: string) {

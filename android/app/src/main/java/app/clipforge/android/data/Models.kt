@@ -52,7 +52,11 @@ import kotlinx.serialization.Serializable
     val title: String = "", val description: String = "", val hook: String = "", val reason: String = "",
     val hashtags: List<String> = emptyList(), val thumbnailKey: String? = null, val favorite: Boolean = false,
     val errorMessage: String? = null, val createdAt: String = "", val score: Score? = null, val render: Render? = null,
-)
+    val aspectRatio: String = "9:16",
+) {
+    /** Changed after its last render: the finished file shows the clip as it was. */
+    val stale get() = render?.file != null && status == "READY"
+}
 @Serializable data class ClipAnswer(val clip: Clip)
 
 // --- Review and posting -----------------------------------------------------

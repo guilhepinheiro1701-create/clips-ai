@@ -47,6 +47,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
       - name: Build
         if: steps.key.outputs.present == 'true'
         working-directory: android
@@ -55,7 +56,7 @@ jobs:
         run: |
           for i in 1 2 3 4; do
             # gradle.properties asks for the Windows certificate store (the owner's PC); Linux has none.
-            bash ./gradlew --no-daemon -q "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8" testDebugUnitTest assembleDebug && exit 0
+            bash ./gradlew --no-daemon -q -I tools/mirror.init.gradle "-Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8" testDebugUnitTest assembleDebug && exit 0
             echo "Gradle failed (attempt $i), retrying in $((i * 60)) s"; sleep $((i * 60))
           done
           exit 1

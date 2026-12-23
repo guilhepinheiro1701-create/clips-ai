@@ -82,6 +82,18 @@ describe('review queue', () => {
   });
 });
 
+describe('telling the owner', () => {
+  it('notifies once for a new item, not when it is sent again while still waiting', async () => {
+    await submitForReview(USER, { clipId: 'clip-1' });
+    await submitForReview(USER, { clipId: 'clip-1', message: 'Again' });
+    expect(db.tables.notification).toHaveLength(1);
+    expect(db.tables.notification![0]).toMatchObject({ kind: 'review', data: { clipId: 'clip-1' }, title: 'Clipe novo para revisar' });
+    db.tables.reviewItem![0]!.status = 'fix_requested';
+    await submitForReview(USER, { clipId: 'clip-1' });
+    expect(db.tables.notification!.at(-1)).toMatchObject({ title: 'Correção pronta para revisar' });
+  });
+});
+
 describe('approving without posting', () => {
   it('approves a reviewed clip for Claude to schedule, and keeps it in the open list', async () => {
     const item = await submitForReview(USER, { clipId: 'clip-1' });

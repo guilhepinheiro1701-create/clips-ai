@@ -7,28 +7,39 @@ package app.clipforge.android.data
 
 import android.webkit.CookieManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resumeWithException
 
 /** Umbrel wants its login again. */
 class SignInNeeded : Exception("Entre no Umbrel de novo.")
 
 /** Anything else that went wrong, in words for the owner. */
-class ApiError(message: String) : Exception(message)
+class ApiError(message: String, /** The server answered, and said no. */ val refused: Boolean = false) : Exception(message)
 
 private object WebViewCookies : CookieJar {
     override fun loadForRequest(url: HttpUrl): List<Cookie> =
@@ -92,6 +103,65 @@ class Api(val base: HttpUrl) {
     suspend fun changePost(id: String, action: String) = send<PostAnswer, _>("PATCH", "social/posts/$id", ActionBody(action)).post
     suspend fun social() = get<Social>("social")
 
+    // --- Making and editing -------------------------------------------------
+
+    suspend fun createProject(body: JsonObject) = send<NewProjectAnswer, _>("POST", "projects", body).project.id
+    suspend fun renameProject(id: String, name: String) { send<JsonObject, _>("PATCH", "projects/$id", buildJsonObject { put("name", name) }) }
+    suspend fun deleteProject(id: String) { send<JsonObject, Unit>("DELETE", "projects/$id", null) }
+    /** Start the analysis, or run it again. */
+    suspend fun process(id: String) { send<JsonObject, Unit>("POST", "projects/$id/process", null) }
+    suspend fun cancelJob(id: String) { send<JsonObject, Unit>("POST", "jobs/$id/cancel", null) }
+    suspend fun retryJob(id: String) { send<JsonObject, Unit>("POST", "jobs/$id/retry", null) }
+    suspend fun createClip(projectId: String, start: Double, end: Double, title: String) = send<ClipAnswer, _>("POST", "projects/$projectId/clips", buildJsonObject {
+        put("start", start); put("end", end); if (title.isNotBlank()) put("title", title.trim())
+    }).clip
+
+    /** The server downloads the video before it answers. Gives the video's own title when it knows it. */
+    suspend fun importVideo(id: String, url: String, vodMode: String?): String? = json.decodeFromString<ImportAnswer>(
+        long(request("projects/$id/import").post(buildJsonObject { put("url", url); vodMode?.let { put("vodMode", it) } }.toString().toRequestBody(JSON)).build()),
+    ).source?.title
+
+    suspend fun uploadVideo(id: String, file: Picked, body: RequestBody) { long(raw("projects/$id/upload", file, body)) }
+    suspend fun uploadMedia(file: Picked, body: RequestBody) { long(raw("media", file, body)) }
+    private fun raw(path: String, file: Picked, body: RequestBody) = request(path).post(body)
+        .header("x-file-name", android.net.Uri.encode(file.name)).header("x-file-type", file.type)
+        .apply { if (file.size > 0) header("x-file-size", "${file.size}") }.build()
+
+    suspend fun editClip(id: String, body: JsonObject) = send<ClipAnswer, _>("PATCH", "clips/$id", body).clip
+    suspend fun rewriteTexts(id: String, variation: Int) = send<ClipAnswer, _>("POST", "clips/$id/metadata", buildJsonObject { put("variation", variation) }).clip
+    suspend fun duplicateClip(id: String) = send<ClipAnswer, Unit>("POST", "clips/$id/duplicate", null).clip
+    suspend fun deleteClip(id: String) { send<JsonObject, Unit>("DELETE", "clips/$id", null) }
+    suspend fun render(id: String) { send<JsonObject, _>("POST", "clips/$id/render", buildJsonObject { }) }
+    suspend fun cancelRender(id: String) { send<JsonObject, Unit>("DELETE", "clips/$id/render", null) }
+    suspend fun submitForReview(id: String) = send<ReviewAnswer, _>("POST", "review", buildJsonObject { put("clipId", id) }).item
+    suspend fun clips(favorites: Boolean, sort: String, page: Int) =
+        get<Page<Clip>>("clips?sort=$sort&page=$page&pageSize=30" + if (favorites) "&favorites=true" else "")
+
+    suspend fun defaults() = get<DefaultsAnswer>("settings").settings
+    suspend fun captionPresets() = get<CaptionPresets>("caption-styles").presets
+    suspend fun brandKits() = get<BrandKits>("brand-kits").brandKits
+    suspend fun learningPresets() = get<LearningPresets>("learning").profiles
+
+    suspend fun media() = get<MediaList>("media").media
+    suspend fun importMedia(url: String, audioOnly: Boolean) { send<JsonObject, _>("POST", "media", buildJsonObject { put("url", url); if (audioOnly) put("audioOnly", true) }) }
+    suspend fun deleteMedia(id: String) { send<JsonObject, Unit>("DELETE", "media/$id", null) }
+    suspend fun projectFromMedia(id: String) = send<ProjectIdAnswer, _>("POST", "media/$id/project", buildJsonObject { }).projectId
+    suspend fun searchVideos(words: String) = json.decodeFromString<FoundVideos>(long(request("media/search?q=${android.net.Uri.encode(words)}&limit=12").build())).videos
+
+    /** News since [after]; the server holds the answer up to [wait] seconds while there is none. */
+    suspend fun news(after: String, seen: List<String>, wait: Int, onlyClock: Boolean = false): NewsAnswer {
+        val url = request(if (onlyClock) "notifications" else "notifications?after=$after&wait=$wait&seen=${seen.joinToString(",")}").build()
+        val answer = json.decodeFromString<NewsAnswer>(long(url))
+        // A server from before this feature has no clock in its answer: take the phone's.
+        return if (answer.now.isEmpty()) answer.copy(now = java.time.Instant.now().toString()) else answer
+    }
+
+    suspend fun alerts() = get<Alerts>("notifications")
+    suspend fun readAlerts() { send<JsonObject, _>("PATCH", "notifications", buildJsonObject { }) }
+    suspend fun clearAlerts() { send<JsonObject, Unit>("DELETE", "notifications", null) }
+
+    suspend fun retryPost(id: String, at: String) = send<PostAnswer, _>("PATCH", "social/posts/$id", buildJsonObject { put("action", "retry"); put("scheduleAt", at) }).post
+
     suspend fun metrics(days: Int) = get<MetricsAnswer>("metrics?days=$days").metrics
     suspend fun viewx(days: Int, monthlyCost: Double, gainDays: Int = 7) = get<VxReport>("viewx?days=$days&cost=$monthlyCost&gain=$gainDays")
     suspend fun simulateViewx(body: VxSimBody) = send<VxSimAnswer, _>("POST", "viewx/simulate", body).simulation
@@ -114,22 +184,71 @@ class Api(val base: HttpUrl) {
 
     private suspend fun call(request: Request): String = withContext(Dispatchers.IO) {
         try {
-            http.newCall(request).execute().use { response ->
-                val body = response.body?.string().orEmpty()
-                when {
-                    response.isRedirect && response.header("Location").orEmpty().contains("app-auth") -> throw SignInNeeded()
-                    response.code == 401 -> throw SignInNeeded()
-                    response.isSuccessful && body.startsWith("{") -> body
-                    response.isSuccessful || response.isRedirect -> throw ApiError(NOT_CLIPFORGE)
-                    else -> throw ApiError(serverMessage(body) ?: "O ClipForge respondeu com erro (${response.code}). Ele pode estar reiniciando.")
+            http.newCall(request).execute().use { read(it) }
+        } catch (e: IOException) {
+            throw ApiError(OFFLINE)
+        }
+    }
+
+    private fun read(response: Response): String {
+        val body = response.body?.string().orEmpty()
+        return when {
+            response.isRedirect && response.header("Location").orEmpty().contains("app-auth") -> throw SignInNeeded()
+            response.code == 401 -> throw SignInNeeded()
+            response.isSuccessful && body.startsWith("{") -> body
+            response.isSuccessful || response.isRedirect -> throw ApiError(NOT_CLIPFORGE)
+            else -> throw ApiError(serverMessage(body) ?: "O ClipForge respondeu com erro (${response.code}). Ele pode estar reiniciando.", refused = response.code in 400..499)
+        }
+    }
+
+    /** A call that may take many minutes, and stops when its coroutine does. */
+    private suspend fun long(request: Request): String = suspendCancellableCoroutine { waiting ->
+        val call = slow.newCall(request)
+        waiting.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) { if (waiting.isActive) waiting.resumeWithException(ApiError(e.takeIf { it.message?.startsWith("O arquivo") == true }?.message ?: LOST)) }
+            override fun onResponse(call: Call, response: Response) {
+                val answer = runCatching { response.use { read(it) } }
+                if (waiting.isActive) waiting.resumeWith(answer.recoverCatching { throw if (it is IOException) ApiError(LOST) else it })
+            }
+        })
+    }
+
+    /** Fetch a file from this server into [open]'s stream. */
+    suspend fun download(url: String, open: () -> OutputStream, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+        try {
+            slow.newCall(Request.Builder().url(absolute(url)).build()).execute().use { response ->
+                if (response.isRedirect || response.code == 401) throw SignInNeeded()
+                val body = response.body
+                if (!response.isSuccessful || body == null) throw ApiError("O servidor não entregou o arquivo (${response.code}).", refused = true)
+                val size = body.contentLength()
+                open().use { out ->
+                    val buffer = ByteArray(256 * 1024)
+                    var got = 0L
+                    var shown = -1
+                    val input = body.byteStream()
+                    while (true) {
+                        ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        out.write(buffer, 0, n)
+                        got += n
+                        val percent = if (size > 0) (got * 100 / size).toInt() else 0
+                        if (percent != shown) { shown = percent; onProgress(percent / 100f) }
+                    }
                 }
             }
         } catch (e: IOException) {
-            throw ApiError("Não foi possível falar com o ClipForge. Confira se o celular está na rede de casa, ou no Tailscale se você usa.")
+            throw ApiError(LOST)
         }
     }
 
     private companion object {
+        val JSON = "application/json".toMediaType()
+        const val LOST = "A conexão com o ClipForge caiu no meio. Veja em Projetos se ele continuou sozinho, ou tente de novo."
+        val slow: OkHttpClient by lazy { http.newBuilder().readTimeout(30, TimeUnit.MINUTES).writeTimeout(5, TimeUnit.MINUTES).build() }
+
+        const val OFFLINE = "Não foi possível falar com o ClipForge. Confira se o celular está na rede de casa, ou no Tailscale se você usa."
         const val NOT_CLIPFORGE = "Algo respondeu neste endereço, mas não é o ClipForge."
 
         fun serverMessage(body: String) = runCatching {

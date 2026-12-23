@@ -20,8 +20,8 @@ android {
         applicationId = "app.clipforge.android"
         minSdk = 31 // Real backdrop blur (RenderEffect) starts here.
         targetSdk = 36
-        versionCode = 12
-        versionName = "1.8.0"
+        versionCode = 13
+        versionName = "1.9.0"
     }
 
     testOptions.unitTests {
@@ -31,6 +31,9 @@ android {
             it.systemProperty("screens", if (project.hasProperty("screens")) "on" else "off")
             // Robolectric fetches a whole Android to draw them: only with -Pscreens.
             if (!project.hasProperty("screens")) it.exclude("**/ScreensTest*")
+            if (!project.hasProperty("screens")) { it.exclude("**/PagesTest*"); it.exclude("**/DeckTest*") }
+            // The app's calls against a running ClipForge (ServerTest): -Pserver=http://127.0.0.1:3000
+            if (project.hasProperty("server")) it.systemProperty("server", project.property("server")!!) else it.exclude("**/ServerTest*")
             it.systemProperty("screens.dir", rootProject.file("build/screens").absolutePath)
             // Where Robolectric downloads its Android jars, when Maven Central is out of reach: -ProbolectricRepo=<url>
             project.findProperty("robolectricRepo")?.let { url -> it.systemProperty("robolectric.dependency.repo.url", url.toString()) }

@@ -1,0 +1,6 @@
+// Google's mirror of Maven Central ahead of the original, which answers 429 to busy build machines.
+beforeSettings { settings ->
+    def mirror = { maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") } }
+    settings.pluginManagement.repositories(mirror)
+    settings.dependencyResolutionManagement.repositories(mirror)
+}

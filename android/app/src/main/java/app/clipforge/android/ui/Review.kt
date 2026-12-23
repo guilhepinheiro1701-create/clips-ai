@@ -40,21 +40,28 @@ fun ReviewScreen(o: Overview) {
     val filter = app.reviewFilter
     val items = o.review.orEmpty()
     LazyVerticalGrid(
-        GridCells.Adaptive(156.dp), Modifier.fillMaxSize().fadeTop(statusBarHeight()), contentPadding = screenPadding(),
+        GridCells.Adaptive(if (isWide()) 124.dp else 156.dp), Modifier.fillMaxSize().fadeTop(statusBarHeight()), contentPadding = screenPadding(),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         item("head", { GridItemSpan(maxLineSpan) }) {
+            val wide = isWide()
             Column {
-                LargeTitle("Revisão")
+                if (!wide) LargeTitle("Revisão")
                 fun label(name: String, status: String) = items.count { it.status == status }.let { if (it > 0) "$name  $it" else name }
-                Segments(
-                    listOf("pending" to label("Para revisar", "pending"), "fix_requested" to label("Ajustando", "fix_requested"), "approved" to label("Aprovados", "approved")),
-                    filter,
-                ) { app.reviewFilter = it }
                 val ready = items.count { it.needsOwner && it.render?.file != null }
-                if (filter == "pending" && ready > 0) GlassButton(
-                    "Revisão rápida · $ready", Modifier.fillMaxWidth().padding(top = 12.dp), Look.Solid, Icons.Play,
-                ) { app.quickPrivacy = null; nav.navigate("quick-review") }
+                val start = { app.quickPrivacy = null; nav.navigate("quick-review") }
+                val parts: @Composable (Modifier) -> Unit = { Segments(
+                    listOf("pending" to label("Para revisar", "pending"), "fix_requested" to label("Ajustando", "fix_requested"), "approved" to label("Aprovados", "approved")),
+                    filter, it,
+                ) { app.reviewFilter = it } }
+                if (wide) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                    Text("Revisão", Modifier.semantics { heading() }, style = Type.Title)
+                    parts(Modifier.weight(1f))
+                    if (ready > 0) GlassButton("Revisar · $ready", look = Look.Solid, icon = Icons.Play, onClick = start)
+                } else {
+                    parts(Modifier)
+                    if (filter == "pending" && ready > 0) GlassButton("Revisão rápida · $ready", Modifier.fillMaxWidth().padding(top = 12.dp), Look.Solid, Icons.Play, onClick = start)
+                }
             }
         }
         val shown = items.filter { it.status == filter }
@@ -89,7 +96,7 @@ private fun ReviewCard(item: ReviewItem, onOpen: () -> Unit) {
     }
 }
 
-private val ReviewItem.standing: Pair<String, Color>
+internal val ReviewItem.standing: Pair<String, Color>
     get() {
         val post = posts.values.filterNotNull().firstOrNull { it.isLive }
         return when {
@@ -103,78 +110,7 @@ private val ReviewItem.standing: Pair<String, Color>
         }
     }
 
-@Composable
-fun ReviewDetail(id: String, o: Overview) {
-    val app = LocalApp.current
-    val api = LocalApi.current
-    var own by remember { mutableStateOf<ReviewItem?>(null) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val item = o.review?.find { it.id == id } ?: own
-    val keep: (ReviewItem) -> Unit = { own = it; app.replace(it) }
-    if (item == null) {
-        suspend fun load() { problem = null; app.attempt({ problem = it }) { own = api.reviewItem(id) } }
-        LaunchedEffect(id) { load() }
-        DetailFrame(LocalLight.current.value, null) { Loading(problem) { app.act { load() } } }
-        return
-    }
-
-    val sheets = LocalSheets.current
-    val file = item.render?.file
-    // The light copy when there is one; fixed for this render, so one that appears later does not restart the video.
-    val player = rememberClipPlayer(remember(file) { item.render?.watch?.let { Footage(api.fileUrl(it)) } })
-    // Once this clip is here, fetch the next ones waiting, so opening them is instant.
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val settled = player == null || player.loaded >= 100 || player.problem != null
-    LaunchedEffect(id, settled) {
-        if (!settled) return@LaunchedEffect
-        val queue = o.review.orEmpty().filter { it.needsOwner && it.render?.watch != null }
-        val after = queue.dropWhile { it.id != id }.drop(1).ifEmpty { queue.filter { it.id != id } }
-        Media.prefetch(context, after.take(2).mapNotNull { it.render?.watch?.let(api::fileUrl) })
-    }
-    DisposableEffect(Unit) { onDispose { Media.stop() } }
-    val tiktok = o.accounts.find { it.platform == "tiktok" }
-    val noteHere = {
-        player?.exo?.pause()
-        sheets.show("Adicionar nota") { NoteSheet(item, player?.seconds?.takeIf { player.drawn }, keep) }
-    }
-
-    DetailFrame(Accent.of(item.clip.projectId), {
-        when {
-            item.status == "fix_requested" -> Row(Modifier.weight(1f).floatingGlass(LocalBackdrop.current, Shapes.Pane).padding(horizontal = 20.dp, vertical = 16.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-                Icon(Icons.Wand, null, Modifier.size(20.dp), Ink.Warn)
-                Text("O Claude está com suas notas. O clipe volta aqui ajustado.", style = Type.Subhead)
-            }
-            item.status == "approved" -> GlassButton("Escolher horário para postar", Modifier.weight(1f), Look.Solid, Icons.Clock, enabled = file != null) {
-                sheets.show("Postar este clipe") { Schedule(item.plan(api, keep)) }
-            }
-            else -> {
-                if (item.openNotes.isNotEmpty()) GlassButton("Pedir ajustes", Modifier.weight(1f), Look.Solid, Icons.Wand) {
-                    sheets.confirm("Devolver ao Claude?", "O Claude recebe suas ${count(item.openNotes.size, "nota")}, ajusta o clipe e devolve aqui.", "Pedir ajustes") {
-                        app.act("Enviado ao Claude") { keep(api.requestFix(item.id)) }
-                    }
-                } else GlassButton("Aprovar", Modifier.weight(1f), Look.Solid, Icons.Check, enabled = file != null) {
-                    player?.exo?.pause()
-                    sheets.show("Aprovar este clipe?") { ApproveSheet(item, tiktok, keep) }
-                }
-                RoundButton(Icons.Note, "Adicionar nota", tint = LocalAccent.current.light, size = 56.dp, floating = true, onClick = noteHere)
-            }
-        }
-    }) {
-        PlayerPane(player, item.clip.thumbnailKey, Modifier.fillMaxWidth(0.72f).widthIn(max = 420.dp).aspectRatio(9f / 16f).shared("review-${item.id}", Shapes.Pane))
-        val (word, color) = item.standing
-        Heading(item.clip.title.ifBlank { "Clipe sem título" }, item.clip.projectName) { Tag(word, color) }
-        item.message?.takeIf { it.isNotBlank() }?.let { Panel("Do Claude") { LongText(it) } }
-        NotesPanel(item, player, keep)
-        TextsPanel(item, o.accounts, keep)
-        PostsPanel(item.posts.values.filterNotNull())
-        if (item.status == "pending" && item.openNotes.isEmpty() && file != null) GlassButton("Escolher o horário você mesmo", Modifier.fillMaxWidth(), icon = Icons.Clock) {
-            player?.exo?.pause()
-            sheets.show("Postar este clipe") { Schedule(item.plan(api, keep)) }
-        }
-    }
-}
-
-private fun ReviewItem.plan(api: Api, keep: (ReviewItem) -> Unit) = PostPlan(
+internal fun ReviewItem.plan(api: Api, keep: (ReviewItem) -> Unit) = PostPlan(
     texts = PLATFORMS.associateWith(::textFor), taken = posts.filterValues { it?.isLive == true }.keys,
 ) { platforms, texts, at ->
     val privacy = texts["tiktok"]?.privacy
@@ -182,19 +118,42 @@ private fun ReviewItem.plan(api: Api, keep: (ReviewItem) -> Unit) = PostPlan(
     keep(api.postReview(id, platforms, at))
 }
 
-/** One thing's own screen, in its project's colour. Back and [corner] float above; [actions] float at the thumb. */
+/**
+ * One thing's own screen, in its project's colour. Back and [corner] float above; [actions] float at the thumb.
+ * [media] leads the page upright; on its side it takes the left, full height, and the rest scrolls beside it.
+ */
 @Composable
 fun DetailFrame(
-    accent: Accent, actions: (@Composable RowScope.() -> Unit)?, corner: @Composable () -> Unit = {}, content: @Composable ColumnScope.() -> Unit,
-) = Lit(accent) {
+    accent: Accent, actions: (@Composable RowScope.() -> Unit)?, corner: @Composable () -> Unit = {}, light: Boolean = true,
+    media: (@Composable (Modifier) -> Unit)? = null, content: @Composable ColumnScope.() -> Unit,
+) = Lit(accent, light) {
     val nav = LocalNav.current
     val under = remember { HazeState() }
+    if (isWide()) {
+        CompositionLocalProvider(LocalBackdrop provides under) {
+            Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp)) {
+                media?.invoke(Modifier.fillMaxHeight().widthIn(max = 420.dp).aspectRatio(9f / 16f, matchHeightConstraintsFirst = true))
+                Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                        RoundButton(Icons.Back, "Voltar") { nav.back() }
+                        if (actions != null) Row(Modifier.weight(1f), Arrangement.spacedBy(10.dp), Alignment.CenterVertically, actions) else Spacer(Modifier.weight(1f))
+                        corner()
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally, content)
+                }
+            }
+        }
+        return@Lit
+    }
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().hazeSource(under)) {
             Column(
                 Modifier.fillMaxSize().fadeTop(statusBarHeight()).verticalScroll(rememberScrollState()).padding(screenPadding(112.dp)).padding(top = 52.dp),
-                Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally, content,
-            )
+                Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,
+            ) {
+                media?.invoke(Modifier.fillMaxWidth(0.72f).widthIn(max = 420.dp).aspectRatio(9f / 16f))
+                content()
+            }
         }
         if (actions != null) Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(170.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Ink.Night.copy(alpha = 0.92f)))),
@@ -247,7 +206,7 @@ fun LongText(text: String) {
 }
 
 @Composable
-private fun NotesPanel(item: ReviewItem, player: ClipPlayer?, keep: (ReviewItem) -> Unit) {
+internal fun NotesPanel(item: ReviewItem, player: ClipPlayer?, keep: (ReviewItem) -> Unit) {
     if (item.notes.isEmpty()) return
     val app = LocalApp.current
     val api = LocalApi.current
@@ -309,7 +268,7 @@ internal fun ColumnScope.NoteSheet(item: ReviewItem, at: Double?, keep: (ReviewI
 }
 
 @Composable
-private fun ColumnScope.ApproveSheet(item: ReviewItem, tiktok: Account?, keep: (ReviewItem) -> Unit) {
+internal fun ColumnScope.ApproveSheet(item: ReviewItem, tiktok: Account?, keep: (ReviewItem) -> Unit, onDone: () -> Unit = {}) {
     val app = LocalApp.current
     val api = LocalApi.current
     val sheets = LocalSheets.current
@@ -321,11 +280,12 @@ private fun ColumnScope.ApproveSheet(item: ReviewItem, tiktok: Account?, keep: (
     Spacer(Modifier.height(4.dp))
     GlassButton("Aprovar", Modifier.fillMaxWidth(), Look.Solid, Icons.Check, enabled = tiktok == null || privacy != null, busy = busy) {
         busy = true
-        app.act("Aprovados") {
+        app.act("Aprovado") {
             try {
                 if (privacy != before) api.saveTexts(item.id, mapOf("tiktok" to item.textFor("tiktok").copy(privacy = privacy)))
                 keep(api.approve(item.id))
                 sheets.hide()
+                onDone()
             } finally { busy = false }
         }
     }
@@ -333,7 +293,7 @@ private fun ColumnScope.ApproveSheet(item: ReviewItem, tiktok: Account?, keep: (
 }
 
 @Composable
-private fun TextsPanel(item: ReviewItem, accounts: List<Account>, keep: (ReviewItem) -> Unit) {
+internal fun TextsPanel(item: ReviewItem, accounts: List<Account>, keep: (ReviewItem) -> Unit) {
     val sheets = LocalSheets.current
     var platform by rememberSaveable { mutableStateOf(PLATFORMS.first()) }
     val text = item.textFor(platform)

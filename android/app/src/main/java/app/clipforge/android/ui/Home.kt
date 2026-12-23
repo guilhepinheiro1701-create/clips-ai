@@ -25,6 +25,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 import app.clipforge.android.Overview
 import app.clipforge.android.data.*
 import java.time.Duration
@@ -47,6 +49,11 @@ fun Home(o: Overview) {
         Row(Modifier.fillMaxWidth().padding(start = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             Pip(38.dp)
             Text("ClipForge", Modifier.weight(1f).semantics { heading() }, style = Type.Title)
+            RoundButton(Icons.Plus, "Novo projeto") { nav.navigate("new") }
+            Box {
+                RoundButton(Icons.Bell, if (o.unread > 0) "Avisos, ${o.unread} novos" else "Avisos") { nav.navigate("alerts") }
+                if (o.unread > 0) Box(Modifier.align(Alignment.TopEnd).padding(11.dp).size(9.dp).clip(Shapes.Pill).background(Accent(28f).color))
+            }
             RoundButton(Icons.Settings, "Ajustes") { sheets.show("Ajustes") { Settings() } }
         }
         if (o.dashboard == null) {
@@ -56,19 +63,23 @@ fun Home(o: Overview) {
         o.problem?.let { Status("Mostrando o que havia antes. $it", Ink.Warn, Modifier.fillMaxWidth().padding(horizontal = 6.dp), lines = 4) }
 
         val posts = o.posts.orEmpty()
-        Hero(o.review.orEmpty(), posts)
-        Spacer(Modifier.height(14.dp))
-        Bento(o, posts)
+        Board(gap = Gap) {
+        Column(Modifier.padding(bottom = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) { Hero(o.review.orEmpty(), posts) }
+        Group(gap = Gap) { Bento(o, posts) }
+        NotifyNudge()
+        TransfersPanel()
 
-        o.dashboard.activeJobs.firstOrNull()?.let {
+        o.dashboard.activeJobs.firstOrNull()?.let { Group(gap = Gap) {
             val others = o.dashboard.activeJobs.size - 1
             SectionTitle(if (others > 0) "Processando, e mais $others na fila" else "Processando", Modifier.fillMaxWidth())
             JobTile(it)
+        } }
+        Group(gap = Gap) {
+            SectionTitle("Próximos 7 dias", Modifier.fillMaxWidth())
+            Week(posts)
         }
-        SectionTitle("Próximos 7 dias", Modifier.fillMaxWidth())
-        Week(posts)
 
-        if (!o.recent.isNullOrEmpty()) {
+        if (!o.recent.isNullOrEmpty()) Group(Modifier.full(), Gap) {
             SectionTitle("Renderizados agora", Modifier.fillMaxWidth())
             LazyRow(Modifier.bleed(), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(Gap)) {
                 items(o.recent, { it.id }) { clip ->
@@ -79,6 +90,29 @@ fun Home(o: Overview) {
                 }
             }
         }
+        }
+    }
+}
+
+/** Offered once: notifications start off, because Android asks for them. */
+@Composable
+private fun NotifyNudge() {
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    val hints = remember { context.getSharedPreferences("hints", 0) }
+    var gone by remember { mutableStateOf(hints.getBoolean("notify", false) || Notifier.prefs(context).on) }
+    if (gone) return
+    fun done() { gone = true; hints.edit { putBoolean("notify", true) } }
+    Row(
+        Modifier.fillMaxWidth().pressable(label = "Ativar notificações", sink = 0.98f) { done(); nav.navigate("notify-settings") }.glass().padding(16.dp),
+        Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
+    ) {
+        Gem(Icons.Bell, 44.dp, Accent(28f))
+        Column(Modifier.weight(1f)) {
+            Text("Receber notificações aqui", style = Type.Headline)
+            Text("Posts, revisões e metas, direto do seu servidor.", style = Type.Footnote, color = Ink.Secondary)
+        }
+        RoundButton(Icons.Close, "Dispensar", size = 40.dp) { done() }
     }
 }
 
@@ -91,16 +125,18 @@ private fun Hero(items: List<ReviewItem>, posts: List<Post>) {
     val accent = LocalAccent.current
     val waiting = items.filter { it.needsOwner }
     val next = posts.filter { it.kind == PostKind.Scheduled }.minByOrNull { it.instant ?: Instant.MAX }
-    Box(Modifier.padding(top = 10.dp).size(240.dp, 196.dp).drawBehind { glow(accent.deep, 0.40f, center, size.width * 0.78f) }, Alignment.Center) {
-        if (waiting.isEmpty()) Pip(150.dp) else Fan(waiting.take(3).map { it.clip.thumbnailKey })
+    // On its side the button has to stay above the fold.
+    val wide = isWide()
+    Box(Modifier.padding(top = if (wide) 0.dp else 10.dp).size(240.dp, if (wide) 120.dp else 196.dp).drawBehind { glow(accent.deep, 0.40f, center, size.width * 0.78f) }, Alignment.Center) {
+        if (waiting.isEmpty()) Pip(if (wide) 104.dp else 150.dp) else Fan(waiting.take(3).map { it.clip.thumbnailKey }, if (wide) 0.62f else 1f)
     }
     Text(
         if (waiting.isEmpty()) "Tudo em dia" else "${count(waiting.size, "clipe")} para revisar",
-        Modifier.padding(top = 6.dp).semantics { heading() }, style = Type.Large, textAlign = TextAlign.Center,
+        Modifier.padding(top = 6.dp).semantics { heading() }, style = if (wide) Type.Title else Type.Large, textAlign = TextAlign.Center,
     )
     Text(
         if (waiting.isEmpty()) "As novas edições do Claude chegam aqui" else waiting.first().clip.title.ifBlank { "Clipe sem título" },
-        Modifier.padding(horizontal = 24.dp), color = Ink.Secondary, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        Modifier.padding(horizontal = 24.dp), color = Ink.Secondary, textAlign = TextAlign.Center, maxLines = if (wide) 1 else 2, overflow = TextOverflow.Ellipsis,
     )
     next?.instant?.let { Tag("Próximo post ${until(it)}", accent.color, Modifier.padding(top = 2.dp)) { sheets.showPost(next) } }
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(Gap)) {
@@ -112,8 +148,8 @@ private fun Hero(items: List<ReviewItem>, posts: List<Post>) {
 
 /** The next few posters, held like cards: the first in front, the others behind it on either side. */
 @Composable
-private fun Fan(posters: List<String?>) {
-    Box(Modifier.fillMaxSize(), Alignment.Center) {
+private fun Fan(posters: List<String?>, size: Float = 1f) {
+    Box(Modifier.fillMaxSize().graphicsLayer { scaleX = size; scaleY = size }, Alignment.Center) {
         posters.forEachIndexed { i, key ->
             val turn = when (i) { 0 -> 0f; 1 -> -1f; else -> 1f }
             val back = abs(turn)
@@ -172,6 +208,11 @@ private fun Bento(o: Overview, posts: List<Post>) {
             if (failed.isEmpty()) nav.openTab(Tab.Calendar) else sheets.show("Posts com falha") { failed.forEach { PostRow(it) } }
         }
         Cell(Icons.Film, "Projetos", if (jobs > 0) "$jobs processando" else "${o.dashboard?.stats?.projects ?: 0} no total") { nav.navigate("projects") }
+    }
+    Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(Gap)) {
+        Cell(Icons.Inbox, "Biblioteca", "Vídeos e sons") { nav.navigate("library") }
+        Cell(Icons.Star, "Favoritos", "Com estrela") { nav.navigate("clips?favorites=true") }
+        Cell(Icons.Tools, "Ferramentas", "Tudo do site") { nav.navigate("tools") }
     }
 }
 
@@ -270,7 +311,11 @@ private fun ColumnScope.Settings() {
                 )
             }
         }
-        Text("As contas são conectadas no ClipForge pelo computador, em Configurações.", style = Type.Footnote, color = Ink.Tertiary)
+        GlassButton("Conectar ou trocar contas", Modifier.fillMaxWidth(), icon = Icons.External) { sheets.hide(); sheets.goTo(studioRoute("/settings", "Configurações")) }
+    }
+    Column(Modifier.fillMaxWidth().well().padding(horizontal = 18.dp, vertical = 8.dp)) {
+        ActionRow(Icons.Bell, "Notificações", if (Notifier.prefs(LocalContext.current).on) "Ligadas. Como juntar, silêncio, redes" else "Desligadas") { sheets.hide(); sheets.goTo("notify-settings") }
+        ActionRow(Icons.Tools, "Todas as ferramentas", "Modelos, Brand Kit, aprendizado e configurações") { sheets.hide(); sheets.goTo("tools") }
     }
     QuickNotesCard()
     UpdatesCard()

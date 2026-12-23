@@ -1,3 +1,4 @@
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { getCurrentUser } from '@/lib/auth';
 import { env } from '@/lib/env';
@@ -11,8 +12,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Read once here rather than in every page: it is cached for 30s server-side.
   const capabilities = await getCapabilities();
 
+  // The phone app opens the full tools inside itself and brings its own bar and Back.
+  const embedded = ((await headers()).get('user-agent') ?? '').includes('ClipForgeApp/');
+
   return (
     <AppShell
+      embedded={embedded}
       user={{
         id: user.id,
         name: user.name,

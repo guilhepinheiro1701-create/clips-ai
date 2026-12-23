@@ -135,23 +135,26 @@ fun RankingScreen() {
                 // Money first, then what to do, then the campaigns, then the long-range charts.
                 r.data.account?.let { Balance(it) } ?: Tag("Só dados públicos: conecte sua conta para ver posições e ganhos", Ink.Warn, onClick = ::settings)
                 Segments(Windows.map { it to "$it d" }, days) { days = it; prefs.edit { putInt("days", it) } }
-                if (f != null) {
+                if (f != null) Board {
                     Profit(f)
-                    i?.let { NextSteps(it, r.data) { part = "campaigns"; prefs.edit { putString("part", "campaigns") } } }
-                    i?.progress?.takeIf { it.isNotEmpty() }?.let { goals ->
+                    i?.let { Group { NextSteps(it, r.data) { part = "campaigns"; prefs.edit { putString("part", "campaigns") } } } }
+                    i?.progress?.takeIf { it.isNotEmpty() }?.let { goals -> Group {
                         SectionTitle("Metas")
                         goals.forEach { GoalCard(it) }
-                    }
-                    if (f.campaigns.isNotEmpty()) SectionTitle("Suas campanhas")
+                    } }
+                    if (f.campaigns.isNotEmpty()) SectionTitle("Suas campanhas", Modifier.full())
                     f.campaigns.forEach { o ->
                         val campaign = r.data.campaigns.find { it.id == o.campaignId }
                         Outlook(o, campaign) { sheets.show(campaign?.shortName ?: o.name) { Leaderboard(o, campaign, r.data.boards[o.campaignId]) } }
                     }
+                    Group {
                     SectionTitle("Ganhos, próximos ${f.horizonDays} dias")
                     Chart(
                         f.earnings.map { ChartPoint(it.date, it.earned, it.low, it.base, it.high) }, ::brl, Modifier.fillMaxWidth().glass().padding(16.dp),
                         "Ganhos até agora e a faixa da previsão",
                     )
+                    }
+                    Group {
                     SectionTitle("Views por dia")
                     Column(Modifier.fillMaxWidth().glass().padding(16.dp), Arrangement.spacedBy(10.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -161,6 +164,7 @@ fun RankingScreen() {
                         }
                         Chart(f.views.map { ChartPoint(it.date, it.views, it.low, it.base, it.high) }, ::compact, Modifier.fillMaxWidth(), "Views por dia e a faixa da previsão")
                         i?.stats?.byPlatform30?.takeIf { it.isNotEmpty() }?.let { PlatformBars(it) }
+                    }
                     }
                     f.notes.forEach { Status(it, Ink.Tertiary, Modifier.padding(horizontal = 6.dp), lines = 4) }
                 }

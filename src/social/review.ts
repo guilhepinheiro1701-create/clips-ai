@@ -11,6 +11,7 @@
  * Claude in chat to post.
  */
 import 'server-only';
+import { notificationService } from '@/services/notifications';
 import { prisma } from '@/lib/db';
 import { errors } from '@/lib/errors';
 import { ACTIVE, createPosts, listPosts, type PostDto, type PostTarget } from './service';
@@ -157,13 +158,23 @@ export async function getReview(userId: string, id: string) {
 
 /** Put a clip up for review (or update its proposal): the owner's turn again. */
 export async function submitForReview(userId: string, input: { clipId: string; texts?: ReviewTexts; message?: string | null }) {
-  const clip = await prisma.clip.findFirst({ where: { id: input.clipId, project: { userId } }, select: { id: true } });
+  const clip = await prisma.clip.findFirst({ where: { id: input.clipId, project: { userId } }, select: { id: true, title: true, thumbnailKey: true } });
   if (!clip) throw errors.notFound('Clip');
   const existing = await prisma.reviewItem.findUnique({ where: { clipId: clip.id } });
   const texts = mergeTexts((existing?.texts as ReviewTexts | null) ?? null, input.texts) as object;
   const row = existing
     ? await prisma.reviewItem.update({ where: { id: existing.id }, data: { texts, status: 'pending', ...(input.message !== undefined ? { message: input.message } : {}) } })
     : await prisma.reviewItem.create({ data: { userId, clipId: clip.id, texts, message: input.message ?? null } });
+  if (existing?.status !== 'pending') {
+    await notificationService.notify({
+      userId,
+      kind: 'review',
+      data: { clipId: clip.id, clipTitle: clip.title, thumbnailKey: clip.thumbnailKey },
+      title: existing ? 'Correção pronta para revisar' : 'Clipe novo para revisar',
+      body: clip.title,
+      href: `/review?item=${row.id}`,
+    });
+  }
   return getReview(userId, row.id);
 }
 

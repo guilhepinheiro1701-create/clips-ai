@@ -56,6 +56,20 @@ fun QuickNoteBalloons(notes: List<QuickNote>, enabled: Boolean, onPick: (QuickNo
     }
 }
 
+/** The same corrections as buttons that fill their column, for the desk. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun QuickGrid(notes: List<QuickNote>, enabled: Boolean, onPick: (QuickNote) -> Unit) {
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(6.dp)) {
+        notes.forEach { n ->
+            Box(
+                Modifier.weight(1f).widthIn(min = 80.dp).pressable(enabled, n.title) { onPick(n) }.glass(Shapes.Small).heightIn(min = 46.dp).padding(horizontal = 10.dp, vertical = 6.dp),
+                Alignment.Center,
+            ) { Text(n.title, style = Type.Footnote, textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
 /** Ajustes › Respostas rápidas: add, edit, reorder and delete. Each change is saved on the server at once. */
 @Composable
 fun QuickNotesCard() {

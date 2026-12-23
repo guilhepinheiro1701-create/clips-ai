@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -319,7 +320,7 @@ fun NoticeBar(notice: Notice?, modifier: Modifier = Modifier, onGone: () -> Unit
     ) {
         last?.let {
             Row(
-                Modifier.padding(horizontal = 16.dp).floatingGlass(LocalBackdrop.current, Shapes.Inner).pressable(label = "Dispensar", onClick = onGone)
+                Modifier.padding(horizontal = 16.dp).widthIn(max = 560.dp).floatingGlass(LocalBackdrop.current, Shapes.Inner).pressable(label = "Dispensar", onClick = onGone)
                     .padding(horizontal = 18.dp, vertical = 14.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 Arrangement.spacedBy(11.dp), Alignment.CenterVertically,
             ) {
@@ -357,14 +358,19 @@ fun Modifier.bleed(margin: Dp = 16.dp) = layout { measurable, constraints ->
 @Composable
 fun screenPadding(bottom: Dp = 120.dp): PaddingValues {
     val bars = WindowInsets.safeDrawing.asPaddingValues()
-    return PaddingValues(16.dp, bars.calculateTopPadding() + 20.dp, 16.dp, bars.calculateBottomPadding() + bottom)
+    val way = LocalLayoutDirection.current
+    val left = bars.calculateStartPadding(way) + 16.dp + LocalRail.current
+    val right = bars.calculateEndPadding(way) + 16.dp
+    // On its side there is no dock to clear, and height is what is short.
+    return if (isWide()) PaddingValues(left, bars.calculateTopPadding() + 10.dp, right, bars.calculateBottomPadding() + 20.dp)
+    else PaddingValues(left, bars.calculateTopPadding() + 20.dp, right, bars.calculateBottomPadding() + bottom)
 }
 
 @Composable
 fun statusBarHeight() = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 12.dp
 
 @Composable
-fun LargeTitle(text: String, modifier: Modifier = Modifier, style: TextStyle = Type.Large, trailing: @Composable () -> Unit = {}) {
+fun LargeTitle(text: String, modifier: Modifier = Modifier, style: TextStyle = if (isWide()) Type.Title else Type.Large, trailing: @Composable () -> Unit = {}) {
     Row(modifier.fillMaxWidth().padding(start = 6.dp, bottom = 8.dp).heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         Text(text, Modifier.weight(1f).semantics { heading() }, style = style)
         trailing()

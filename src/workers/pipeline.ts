@@ -777,6 +777,8 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
 
   await notificationService.notify({
     userId: project.userId,
+    kind: 'project',
+    data: { clipTitle: project.name },
     level: NotificationLevel.SUCCESS,
     title: `${clips.length} clip${clips.length === 1 ? '' : 's'} ready`,
     body: `"${project.name}" finished processing.`,

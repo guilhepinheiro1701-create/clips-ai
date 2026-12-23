@@ -201,7 +201,7 @@ async function dailySummary(userId: string, s: Snapshot, state: PushState, now: 
     ? `Resumo do dia: ${published.length} ${published.length === 1 ? 'post' : 'posts'} no ar`
     : 'Resumo do dia: nenhum post hoje';
   const body = lines.join('\n');
-  await notificationService.notify({ userId, level: NotificationLevel.INFO, title, body, href: '/post' });
+  await notificationService.notify({ userId, kind: 'daily', level: NotificationLevel.INFO, title, body, href: '/post' });
   await push(userId, { title, body, tags: [published.length ? 'bar_chart' : 'hourglass'], priority: 3 });
 }
 
@@ -219,7 +219,7 @@ async function runFor(userId: string, rawState: Prisma.JsonValue | null, now: Da
     const latest = new Map<string, Goal>();
     for (const g of reached) latest.set(kind(g.key), g);
     for (const g of latest.values()) {
-      await notificationService.notify({ userId, level: NotificationLevel.SUCCESS, title: g.title, body: g.body, href: '/post' });
+      await notificationService.notify({ userId, kind: 'goal', data: { url: g.click }, level: NotificationLevel.SUCCESS, title: g.title, body: g.body, href: '/post' });
       await push(userId, { title: g.title, body: g.body, click: g.click, tags: ['trophy'], priority: 4 });
     }
   }
@@ -245,7 +245,7 @@ export function progressTick(): Promise<void> {
   running ??= (async () => {
     try {
       await refreshViews();
-      const owners = await prisma.userSettings.findMany({ where: { pushUrl: { not: null } }, select: { userId: true, pushState: true } });
+      const owners = await prisma.userSettings.findMany({ where: { OR: [{ pushUrl: { not: null } }, { appSeenAt: { gte: new Date(Date.now() - 14 * 24 * 3600_000) } }] }, select: { userId: true, pushState: true } });
       const now = new Date();
       for (const o of owners) await runFor(o.userId, o.pushState, now);
     } catch (err) {

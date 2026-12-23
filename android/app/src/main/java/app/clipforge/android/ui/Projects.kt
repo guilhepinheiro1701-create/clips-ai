@@ -2,12 +2,11 @@
 package app.clipforge.android.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.clip
@@ -43,18 +42,20 @@ fun ProjectsScreen(o: Overview) {
     val app = LocalApp.current
     var search by rememberSaveable { mutableStateOf("") }
     val shown = o.projects.orEmpty().filter { it.name.contains(search.trim(), ignoreCase = true) }
-    LazyColumn(Modifier.fillMaxSize().fadeTop(statusBarHeight()), contentPadding = screenPadding(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    LazyVerticalGrid(
+        GridCells.Fixed(if (isWide()) 2 else 1), Modifier.fillMaxSize().fadeTop(statusBarHeight()), contentPadding = screenPadding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        fun item(key: String, content: @Composable LazyGridItemScope.() -> Unit) = item(key, { GridItemSpan(maxLineSpan) }, content = content)
         item("title") {
             val nav = LocalNav.current
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RoundButton(Icons.Back, "Voltar") { nav.back() }
-                LargeTitle("Projetos")
-            }
+            PageTitle("Projetos", { RoundButton(Icons.Plus, "Novo projeto") { nav.navigate("new") } }) { nav.back() }
         }
-        if (o.projects == null) { item("load") { Loading(o.problem) { app.act { app.refresh() } } }; return@LazyColumn }
+        if (o.projects == null) { item("load") { Loading(o.problem) { app.act { app.refresh() } } }; return@LazyVerticalGrid }
+        if (Transfers.list.isNotEmpty()) item("transfers") { TransfersPanel(Modifier.padding(bottom = 8.dp)) }
         if (o.projects.size > 6) item("search") { Field(search, "Buscar", hint = "Nome do projeto", keyboard = KeyboardOptions(imeAction = ImeAction.Search)) { search = it } }
         if (shown.isEmpty()) item("none") {
-            if (o.projects.isEmpty()) Empty(Icons.Projects, "Nenhum projeto ainda", "Adicione um vídeo no ClipForge pelo computador e acompanhe por aqui.")
+            if (o.projects.isEmpty()) Empty(Icons.Projects, "Nenhum projeto ainda", "Toque em + e mande um link ou um vídeo do celular.")
             else Empty(Icons.Search, "Nada encontrado", "Nenhum projeto se chama “${search.trim()}”.")
         }
         shown.groupBy { age(it.createdAt.toInstant()) }.forEach { (age, projects) ->
@@ -94,6 +95,7 @@ fun ProjectScreen(id: String) = Lit(Accent.of(id)) {
     val app = LocalApp.current
     val api = LocalApi.current
     val nav = LocalNav.current
+    val sheets = LocalSheets.current
     var detail by remember { mutableStateOf<ProjectDetail?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -109,15 +111,22 @@ fun ProjectScreen(id: String) = Lit(Accent.of(id)) {
 
     val now = detail
     LazyVerticalGrid(
-        GridCells.Adaptive(156.dp), Modifier.fillMaxSize().fadeTop(statusBarHeight()), contentPadding = screenPadding(24.dp),
+        GridCells.Adaptive(if (isWide()) 124.dp else 156.dp), Modifier.fillMaxSize().fadeTop(statusBarHeight()), contentPadding = screenPadding(24.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         fun wide(key: String, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
-        wide("back") { Row { RoundButton(Icons.Back, "Voltar") { nav.back() } } }
+        wide("back") {
+            Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+                RoundButton(Icons.Back, "Voltar") { nav.back() }
+                if (now != null) RoundButton(Icons.More, "Mais ações") {
+                    sheets.projectMenu(app, api, now.project, job, { nav.navigate(it) }, { nav.back() }) { app.act { load() } }
+                }
+            }
+        }
         if (now == null) { wide("load") { Loading(problem) { app.act { load() } } }; return@LazyVerticalGrid }
         wide("head") {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Poster(now.project.video?.posterKey, Modifier.width(212.dp).aspectRatio(16f / 10f), Shapes.Pane)
+                if (!isWide()) Poster(now.project.video?.posterKey, Modifier.width(212.dp).aspectRatio(16f / 10f), Shapes.Pane)
                 Spacer(Modifier.height(10.dp))
                 val (word, color) = now.project.copy(clipCount = now.clips.size).standing
                 Heading(now.project.name, now.project.video?.durationSec?.takeIf { it > 0 }?.let { clock(it) + " de vídeo" }.orEmpty()) { Tag(word, color) }
@@ -128,15 +137,19 @@ fun ProjectScreen(id: String) = Lit(Accent.of(id)) {
         job?.takeIf { isRunning(it.status) }?.let { wide("job") { JobPanel(it) } }
         if (now.clips.isNotEmpty()) wide("clips") { SectionTitle("Clipes") }
         else if (!isRunning(job?.status)) wide("none") { Empty(Icons.Film, "Nenhum clipe aqui", "Os clipes que o ClipForge achar neste vídeo aparecem aqui.") }
-        items(now.clips, { it.id }) { clip ->
-            Column(Modifier.animateItem().pressable(label = "Abrir clipe") { nav.navigate("clip/${clip.id}") }, Arrangement.spacedBy(8.dp)) {
-                Poster(clip.thumbnailKey, Modifier.fillMaxWidth().aspectRatio(9f / 16f).shared("clip-${clip.id}"))
-                Column(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(4.dp)) {
-                    Text(clip.title, style = Type.Subhead, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val (word, color) = clip.standing
-                    Status(word, color)
-                }
-            }
+        items(now.clips, { it.id }) { ClipCard(it, Modifier.animateItem()) }
+    }
+}
+
+@Composable
+internal fun ClipCard(clip: Clip, modifier: Modifier = Modifier) {
+    val nav = LocalNav.current
+    Column(modifier.pressable(label = "Abrir clipe") { nav.navigate("clip/${clip.id}") }, Arrangement.spacedBy(8.dp)) {
+        Poster(clip.thumbnailKey, Modifier.fillMaxWidth().aspectRatio(9f / 16f).shared("clip-${clip.id}"))
+        Column(Modifier.padding(horizontal = 4.dp), Arrangement.spacedBy(4.dp)) {
+            Text(clip.title, style = Type.Subhead, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val (word, color) = clip.standing
+            Status(word, color)
         }
     }
 }
@@ -170,9 +183,10 @@ private fun JobPanel(job: Job) {
 
 private val Clip.standing
     get() = when {
+        isRunning(render?.status) -> "Renderizando ${render!!.progress.toInt()}%" to Ink.Cyan
+        stale -> "Mudou depois do render" to Ink.Warn
         render?.file != null -> "Renderizado" to Ink.Good
         render?.status == "FAILED" || status == "FAILED" -> "Falha ao renderizar" to Ink.Bad
-        isRunning(render?.status) -> "Renderizando ${render!!.progress.toInt()}%" to Ink.Cyan
         else -> "Não renderizado" to Ink.Tertiary
     }
 
@@ -185,7 +199,7 @@ fun ClipScreen(id: String, o: Overview) {
     var posts by remember { mutableStateOf<List<Post>>(emptyList()) }
     var problem by remember { mutableStateOf<String?>(null) }
     suspend fun load() { app.attempt({ problem = it }) { posts = api.postsOf(id); loaded = api.clip(id); problem = null } }
-    WhileVisible(id, 10_000) { load() }
+    WhileVisible(id, if (isRunning(loaded?.render?.status)) 3_000 else 10_000) { load() }
 
     val clip = loaded ?: o.recent?.find { it.id == id }
     if (clip == null) { DetailFrame(LocalLight.current.value, null) { Loading(problem) { app.act { load() } } }; return }
@@ -213,11 +227,11 @@ fun ClipScreen(id: String, o: Overview) {
         RoundButton(Icons.Star, if (clip.favorite) "Tirar dos favoritos" else "Favoritar", tint = if (clip.favorite) Ink.Warn else Ink.Primary, floating = true) {
             app.act(if (clip.favorite) "Tirado dos favoritos" else "Adicionado aos favoritos") { loaded = clip.copy(favorite = api.setFavorite(clip.id, !clip.favorite).favorite) }
         }
-    }) {
-        PlayerPane(player, clip.thumbnailKey, Modifier.fillMaxWidth(0.72f).widthIn(max = 420.dp).aspectRatio(9f / 16f).shared("clip-${clip.id}", Shapes.Pane))
+    }, media = { PlayerPane(player, clip.thumbnailKey, it.shared("clip-${clip.id}", Shapes.Pane)) }) {
         if (file == null) Text("Tocando o vídeo original. Este clipe ainda não foi renderizado.", style = Type.Footnote, color = Ink.Secondary)
         val (word, color) = clip.standing
         Heading(clip.title.ifBlank { "Clipe sem título" }, listOf(clip.projectName, clock(clip.durationSec)).filter { it.isNotBlank() }.joinToString(" · ")) { Tag(word, color) }
+        if (loaded != null) ClipToolsPanel(clip, { loaded = it }) { player?.exo?.pause() }
         PostsPanel(posts)
         if (clip.score != null || clip.reason.isNotBlank()) Panel("Por que este momento") {
             clip.score?.let { score ->

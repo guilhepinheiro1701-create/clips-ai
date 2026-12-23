@@ -38,19 +38,24 @@ fun CalendarScreen(o: Overview) {
             )
         }
         if (o.posts == null) { Loading(o.problem) { app.act { app.refresh() } }; return@Column }
-        Column(Modifier.glass().padding(12.dp)) {
+        val theMonth = @Composable { Column(Modifier.glass().padding(if (isWide()) 8.dp else 12.dp)) {
             MonthHeader(month) { month = it; day = if (it == YearMonth.now()) LocalDate.now() else it.atDay(1) }
             val marks = remember(days) { days.mapValues { (_, posts) -> posts.map { it.color } } }
             MonthGrid(month, day, marks) { day = it }
-        }
-        AnimatedContent(day, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "day") { shown ->
+        } }
+        val theDay = @Composable { AnimatedContent(day, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "day") { shown ->
             val posts = days[shown].orEmpty()
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionTitle(when (shown) { LocalDate.now() -> "Hoje"; LocalDate.now().plusDays(1) -> "Amanhã"; else -> shown.format(ptBr("EEEE, d 'de' MMMM")) })
                 if (posts.isEmpty()) Text("Nenhum post neste dia.", Modifier.padding(horizontal = 20.dp), color = Ink.Tertiary)
                 else Column(Modifier.fillMaxWidth().glass().padding(vertical = 8.dp, horizontal = 18.dp)) { posts.forEach { PostRow(it) } }
             }
-        }
+        } }
+        // Side by side when there is width for both: the month stays in view while the days go by.
+        if (isWide()) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
+            Box(Modifier.weight(1f)) { theMonth() }
+            Box(Modifier.weight(1.1f).offset(y = (-14).dp)) { theDay() }
+        } else { theMonth(); theDay() }
     }
 }
 
@@ -96,6 +101,9 @@ private fun ColumnScope.PostSheet(snapshot: Post) {
         sheets.confirm("Postar agora?", "Tentar de novo posta no ${platformName(post.platform)} na hora, não no horário antigo.", "Postar agora") {
             app.act("Postando de novo") { api.changePost(post.id, "retry") }
         }
+    }
+    if (post.kind == PostKind.Failed) GlassButton("Tentar em outro horário", Modifier.fillMaxWidth(), icon = Icons.Clock) {
+        sheets.pickTime("Quando postar?", "Agendar") { at -> app.act("Agendado de novo") { api.retryPost(post.id, at.toString()) } }
     }
     post.clipId?.let { clip -> GlassButton("Ver o clipe", Modifier.fillMaxWidth(), icon = Icons.Film) { sheets.hide(); sheets.goTo("clip/$clip") } }
     if (post.kind == PostKind.Scheduled) GlassButton("Cancelar este post", Modifier.fillMaxWidth(), Look.Danger, Icons.Trash) {

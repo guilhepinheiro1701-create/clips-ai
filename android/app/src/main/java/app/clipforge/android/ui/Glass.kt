@@ -45,9 +45,9 @@ val LocalLight = staticCompositionLocalOf<MutableState<Accent>> { error("No ligh
 
 /** A screen, in its own colour. */
 @Composable
-fun Lit(accent: Accent, content: @Composable () -> Unit) {
+fun Lit(accent: Accent, on: Boolean = true, content: @Composable () -> Unit) {
     val light = LocalLight.current
-    LaunchedEffect(accent) { light.value = accent }
+    LaunchedEffect(accent, on) { if (on) light.value = accent }
     CompositionLocalProvider(LocalAccent provides accent, content = content)
 }
 

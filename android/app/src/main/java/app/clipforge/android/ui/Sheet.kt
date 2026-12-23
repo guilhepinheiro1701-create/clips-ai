@@ -117,7 +117,7 @@ fun SheetLayer(host: SheetHost, backdrop: HazeState) {
         )
         Column(
             Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.statusBars).padding(top = 24.dp)
+                .windowInsetsPadding(WindowInsets.statusBars).padding(top = if (isWide()) 6.dp else 24.dp)
                 .onSizeChanged { height = it.height.coerceAtLeast(1) }
                 .offset { IntOffset(0, (away.value * height).roundToInt()) }
                 .floatingGlass(backdrop, RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp))

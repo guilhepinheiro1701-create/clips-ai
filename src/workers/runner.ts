@@ -124,6 +124,8 @@ async function runProcessingJob(jobId: string): Promise<void> {
       if (project) {
         await notificationService.notify({
           userId: project.userId,
+          kind: 'project',
+          data: { clipTitle: project.name, clipId: result.clipId },
           level: NotificationLevel.SUCCESS,
           title: result.kind === 'extend' ? 'Clip extended' : 'Clip added from the stream',
           body: `"${project.name}"${result.fetched ? ': the extra part of the stream was downloaded.' : '.'}`,
@@ -222,6 +224,8 @@ async function runProcessingJob(jobId: string): Promise<void> {
       if (project) {
         await notificationService.notify({
           userId: project.userId,
+          kind: 'project_failed',
+          data: { clipTitle: project.name },
           level: NotificationLevel.ERROR,
           title: 'Processing failed',
           body: `"${project.name}": ${appError.message}`,
@@ -289,6 +293,8 @@ async function runRenderJob(renderJobId: string): Promise<void> {
 
     await notificationService.notify({
       userId: job.clip.project.userId,
+      kind: 'render',
+      data: { clipId: job.clipId, clipTitle: job.clip.title, thumbnailKey: job.clip.thumbnailKey },
       level: NotificationLevel.SUCCESS,
       title: 'Render complete',
       body: `"${job.clip.title}" is ready to export.`,
@@ -333,6 +339,8 @@ async function runRenderJob(renderJobId: string): Promise<void> {
 
       await notificationService.notify({
         userId: job.clip.project.userId,
+        kind: 'render_failed',
+        data: { clipId: job.clipId, clipTitle: job.clip.title, thumbnailKey: job.clip.thumbnailKey },
         level: NotificationLevel.ERROR,
         title: 'Render failed',
         body: `"${job.clip.title}": ${appError.message}`,

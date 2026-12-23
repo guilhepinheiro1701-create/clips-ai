@@ -45,12 +45,15 @@ export function AppShell({
   user,
   capabilities,
   canSignOut,
+  embedded = false,
   children,
 }: {
   user: ShellUser;
   capabilities: Capabilities;
   /** False with SINGLE_USER: there is no session to leave. */
   canSignOut: boolean;
+  /** Inside the phone app: no header, sidebar or command palette of our own. */
+  embedded?: boolean;
   children: React.ReactNode;
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -111,9 +114,9 @@ export function AppShell({
     <PageCommandsProvider>
     <div className="min-h-dvh bg-background">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-border bg-surface lg:block">
+      {!embedded && <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-border bg-surface lg:block">
         {sidebar}
-      </aside>
+      </aside>}
 
       {/* Mobile drawer */}
       <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
@@ -123,8 +126,8 @@ export function AppShell({
         </SheetContent>
       </Sheet>
 
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur-md sm:px-6">
+      <div className={embedded ? undefined : 'lg:pl-64'}>
+        {!embedded && <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur-md sm:px-6">
           <Button
             variant="ghost"
             size="icon"
@@ -188,13 +191,13 @@ export function AppShell({
               )}
             </DropdownMenuContent>
           </DropdownMenu>
-        </header>
+        </header>}
 
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onSignOut={canSignOut ? () => void signOut() : undefined} />
 
         {/* One container for every page, so content lines up from screen to
             screen instead of each page choosing its own width and gutter. */}
-        <main className="min-h-[calc(100dvh-3.5rem)] px-4 py-6 sm:px-6 lg:px-8">
+        <main className={embedded ? 'min-h-dvh px-3 py-4' : 'min-h-[calc(100dvh-3.5rem)] px-4 py-6 sm:px-6 lg:px-8'}>
           <div className="mx-auto w-full max-w-[88rem]">
             {/* Not in the editor: it is a workspace where every row of pixels
                 is doing something, and a standing advisory pushes the timeline
