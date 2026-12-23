@@ -10,12 +10,15 @@ export type { MediaDto };
 
 export function useMediaLibrary() {
   const [items, setItems] = useState<MediaDto[]>([]);
+  const [loaded, setLoaded] = useState(false);
 
   const reload = useCallback(async () => {
     try {
       setItems((await api.get<{ media: MediaDto[] }>('/api/media')).media);
     } catch {
       // An empty library; importing still works and says what went wrong.
+    } finally {
+      setLoaded(true);
     }
   }, []);
   useEffect(() => void reload(), [reload]);
@@ -57,6 +60,6 @@ export function useMediaLibrary() {
     [items],
   );
 
-  return { items, media, upload, importLink, remove, reload };
+  return { items, loaded, media, upload, importLink, remove, reload };
 }
 export type MediaLibrary = ReturnType<typeof useMediaLibrary>;

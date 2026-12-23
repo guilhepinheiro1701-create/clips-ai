@@ -11,8 +11,9 @@
  */
 import { useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { Loader2, Upload } from 'lucide-react';
+import { Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { cn } from '@/lib/utils';
 
 /** The app's mark: a purple rounded square with "Pr", as Premiere's icon reads. */
@@ -21,7 +22,7 @@ export function PremiereMark({ className }: { className?: string }) {
     <span
       aria-hidden
       className={cn(
-        'inline-grid size-4 shrink-0 place-items-center rounded-[3px] border border-[#9999ff] bg-[#00005b] text-[8px] font-bold leading-none text-[#9999ff]',
+        'inline-grid size-4 shrink-0 place-items-center rounded-[4px] border border-[#9999ff] bg-[#00005b] text-[8px] font-bold leading-none text-[#9999ff]',
         className,
       )}
     >
@@ -58,7 +59,7 @@ export function PremiereButton({
 
   const importXml = async (file: File) => {
     setImporting(true);
-    const id = toast.loading('Reading the edit from Premiere Pro…');
+    const id = toast.loading('Lendo a edição do Premiere Pro…');
     try {
       const res = await fetch(`/api/clips/${clipId}/timeline`, {
         method: 'POST',
@@ -68,10 +69,10 @@ export function PremiereButton({
       const body = (await res.json().catch(() => null)) as
         | { error?: { message?: string }; summary?: { cuts: number; zoomKeys: number; durationSec: number } }
         | null;
-      if (!res.ok || !body?.summary) throw new Error(body?.error?.message ?? `The edit could not be read (${res.status}).`);
+      if (!res.ok || !body?.summary) throw new Error(body?.error?.message ?? `Não deu para ler a edição (${res.status}).`);
       const { cuts, zoomKeys, durationSec } = body.summary;
       toast.success(
-        `Clip updated from Premiere: ${durationSec.toFixed(1)}s, ${cuts} cut${cuts === 1 ? '' : 's'}${zoomKeys ? `, ${zoomKeys} zoom keyframes` : ''}. The AI learns from this edit.`,
+        `Clipe atualizado pelo Premiere: ${durationSec.toFixed(1)} s, ${cuts} ${cuts === 1 ? 'corte' : 'cortes'}${zoomKeys ? `, ${zoomKeys} pontos de zoom` : ''}. A IA aprende com esta edição.`,
         { id },
       );
       onImported?.();
@@ -85,12 +86,12 @@ export function PremiereButton({
 
   const download = async () => {
     setBusy(true);
-    const id = toast.loading('Building the Premiere Pro package (layers, captions)…');
+    const id = toast.loading('Montando o pacote do Premiere Pro (camadas, legendas)…');
     try {
       const res = await fetch(`/api/clips/${clipId}/timeline?format=package`);
       if (!res.ok) {
         const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-        throw new Error(body?.error?.message ?? `The package could not be built (${res.status}).`);
+        throw new Error(body?.error?.message ?? `Não deu para montar o pacote (${res.status}).`);
       }
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
@@ -101,7 +102,7 @@ export function PremiereButton({
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      toast.success('Unzip it and open the .xml in Premiere Pro (File > Import).', { id });
+      toast.success('Descompacte e abra o .xml no Premiere Pro (Arquivo > Importar).', { id });
     } catch (err) {
       toast.error((err as Error).message, { id });
     } finally {
@@ -113,25 +114,25 @@ export function PremiereButton({
     <div className={cn('flex gap-1', className)}>
       <Button
         size={size}
-        variant="outline"
-        className="flex-1 gap-1.5 border-[#9999ff]/40 hover:border-[#9999ff]/80"
+        variant="secondary"
+        className="min-w-0 flex-1"
         disabled={busy}
         onClick={() => void download()}
-        title="Download a layered timeline for Premiere Pro"
+        title="Baixar a linha do tempo em camadas para o Premiere Pro"
       >
-        {busy ? <Loader2 className="size-3.5 animate-spin" /> : <PremiereMark />}
+        {busy ? <Spinner className="size-4" /> : <PremiereMark />}
         {label}
       </Button>
       <Button
         size={size === 'sm' ? 'icon-sm' : 'icon'}
-        variant="outline"
-        className="border-[#9999ff]/40 hover:border-[#9999ff]/80"
+        variant="secondary"
+        className="shrink-0"
         disabled={importing}
         onClick={() => input.current?.click()}
-        title="Import the edit back: in Premiere, File > Export > Final Cut Pro XML, then pick that file"
-        aria-label="Import the edit from Premiere Pro"
+        title="Trazer a edição de volta: no Premiere, Arquivo > Exportar > Final Cut Pro XML, e escolha esse arquivo"
+        aria-label="Importar a edição do Premiere Pro"
       >
-        {importing ? <Loader2 className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+        {importing ? <Spinner className="size-4" /> : <Upload />}
       </Button>
       <input
         ref={input}

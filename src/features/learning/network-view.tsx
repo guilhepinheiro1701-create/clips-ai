@@ -9,9 +9,13 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Maximize2, Minimize2, RotateCcw } from 'lucide-react';
+import { Slide } from '@/components/glass/controls';
 import { Button } from '@/components/ui/button';
-import { Slider } from '@/components/ui/slider';
 import { cn } from '@/lib/utils';
+import { factorWord } from '@/lib/words';
+
+/** 1.25 → "1,25×" */
+export const times = (v: number) => `${v.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`;
 
 export interface NetFactor {
   key: string;
@@ -54,7 +58,7 @@ function layout(factors: NetFactor[], examples: NetExample[]): { nodes: Node3[];
       y: Math.sin(a) * ring,
       z: Math.cos(a) * ring,
       r: 0.035 + 0.03 * f.value,
-      label: f.label,
+      label: factorWord(f.key),
       tone: f.value > 1.05 ? 'up' : f.value < 0.95 ? 'down' : 'flat',
     });
     edges.push([`f:${f.key}`, 'out', f.value]);
@@ -70,7 +74,7 @@ function layout(factors: NetFactor[], examples: NetExample[]): { nodes: Node3[];
       y: Math.sin(a) * 0.55,
       z: Math.cos(a) * 0.55,
       r: 0.045,
-      label: e.title ?? (e.label === 'avoid' ? 'Avoid' : 'Want'),
+      label: e.title ?? (e.label === 'avoid' ? 'Evitar' : 'Quero'),
       tone: e.label === 'avoid' ? 'avoid' : 'want',
     });
     const ratings = (e.factors && typeof e.factors === 'object' ? e.factors : {}) as Record<string, number>;
@@ -80,7 +84,7 @@ function layout(factors: NetFactor[], examples: NetExample[]): { nodes: Node3[];
     }
     edges.push([`e:${e.id}`, 'out', 1]);
   });
-  nodes.push({ id: 'out', kind: 'output', x: 1.2, y: 0, z: 0, r: 0.09, label: 'Score', tone: 'out' });
+  nodes.push({ id: 'out', kind: 'output', x: 1.2, y: 0, z: 0, r: 0.09, label: 'Nota', tone: 'out' });
   return { nodes, edges };
 }
 
@@ -97,10 +101,10 @@ function themeColors(host: HTMLElement) {
   return {
     fg: probe('text-foreground'),
     muted: probe('text-muted-foreground'),
-    up: probe('text-emerald-500'),
-    down: probe('text-rose-500'),
-    want: probe('text-sky-500'),
-    avoid: probe('text-amber-500'),
+    up: probe('text-success'),
+    down: probe('text-destructive'),
+    want: probe('text-tint'),
+    avoid: probe('text-warning'),
   };
 }
 
@@ -108,10 +112,14 @@ export function NetworkView({
   factors,
   examples,
   onSetNeuron,
+  onSaveNeuron,
 }: {
   factors: NetFactor[];
   examples: NetExample[];
-  onSetNeuron: (factor: string, value: number | null) => void;
+  /** While the slider moves. */
+  onSetNeuron: (factor: string, value: number) => void;
+  /** When it is let go; null goes back to what was learned. */
+  onSaveNeuron: (factor: string, value: number | null) => void;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -121,6 +129,8 @@ export function NetworkView({
   const [full, setFull] = useState(false);
   const net = useRef(layout(factors, examples));
   net.current = layout(factors, examples);
+
+  const palette = useRef<ReturnType<typeof themeColors> | null>(null);
 
   const draw = useCallback(() => {
     const c = canvas.current;
@@ -137,7 +147,7 @@ export function NetworkView({
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    const colors = themeColors(host);
+    const colors = (palette.current ??= themeColors(host));
     const { yaw, pitch } = view.current;
     const scale = Math.min(w, h) * 0.38;
     const project = (n: { x: number; y: number; z: number }) => {
@@ -183,7 +193,7 @@ export function NetworkView({
       }
       ctx.globalAlpha = 0.85;
       ctx.fillStyle = colors.muted;
-      ctx.font = `${Math.round(10 + 2 * p)}px ui-sans-serif, system-ui`;
+      ctx.font = `${Math.round(10 + 2 * p)}px Inter, system-ui, sans-serif`;
       ctx.fillText(node.label.slice(0, 26), sx + sr + 4, sy + 4);
       projected.current.push({ node, sx, sy, sr });
     }
@@ -218,7 +228,7 @@ export function NetworkView({
   const factor = selected ? factors.find((f) => `f:${f.key}` === selected) : null;
 
   return (
-    <div ref={wrap} className={cn('relative overflow-hidden rounded-lg border bg-background', full ? 'h-screen w-screen' : 'h-[420px]')}>
+    <div ref={wrap} className={cn('relative overflow-hidden', full ? 'h-screen w-screen bg-background' : 'h-[420px] rounded-xl bg-black/25')}>
       <canvas
         ref={canvas}
         className="h-full w-full cursor-grab touch-none active:cursor-grabbing"
@@ -239,43 +249,16 @@ export function NetworkView({
           else view.current.auto = false;
         }}
       />
-      <div className="absolute top-2 right-2 flex gap-1">
-        <Button size="icon" variant="ghost" title="Spin" onClick={() => (view.current.auto = !view.current.auto)}>
-          <RotateCcw className="size-4" />
-        </Button>
-        <Button
-          size="icon"
-          variant="ghost"
-          title={full ? 'Exit full screen' : 'Full screen'}
-          onClick={() => (full ? void document.exitFullscreen() : void wrap.current?.requestFullscreen())}
-        >
-          {full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-        </Button>
-      </div>
-      <div className="pointer-events-none absolute bottom-2 left-3 text-xs text-muted-foreground">
-        Left: factors (input neurons) · middle: your examples · right: the score. Green weighs more, red less. Drag to turn, click a
-        factor to edit it.
+      <div className="absolute right-3 top-3 flex gap-2">
+        <Button size="icon-sm" variant="secondary" aria-label="Girar" onClick={() => (view.current.auto = !view.current.auto)}><RotateCcw /></Button>
+        <Button size="icon-sm" variant="secondary" aria-label={full ? 'Sair da tela cheia' : 'Tela cheia'} onClick={() => (full ? void document.exitFullscreen() : void wrap.current?.requestFullscreen())}>{full ? <Minimize2 /> : <Maximize2 />}</Button>
       </div>
       {factor && (
-        <div className="absolute top-2 left-2 w-72 space-y-3 rounded-md border bg-popover p-3 shadow-md">
-          <div className="flex items-baseline justify-between">
-            <span className="font-medium">{factor.label}</span>
-            <span className="font-mono text-sm">x{factor.value.toFixed(2)}</span>
-          </div>
-          <Slider
-            min={25}
-            max={250}
-            step={5}
-            value={[Math.round(factor.value * 100)]}
-            onValueChange={([v]) => onSetNeuron(factor.key, v / 100)}
-          />
-          <div className="flex items-center justify-between text-xs text-muted-foreground">
-            <span>Learned: x{factor.learned.toFixed(2)}</span>
-            {factor.manual && (
-              <Button size="sm" variant="ghost" onClick={() => onSetNeuron(factor.key, null)}>
-                Back to learned
-              </Button>
-            )}
+        <div className="glass-float absolute left-3 top-3 w-[min(280px,calc(100%-110px))] rounded-2xl p-4">
+          <Slide label={factorWord(factor.key)} value={Math.round(factor.value * 100)} min={25} max={250} step={5} format={(v) => times(v / 100)} onChange={(v) => onSetNeuron(factor.key, v / 100)} onCommit={(v) => onSaveNeuron(factor.key, v / 100)} />
+          <div className="mt-3 flex min-h-9 items-center justify-between gap-2 text-[13px] text-muted-foreground">
+            <span>Aprendido: {times(factor.learned)}</span>
+            {factor.manual && <Button size="sm" variant="ghost" onClick={() => onSaveNeuron(factor.key, null)}>Voltar</Button>}
           </div>
         </div>
       )}

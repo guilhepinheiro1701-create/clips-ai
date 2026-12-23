@@ -5,17 +5,15 @@
  * reel for YouTube, or a "best of the stream" Short.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowDown, ArrowUp, Download, Film, Loader2, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Film, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Gem, Labelled, Ring, Row, Segments } from '@/components/glass';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Progress } from '@/components/ui/progress';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { useAsync } from '@/hooks/use-async';
 import { api } from '@/lib/client/api';
-import { formatBytes, formatTimecode } from '@/lib/utils';
+import { cn, formatBytes, formatTimecode } from '@/lib/utils';
 import type { ClipDto } from '@/services/clips';
 
 interface MontageDto {
@@ -62,32 +60,11 @@ export function MontagePanel({ projectId, clips }: { projectId: string; clips: C
 
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="h-8 gap-1.5 text-xs"
-        onClick={() => setOpen(true)}
-        title={ready.length < 2 ? 'Render at least two clips to join them into a montage.' : undefined}
-      >
-        <Film className="size-3.5" />
-        Montage
-      </Button>
-      <MontageDialog
-        open={open}
-        onOpenChange={setOpen}
-        projectId={projectId}
-        clips={clips}
-        onCreated={() => {
-          setOpen(false);
-          void load();
-        }}
-      />
+      <Button variant="outline" size="sm" onClick={() => setOpen(true)} title={ready.length < 2 ? 'Renderize pelo menos dois clipes para juntar.' : undefined}><Film /> Compilação</Button>
+      <MontageDialog open={open} onOpenChange={setOpen} projectId={projectId} clips={clips} onCreated={() => { setOpen(false); void load(); }} />
       {montages.length > 0 && (
-        <div className="basis-full space-y-2">
-          {montages.map((m) => (
-            <MontageRow key={m.id} montage={m} onDeleted={() => setMontages((prev) => prev.filter((x) => x.id !== m.id))} />
-          ))}
+        <div className="glass basis-full p-2">
+          {montages.map((m) => <MontageRow key={m.id} montage={m} onDeleted={() => setMontages((prev) => prev.filter((x) => x.id !== m.id))} />)}
         </div>
       )}
     </>
@@ -101,38 +78,21 @@ function MontageRow({ montage, onDeleted }: { montage: MontageDto; onDeleted: ()
   });
   const busy = montage.status === 'PENDING' || montage.status === 'RUNNING';
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3">
-      <Film className="size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium">{montage.name}</p>
-        <p className="text-xs text-muted-foreground">
-          {montage.clipIds.length} clips · {montage.aspectRatio} · {montage.transition === 'fade' ? 'crossfades' : 'straight cuts'}
-          {montage.status === 'COMPLETED' && ` · ${formatTimecode(montage.durationSec, 0)} · ${formatBytes(montage.sizeBytes)}`}
-        </p>
-        {busy && <Progress value={montage.progress} className="mt-2 h-1.5" />}
-        {montage.status === 'FAILED' && <p className="mt-1 text-xs text-destructive">{montage.errorMessage ?? 'Failed.'}</p>}
-      </div>
-      {busy && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-      {montage.status === 'COMPLETED' && montage.url && (
-        <Button asChild size="sm" variant="secondary" className="h-8 gap-1.5 text-xs">
-          <a href={montage.url} download={`${montage.name}.mp4`}>
-            <Download className="size-3.5" />
-            Download
-          </a>
-        </Button>
-      )}
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className="size-8"
-        aria-label="Delete montage"
-        disabled={remove.pending || busy}
-        onClick={() => void remove.run()}
-      >
-        <Trash2 className="size-3.5" />
-      </Button>
-    </div>
+    <Row
+      lead={busy ? <Ring value={montage.progress / 100} size={44} width={4}>{Math.round(montage.progress)}%</Ring> : <Gem icon={Film} size={40} />}
+      title={montage.name}
+      detail={
+        montage.status === 'FAILED'
+          ? <span className="text-destructive">{montage.errorMessage ?? 'Falhou'}</span>
+          : `${montage.clipIds.length} clipes · ${montage.aspectRatio} · ${montage.transition === 'fade' ? 'transição suave' : 'corte seco'}${montage.status === 'COMPLETED' ? ` · ${formatTimecode(montage.durationSec, 0)} · ${formatBytes(montage.sizeBytes)}` : ''}`
+      }
+      trail={
+        <span className="flex shrink-0 items-center gap-1.5">
+          {montage.status === 'COMPLETED' && montage.url && <Button asChild size="icon-sm" variant="secondary" aria-label="Baixar"><a href={montage.url} download={`${montage.name}.mp4`}><Download /></a></Button>}
+          <Button size="icon-sm" variant="ghost" aria-label="Apagar compilação" disabled={remove.pending || busy} onClick={() => void remove.run()}><Trash2 /></Button>
+        </span>
+      }
+    />
   );
 }
 
@@ -178,7 +138,7 @@ function MontageDialog({
 
   const create = useAsync(async () => {
     await api.post(`/api/projects/${projectId}/montages`, { clipIds: chosen, transition, name: name.trim() || undefined });
-    toast.success('Making the montage — it appears above the clips when it is ready.');
+    toast.success('Juntando os clipes. O vídeo aparece aqui quando ficar pronto.');
     onCreated();
   });
 
@@ -186,73 +146,42 @@ function MontageDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Make a montage</DialogTitle>
-          <DialogDescription>
-            Joins rendered clips into one video, exactly as they were exported — captions, framing and music included.
-          </DialogDescription>
+          <DialogTitle>Juntar clipes</DialogTitle>
+          <DialogDescription>Vira um vídeo só, igual aos renders: legenda, enquadramento e música.</DialogDescription>
         </DialogHeader>
-
-        <div className="max-h-[45vh] space-y-1 overflow-y-auto pr-1">
+        <div className="well max-h-[40vh] overflow-y-auto p-1.5">
           {order.map((id, i) => {
             const clip = byId.get(id);
             if (!clip) return null;
             const ok = rendered(clip);
             return (
-              <div key={id} className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-accent/40">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-primary"
-                  aria-label={`Include ${clip.title}`}
-                  checked={picked.has(id)}
-                  disabled={!ok}
-                  onChange={(e) =>
-                    setPicked((prev) => {
-                      const next = new Set(prev);
-                      if (e.target.checked) next.add(id);
-                      else next.delete(id);
-                      return next;
-                    })
-                  }
-                />
-                <span className={`min-w-0 flex-1 truncate text-sm ${ok ? '' : 'text-muted-foreground'}`}>
-                  {clip.title}
-                  {!ok && <span className="ml-1 text-xs">(not rendered)</span>}
-                </span>
-                <span className="text-xs tabular-nums text-muted-foreground">{formatTimecode(clip.durationSec, 0)}</span>
-                <Button type="button" size="icon" variant="ghost" className="size-7" aria-label="Move up" disabled={i === 0} onClick={() => move(id, -1)}>
-                  <ArrowUp className="size-3.5" />
-                </Button>
-                <Button type="button" size="icon" variant="ghost" className="size-7" aria-label="Move down" disabled={i === order.length - 1} onClick={() => move(id, 1)}>
-                  <ArrowDown className="size-3.5" />
-                </Button>
+              <div key={id} className="flex items-center gap-1 rounded-lg py-0.5 pl-3 pr-1 hover:bg-foreground/[0.05]">
+                <label className={cn('flex min-h-10 min-w-0 flex-1 items-center gap-3', ok ? 'cursor-pointer' : 'text-foreground/50')}>
+                  <input
+                    type="checkbox" className="size-[18px] accent-[oklch(0.74_0.15_var(--hue))]" checked={picked.has(id)} disabled={!ok}
+                    onChange={(e) =>
+                      setPicked((prev) => {
+                        const next = new Set(prev);
+                        if (e.target.checked) next.add(id);
+                        else next.delete(id);
+                        return next;
+                      })
+                    }
+                  />
+                  <span className="min-w-0 flex-1 truncate text-[15px]">{clip.title}</span>
+                  <span className="text-[13px] tabular-nums text-muted-foreground">{ok ? formatTimecode(clip.durationSec, 0) : 'sem render'}</span>
+                </label>
+                <Button size="icon-sm" variant="ghost" aria-label="Subir" disabled={i === 0} onClick={() => move(id, -1)}><ArrowUp /></Button>
+                <Button size="icon-sm" variant="ghost" aria-label="Descer" disabled={i === order.length - 1} onClick={() => move(id, 1)}><ArrowDown /></Button>
               </div>
             );
           })}
         </div>
-
-        <div className="space-y-3">
-          <div className="space-y-1.5">
-            <Label htmlFor="montage-name">Name</Label>
-            <Input id="montage-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={`Montage of ${chosen.length} clips`} maxLength={120} />
-          </div>
-          <ToggleGroup type="single" variant="outline" size="sm" value={transition} onValueChange={(v) => v && setTransition(v as 'fade' | 'cut')}>
-            <ToggleGroupItem value="fade" className="px-3 text-xs">
-              Crossfade
-            </ToggleGroupItem>
-            <ToggleGroupItem value="cut" className="px-3 text-xs">
-              Straight cut
-            </ToggleGroupItem>
-          </ToggleGroup>
-        </div>
-
-        <DialogFooter className="items-center gap-2 sm:justify-between">
-          <span className="text-xs text-muted-foreground">
-            {chosen.length} clips · about {formatTimecode(Math.max(0, total), 0)}
-          </span>
-          <Button type="button" loading={create.pending} disabled={chosen.length < 2} onClick={() => void create.run()}>
-            Make montage
-          </Button>
-        </DialogFooter>
+        <Labelled label="Nome" htmlFor="montage-name"><Input id="montage-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={`Compilação de ${chosen.length} clipes`} maxLength={120} /></Labelled>
+        <Segments label="Transição" value={transition} onChange={setTransition} className="sm:w-full [&>button]:flex-1" options={[{ value: 'fade', label: 'Transição suave' }, { value: 'cut', label: 'Corte seco' }]} />
+        <Button size="lg" loading={create.pending} disabled={chosen.length < 2} onClick={() => void create.run()}>
+          Juntar {chosen.length} clipes, {formatTimecode(Math.max(0, total), 0)}
+        </Button>
       </DialogContent>
     </Dialog>
   );

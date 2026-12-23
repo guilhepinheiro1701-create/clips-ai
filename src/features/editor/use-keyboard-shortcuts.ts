@@ -102,12 +102,12 @@ export function useKeyboardShortcuts(handlers: ShortcutHandlers, enabled = true)
 }
 
 export const SHORTCUTS = [
-  { keys: ['Space'], label: 'Play / pause' },
-  { keys: ['←'], label: 'Previous caption' },
-  { keys: ['→'], label: 'Next caption' },
-  { keys: ['S'], label: 'Split caption at playhead' },
-  { keys: ['Delete'], label: 'Delete selected caption' },
-  { keys: ['Ctrl', 'Z'], label: 'Undo' },
-  { keys: ['Ctrl', 'Shift', 'Z'], label: 'Redo' },
-  { keys: ['Ctrl', 'S'], label: 'Save' },
+  { keys: ['Espaço'], label: 'Tocar ou pausar' },
+  { keys: ['←'], label: 'Fala anterior' },
+  { keys: ['→'], label: 'Próxima fala' },
+  { keys: ['S'], label: 'Dividir a fala aqui' },
+  { keys: ['Delete'], label: 'Apagar a fala escolhida' },
+  { keys: ['Ctrl', 'Z'], label: 'Desfazer' },
+  { keys: ['Ctrl', 'Shift', 'Z'], label: 'Refazer' },
+  { keys: ['Ctrl', 'S'], label: 'Salvar' },
 ] as const;

@@ -1,419 +1,211 @@
 'use client';
 
 /**
- * Aprendizado: learning presets. Each preset collects examples of the clips
- * the owner wants (or wants to avoid) — links to shorts or long videos, or
- * text — and the AI turns them into "neurons": one multiplier per score
- * factor, used when a project picks the preset. See services/learning.ts.
+ * Aprendizado: presets the AI learns the owner's taste from. Each collects
+ * examples to follow or avoid (links, files, text); the AI turns them into
+ * "neurons", one multiplier per score factor. See services/learning.ts.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { Brain, FileVideo, Link2, Plus, RefreshCw, Sparkles, Trash2, Type } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Slider } from '@/components/ui/slider';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { PageHeader } from '@/components/common/page-header';
-import { EmptyState } from '@/components/common/empty-state';
+import { Brain, FileVideo, Link2, Plus, RefreshCw, Trash2, Type } from 'lucide-react';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
-import { AnimatedNumber } from '@/components/ui/animated-number';
+import { EmptyState } from '@/components/common/empty-state';
+import { ErrorState } from '@/components/common/error-state';
+import { PageHeader } from '@/components/common/page-header';
+import { Gem, Labelled, Panel, Row, Segments, Status } from '@/components/glass';
+import { Slide } from '@/components/glass/controls';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input, Textarea } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
-import { api } from '@/lib/client/api';
 import { useAsync } from '@/hooks/use-async';
-import { cn } from '@/lib/utils';
-import { NetworkView, type NetExample, type NetFactor } from './network-view';
-import { ParamsCard } from './params-card';
+import { api, describeError } from '@/lib/client/api';
 import type { PresetParams } from '@/lib/preset-params';
+import { count, factorWord } from '@/lib/words';
+import { NetworkView, times, type NetExample, type NetFactor } from './network-view';
+import { ParamsCard } from './params-card';
 
-interface PresetSummary {
-  id: string;
-  name: string;
-  kind: string;
-  summary: string | null;
-  counts: { want: number; avoid: number; pending: number };
-}
+interface PresetSummary { id: string; name: string; kind: string; summary: string | null; counts: { want: number; avoid: number; pending: number } }
+type Example = NetExample & { type: string; sourceUrl: string | null; excerpt: string | null; error: string | null; createdAt: string };
+interface Preset { id: string; name: string; kind: string; summary: string | null; params: PresetParams; factors: NetFactor[]; examples: Example[] }
 
-interface Preset {
-  id: string;
-  name: string;
-  kind: string;
-  summary: string | null;
-  params: PresetParams;
-  factors: NetFactor[];
-  examples: Array<
-    NetExample & { type: string; sourceUrl: string | null; excerpt: string | null; error: string | null; createdAt: string }
-  >;
-}
-
-const KINDS = [
-  { value: 'shorts', label: 'Shorts' },
-  { value: 'long', label: 'Long videos' },
-  { value: 'any', label: 'Any' },
-];
+const KINDS = [{ value: 'shorts', label: 'Clipes' }, { value: 'long', label: 'Vídeos longos' }, { value: 'any', label: 'Os dois' }];
+const WAITING: Record<string, string> = { pending: 'Na fila', analyzing: 'Aprendendo', uploading: 'Enviando' };
 
 export function LearningView() {
   const [presets, setPresets] = useState<PresetSummary[] | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [newName, setNewName] = useState('');
-  const [newKind, setNewKind] = useState('shorts');
+  const [problem, setProblem] = useState<{ title: string; message: string } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const load = useCallback(async () => {
-    const r = await api.get<{ profiles: PresetSummary[] }>('/api/learning');
-    setPresets(r.profiles);
-    setOpenId((id) => id ?? r.profiles[0]?.id ?? null);
+    try {
+      const r = await api.get<{ profiles: PresetSummary[] }>('/api/learning');
+      setProblem(null);
+      setPresets(r.profiles);
+      setOpen((id) => id ?? r.profiles[0]?.id ?? null);
+    } catch (err) {
+      setProblem(describeError(err));
+    }
   }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useEffect(() => void load(), [load]);
 
-  const create = useAsync(() => api.post<{ profile: { id: string } }>('/api/learning', { name: newName, kind: newKind }), {
-    successMessage: 'Preset created. Add examples to teach it.',
-    onSuccess: (r) => {
-      setNewName('');
-      setOpenId((r as { profile: { id: string } }).profile.id);
-      void load();
-    },
-  });
-
+  if (problem && !presets) return <ErrorState title={problem.title} message={problem.message} onRetry={() => void load()} />;
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Aprendizado"
-        description="Teach ClipForge the clips you want. Each preset learns from your examples and can be chosen for a project."
-      />
-
-      <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
-        <div className="space-y-3">
-          <Card>
-            <CardContent className="space-y-3 pt-6">
-              <Label htmlFor="preset-name">New preset</Label>
-              <Input id="preset-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Funny moments" maxLength={80} />
-              <ToggleGroup type="single" value={newKind} onValueChange={(v) => v && setNewKind(v)} className="w-full">
-                {KINDS.map((k) => (
-                  <ToggleGroupItem key={k.value} value={k.value} className="flex-1 text-xs">
-                    {k.label}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              <Button className="w-full" disabled={!newName.trim() || create.pending} onClick={() => void create.run()}>
-                <Plus className="size-4" />
-                Create
-              </Button>
-            </CardContent>
-          </Card>
-          {presets === null &&
-            [0, 1, 2].map((i) => <Skeleton key={i} className="h-[66px] rounded-lg" />)}
-          {presets?.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => setOpenId(p.id)}
-              aria-current={openId === p.id ? 'true' : undefined}
-              className={cn(
-                'w-full rounded-lg border border-border p-3 text-left transition-colors hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                openId === p.id && 'border-foreground/30 bg-accent',
-              )}
-            >
-              <div className="flex items-center gap-2 font-medium">
-                <span className="grid size-6 shrink-0 place-items-center rounded-md bg-primary/10 text-primary">
-                  <Brain className="size-3.5" />
-                </span>
-                <span className="truncate">{p.name}</span>
-                {p.counts.pending > 0 && <Spinner className="ml-auto size-3.5 text-muted-foreground" aria-label="Learning" />}
-              </div>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                <span>{KINDS.find((k) => k.value === p.kind)?.label}</span>
-                <span aria-hidden>·</span>
-                <span>
-                  <AnimatedNumber value={p.counts.want} className="text-foreground" /> to follow
-                </span>
-                <span aria-hidden>·</span>
-                <span>
-                  <AnimatedNumber value={p.counts.avoid} className="text-foreground" /> to avoid
-                </span>
-              </div>
-            </button>
-          ))}
+    <div className="space-y-7">
+      <PageHeader title="Aprendizado" description="Mostre exemplos do que você gosta. A IA aprende e escolhe os clipes do seu jeito." actions={<Button onClick={() => setAdding(true)}><Plus /> Novo preset</Button>} />
+      {!presets ? <Skeleton className="h-96 rounded-2xl" /> : presets.length === 0 ? (
+        <Panel><EmptyState icon={Brain} title="Ensine o seu gosto" description="Crie um preset e dê exemplos: links, arquivos ou textos de clipes que você quer, e dos que quer evitar." action={<Button size="lg" onClick={() => setAdding(true)}><Plus /> Criar o primeiro</Button>} /></Panel>
+      ) : (
+        <div className="grid items-start gap-7 lg:grid-cols-[300px_minmax(0,1fr)]">
+          <Panel title="Presets" className="space-y-1 p-2.5">
+            {presets.map((p) => (
+              <Row
+                key={p.id} active={open === p.id} onClick={() => setOpen(p.id)} lead={<Gem icon={Brain} size={38} />} title={p.name}
+                detail={`${KINDS.find((k) => k.value === p.kind)?.label ?? p.kind} · ${p.counts.want} a seguir, ${p.counts.avoid} a evitar`}
+                trail={p.counts.pending > 0 ? <Spinner className="size-4" aria-label="Aprendendo" /> : <span />}
+              />
+            ))}
+          </Panel>
+          {open && <PresetPanel key={open} id={open} onChanged={load} onDeleted={() => { setOpen(null); void load(); }} />}
         </div>
-
-        {openId ? (
-          <PresetPanel key={openId} id={openId} onChanged={load} onDeleted={() => { setOpenId(null); void load(); }} />
-        ) : presets?.length === 0 ? (
-          <EmptyState
-            icon={Sparkles}
-            title="Teach ClipForge your taste"
-            description={
-              <>
-                Name a preset on the left, then give it examples: links or files of clips you want more of, and of clips to
-                avoid. The AI rates each one on the same signals clips are scored on and learns how much each should count.
-              </>
-            }
-            className="min-h-[320px]"
-          />
-        ) : null}
-      </div>
+      )}
+      <NewPreset open={adding} onClose={() => setAdding(false)} onCreated={(id) => { setAdding(false); setOpen(id); void load(); }} />
     </div>
+  );
+}
+
+function NewPreset({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState('shorts');
+  const create = useAsync(() => api.post<{ profile: { id: string } }>('/api/learning', { name, kind }), {
+    successMessage: 'Preset criado. Agora dê exemplos.', onSuccess: (r) => { setName(''); onCreated((r as { profile: { id: string } }).profile.id); },
+  });
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader><DialogTitle>Novo preset</DialogTitle><DialogDescription>Um para cada tipo de vídeo que você faz.</DialogDescription></DialogHeader>
+        <form className="space-y-5" onSubmit={(e) => { e.preventDefault(); void create.run(); }}>
+          <Labelled label="Nome" htmlFor="preset-name"><Input id="preset-name" autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder="Momentos engraçados" /></Labelled>
+          <Segments label="Para" className="sm:w-full [&>button]:flex-1" options={KINDS} value={kind} onChange={setKind} />
+          <Button type="submit" size="lg" className="w-full" loading={create.pending} disabled={!name.trim()}>Criar</Button>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 function PresetPanel({ id, onChanged, onDeleted }: { id: string; onChanged: () => void; onDeleted: () => void }) {
   const [preset, setPreset] = useState<Preset | null>(null);
-  const [mode, setMode] = useState<'url' | 'text' | 'file'>('url');
-  const [file, setFile] = useState<File | null>(null);
-  const [label, setLabel] = useState<'want' | 'avoid'>('want');
-  const [url, setUrl] = useState('');
-  const [text, setText] = useState('');
-
+  const [problem, setProblem] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const load = useCallback(async () => {
-    const r = await api.get<{ preset: Preset }>(`/api/learning/${id}`);
-    setPreset(r.preset);
+    try {
+      setPreset((await api.get<{ preset: Preset }>(`/api/learning/${id}`)).preset);
+      setProblem(null);
+    } catch (err) {
+      setProblem(describeError(err).message);
+    }
   }, [id]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useEffect(() => void load(), [load]);
 
   // While examples are being learned, look again every few seconds.
-  const busy = preset?.examples.some((e) => e.status === 'pending' || e.status === 'analyzing' || e.status === 'uploading');
+  const busy = preset?.examples.some((e) => e.status in WAITING);
   useEffect(() => {
     if (!busy) return;
     const t = setInterval(() => void load().then(onChanged), 5000);
     return () => clearInterval(t);
   }, [busy, load, onChanged]);
 
-  const add = useAsync(
-    async () => {
-      if (mode !== 'file') {
-        return api.post(`/api/learning/${id}/examples`, mode === 'url' ? { type: 'url', label, url } : { type: 'text', label, text });
-      }
-      if (!file) throw new Error('Choose a video file.');
-      // The file itself is the body: streamed to the server, not wrapped in a form.
-      const res = await fetch(`/api/learning/${id}/examples/file?name=${encodeURIComponent(file.name)}&label=${label}`, {
-        method: 'POST',
-        headers: { 'content-type': file.type || 'video/mp4' },
-        body: file,
-      });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-        throw new Error(body?.error?.message ?? `Upload failed (${res.status}).`);
-      }
-      setFile(null);
-      return res.json();
-    },
-    {
-      successMessage: 'Added. It is being learned in the background.',
-      onSuccess: () => {
-        setUrl('');
-        setText('');
-        void load();
-        onChanged();
-      },
-    },
-  );
+  const move = (factor: string, value: number) => setPreset((p) => p && { ...p, factors: p.factors.map((f) => (f.key === factor ? { ...f, value, manual: true } : f)) });
+  const saving = useAsync(async (factor: string, value: number | null) => setPreset((await api.patch<{ preset: Preset }>(`/api/learning/${id}`, { overrides: { [factor]: value } })).preset), { onError: () => void load() });
+  const remove = useAsync(() => api.delete(`/api/learning/${id}`), { successMessage: 'Preset apagado', onSuccess: () => { setAsking(false); onDeleted(); } });
 
-  const setNeuron = useCallback(
-    async (factor: string, value: number | null) => {
-      setPreset((p) =>
-        p
-          ? {
-              ...p,
-              factors: p.factors.map((f) =>
-                f.key === factor ? { ...f, value: value ?? f.learned, manual: value !== null } : f,
-              ),
-            }
-          : p,
-      );
-      const r = await api.patch<{ preset: Preset }>(`/api/learning/${id}`, { overrides: { [factor]: value } });
-      setPreset(r.preset);
-    },
-    [id],
-  );
-
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const remove = useAsync(() => api.delete(`/api/learning/${id}`), {
-    successMessage: 'Preset deleted.',
-    onSuccess: () => {
-      setConfirmDelete(false);
-      onDeleted();
-    },
-  });
-
-  if (!preset) return <Skeleton className="h-64 rounded-xl" />;
-
+  if (problem && !preset) return <ErrorState title="O preset não abriu" message={problem} onRetry={() => void load()} />;
+  if (!preset) return <Skeleton className="h-96 rounded-2xl" />;
+  const changed = () => { void load(); onChanged(); };
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardHeader className="flex flex-row items-start justify-between gap-4 pb-4">
-          <div>
-            <CardTitle>{preset.name}</CardTitle>
-            <CardDescription className="mt-1">
-              {preset.summary ?? 'Add a few examples: the AI watches them and writes here what this preset is after.'}
-            </CardDescription>
-          </div>
-          <Button size="icon-sm" variant="ghost" onClick={() => setConfirmDelete(true)} aria-label={`Delete preset ${preset.name}`}>
-            <Trash2 className="size-4" />
-          </Button>
-          <ConfirmDialog
-            open={confirmDelete}
-            onOpenChange={setConfirmDelete}
-            title={`Delete "${preset.name}"?`}
-            description="Its examples and learned weights are removed. Projects that used it keep the clips they already have."
-            confirmLabel="Delete preset"
-            destructive
-            loading={remove.pending}
-            onConfirm={() => void remove.run()}
-          />
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            <ToggleGroup type="single" value={mode} onValueChange={(v) => v && setMode(v as 'url' | 'text' | 'file')}>
-              <ToggleGroupItem value="url" className="text-xs">
-                <Link2 className="size-3.5" /> Link
-              </ToggleGroupItem>
-              <ToggleGroupItem value="file" className="text-xs">
-                <FileVideo className="size-3.5" /> File
-              </ToggleGroupItem>
-              <ToggleGroupItem value="text" className="text-xs">
-                <Type className="size-3.5" /> Text
-              </ToggleGroupItem>
-            </ToggleGroup>
-            <ToggleGroup type="single" value={label} onValueChange={(v) => v && setLabel(v as 'want' | 'avoid')}>
-              <ToggleGroupItem value="want" className="text-xs">
-                I want clips like this
-              </ToggleGroupItem>
-              <ToggleGroupItem value="avoid" className="text-xs">
-                Avoid this
-              </ToggleGroupItem>
-            </ToggleGroup>
-          </div>
-          {mode === 'file' ? (
-            <Input type="file" accept="video/*,audio/*" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-          ) : mode === 'url' ? (
-            <Input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="A short, a clip or a long video (YouTube, TikTok, Twitch, Kick…)"
+    <div className="min-w-0 space-y-7">
+      <Panel title={preset.name} trailing={<Button size="icon-sm" variant="ghost" onClick={() => setAsking(true)} aria-label={`Apagar ${preset.name}`}><Trash2 /></Button>}>
+        <p className="text-[15px] leading-[23px] text-foreground/85">{preset.summary ?? 'Dê alguns exemplos: a IA assiste e escreve aqui o que este preset procura.'}</p>
+      </Panel>
+      <AddExample id={id} onAdded={changed} />
+      <Panel title="Exemplos" trailing={preset.examples.length > 0 && <span className="text-[13px] text-muted-foreground">{count(preset.examples.length, 'exemplo')}</span>} className="space-y-1 p-2.5">
+        {preset.examples.length === 0 && <p className="px-3 py-8 text-center text-[15px] text-muted-foreground">Nenhum exemplo ainda. Quanto mais você der, melhor ele escolhe.</p>}
+        {preset.examples.map((e) => <ExampleRow key={e.id} presetId={id} example={e} onChanged={changed} />)}
+      </Panel>
+      <Panel title="O que pesa na nota" className="space-y-6">
+        <NetworkView factors={preset.factors} examples={preset.examples} onSetNeuron={move} onSaveNeuron={(f, v) => void saving.run(f, v)} />
+        <p className="text-[13px] leading-[18px] text-muted-foreground">À esquerda, o que a IA mede. No meio, os seus exemplos. À direita, a nota. Verde pesa mais, vermelho pesa menos. Arraste para girar e toque num ponto para mudar o peso.</p>
+        <div className="grid gap-x-10 gap-y-6 sm:grid-cols-2">
+          {preset.factors.map((f) => (
+            <Slide
+              key={f.key} label={f.manual ? `${factorWord(f.key)} · manual` : factorWord(f.key)} value={Math.round(f.value * 100)} min={25} max={250} step={5} format={(v) => times(v / 100)}
+              onChange={(v) => move(f.key, v / 100)} onCommit={(v) => void saving.run(f.key, v / 100)}
             />
-          ) : (
-            <textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              rows={4}
-              placeholder="Describe the clips you want, or paste a script or a transcript."
-              className="flex w-full resize-y rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-            />
-          )}
-          <Button
-            disabled={add.pending || (mode === 'file' ? !file : mode === 'url' ? !url.trim() : text.trim().length < 20)}
-            onClick={() => void add.run()}
-          >
-            <Plus className="size-4" />
-            Add example
-          </Button>
-          <p className="text-xs text-muted-foreground">
-            A link is downloaded on this server (audio only, the first 20 minutes), transcribed, and rated by the AI on the same
-            factors clips are scored on. Keep adding over time: the preset keeps learning.
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="pb-4">
-          <CardTitle>Neural network</CardTitle>
-          <CardDescription>
-            Each input neuron is a score factor; its weight is how much it counts in projects that use this preset (x1 = as
-            set in the project). Learned from your examples, and yours to change.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          <NetworkView factors={preset.factors} examples={preset.examples} onSetNeuron={(f, v) => void setNeuron(f, v)} />
-          <div className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
-            {preset.factors.map((f) => (
-              <div key={f.key} className="space-y-1.5">
-                <div className="flex items-center justify-between text-sm">
-                  <span>
-                    {f.label}
-                    {f.manual && <Badge variant="secondary" className="ml-2 text-[10px]">manual</Badge>}
-                  </span>
-                  <AnimatedNumber
-                    value={f.value}
-                    decimals={2}
-                    prefix="×"
-                    className={cn('font-mono text-xs', f.value > 1.05 ? 'text-emerald-500' : f.value < 0.95 ? 'text-rose-500' : 'text-muted-foreground')}
-                  />
-                </div>
-                <Slider min={25} max={250} step={5} value={[Math.round(f.value * 100)]} onValueChange={([v]) => void setNeuron(f.key, v / 100)} />
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-
-      <ParamsCard
-        key={preset.id}
-        presetId={id}
-        kind={preset.kind}
-        params={preset.params ?? {}}
-        onSaved={(params) => setPreset((p) => (p ? { ...p, params } : p))}
-      />
-
-      <Card>
-        <CardHeader className="pb-4">
-          <CardTitle>Examples</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {preset.examples.length === 0 && (
-            <p className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-              No examples yet. Add one above: the more you give it, the better it gets.
-            </p>
-          )}
-          {preset.examples.map((e) => (
-            <ExampleRow key={e.id} presetId={id} example={e} onChanged={() => { void load(); onChanged(); }} />
           ))}
-        </CardContent>
-      </Card>
+        </div>
+      </Panel>
+      <ParamsCard key={preset.id} presetId={id} kind={preset.kind} params={preset.params ?? {}} onSaved={(params) => setPreset((p) => p && { ...p, params })} />
+      <ConfirmDialog
+        open={asking} onOpenChange={setAsking} title={`Apagar “${preset.name}”?`} description="Os exemplos e o que ele aprendeu somem. Os clipes já criados continuam."
+        confirmLabel="Apagar" destructive loading={remove.pending} onConfirm={() => void remove.run()}
+      />
     </div>
   );
 }
 
-function ExampleRow({ presetId, example, onChanged }: { presetId: string; example: Preset['examples'][number]; onChanged: () => void }) {
-  const remove = useAsync(() => api.delete(`/api/learning/${presetId}/examples/${example.id}`), { onSuccess: onChanged });
-  const retry = useAsync(() => api.post(`/api/learning/${presetId}/examples/${example.id}`), { onSuccess: onChanged });
-  const status =
-    example.status === 'ready'
-      ? null
-      : example.status === 'failed'
-        ? 'Failed'
-        : example.status === 'analyzing'
-          ? 'Learning…'
-          : example.status === 'uploading'
-            ? 'Uploading…'
-            : 'Waiting';
+function AddExample({ id, onAdded }: { id: string; onAdded: () => void }) {
+  const [mode, setMode] = useState<'url' | 'file' | 'text'>('url');
+  const [label, setLabel] = useState<'want' | 'avoid'>('want');
+  const [file, setFile] = useState<File | null>(null);
+  const [url, setUrl] = useState('');
+  const [text, setText] = useState('');
+  const add = useAsync(async () => {
+    if (mode !== 'file') return void (await api.post(`/api/learning/${id}/examples`, mode === 'url' ? { type: 'url', label, url } : { type: 'text', label, text }));
+    // The file itself is the body: streamed to the server, not wrapped in a form.
+    const res = await fetch(`/api/learning/${id}/examples/file?name=${encodeURIComponent(file!.name)}&label=${label}`, { method: 'POST', headers: { 'content-type': file!.type || 'video/mp4' }, body: file });
+    if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message ?? `O envio falhou (${res.status}).`);
+  }, { successMessage: 'A IA vai aprender com este exemplo', onSuccess: () => { setUrl(''); setText(''); setFile(null); onAdded(); } });
+  const ready = mode === 'file' ? !!file : mode === 'url' ? !!url.trim() : text.trim().length >= 20;
   return (
-    <div className="flex items-start gap-3 rounded-lg border border-border p-3 transition-colors hover:bg-accent/30">
-      <Badge variant={example.label === 'avoid' ? 'destructive' : 'secondary'}>{example.label === 'avoid' ? 'Avoid' : 'Want'}</Badge>
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="truncate text-sm font-medium">{example.title ?? example.sourceUrl ?? 'Text'}</div>
-        {example.excerpt && <p className="line-clamp-2 text-xs text-muted-foreground">{example.excerpt}</p>}
-        {status && (
-          <p className={cn('flex items-center gap-1.5 text-xs', example.status === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>
-            {example.status !== 'failed' && <Spinner className="size-3" aria-hidden />}
-            {status}
-            {example.error ? `: ${example.error}` : ''}
-          </p>
+    <Panel title="Dar um exemplo">
+      <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void add.run(); }}>
+        <div className="flex flex-wrap gap-3">
+          <Segments small label="Tipo" value={mode} onChange={setMode} options={[{ value: 'url', label: 'Link', icon: Link2 }, { value: 'file', label: 'Arquivo', icon: FileVideo }, { value: 'text', label: 'Texto', icon: Type }]} />
+          <Segments small label="Gosto" value={label} onChange={setLabel} options={[{ value: 'want', label: 'Quero assim' }, { value: 'avoid', label: 'Evitar isto' }]} />
+        </div>
+        {mode === 'url' && <Input value={url} onChange={(e) => setUrl(e.target.value)} aria-label="Link" placeholder="Link do YouTube, TikTok, Twitch, Kick…" />}
+        {mode === 'file' && (
+          <label className="press flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-[1.5px] border-dashed border-foreground/20 px-4 text-[15px] hover:bg-foreground/[0.04]">
+            <FileVideo className="size-5 shrink-0 text-tint" /><span className="min-w-0 truncate">{file?.name ?? 'Escolher um vídeo ou áudio'}</span>
+            <input type="file" accept="video/*,audio/*" className="sr-only" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+          </label>
         )}
-        {!status && example.error && <p className="text-xs text-muted-foreground">{example.error}</p>}
+        {mode === 'text' && <Textarea value={text} rows={4} onChange={(e) => setText(e.target.value)} aria-label="Texto" placeholder="Descreva os clipes que você quer, ou cole um roteiro." />}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="min-w-0 flex-1 basis-60 text-[13px] leading-[18px] text-foreground/50">De um link, o servidor ouve só os primeiros 20 minutos.</p>
+          <Button type="submit" loading={add.pending} disabled={!ready}>{!add.pending && <Plus />} Adicionar</Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}
+
+function ExampleRow({ presetId, example: e, onChanged }: { presetId: string; example: Example; onChanged: () => void }) {
+  const remove = useAsync(() => api.delete(`/api/learning/${presetId}/examples/${e.id}`), { onSuccess: onChanged });
+  const retry = useAsync(() => api.post(`/api/learning/${presetId}/examples/${e.id}`), { onSuccess: onChanged });
+  const waiting = WAITING[e.status];
+  const failed = e.status === 'failed';
+  return (
+    <div className="flex items-start gap-3 rounded-xl px-3 py-3">
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="truncate text-[15px] font-medium leading-[21px]">{e.title ?? e.sourceUrl ?? 'Texto'}</p>
+        {e.excerpt && <p className="line-clamp-2 text-[13px] leading-[18px] text-muted-foreground">{e.excerpt}</p>}
+        <Status tone={failed ? 'bad' : waiting ? 'working' : e.label === 'avoid' ? 'warn' : 'good'}>{failed ? `Falhou${e.error ? `: ${e.error}` : ''}` : waiting ?? `${e.label === 'avoid' ? 'Evitar' : 'Quero assim'}${e.error ? ` · ${e.error}` : ''}`}</Status>
       </div>
-      {(example.status === 'failed' || (example.status === 'ready' && !example.factors)) && (
-        <Button size="icon" variant="ghost" onClick={() => void retry.run()} disabled={retry.pending} title="Try again" aria-label="Try again">
-          <RefreshCw className="size-4" />
-        </Button>
-      )}
-      <Button size="icon" variant="ghost" onClick={() => void remove.run()} disabled={remove.pending} title="Remove" aria-label="Remove example">
-        <Trash2 className="size-4" />
-      </Button>
+      {(failed || (e.status === 'ready' && !e.factors)) && <Button size="icon-sm" variant="ghost" loading={retry.pending} onClick={() => void retry.run()} aria-label="Tentar de novo">{!retry.pending && <RefreshCw />}</Button>}
+      <Button size="icon-sm" variant="ghost" loading={remove.pending} onClick={() => void remove.run()} aria-label="Remover o exemplo">{!remove.pending && <Trash2 />}</Button>
     </div>
   );
 }

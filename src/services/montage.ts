@@ -64,7 +64,7 @@ export const montageService = {
       data: {
         userId,
         projectId,
-        name: (req.name?.trim() || `Montage of ${ids.length} clips`).slice(0, 120),
+        name: (req.name?.trim() || `Compilação de ${ids.length} clipes`).slice(0, 120),
         clipIds: ids,
         aspectRatio: aspect,
         transition: req.transition,

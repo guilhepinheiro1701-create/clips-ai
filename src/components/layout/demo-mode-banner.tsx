@@ -40,21 +40,21 @@ export function DemoModeBanner({ capabilities }: { capabilities: Capabilities })
   };
 
   return (
-    <Alert variant="warning" className="mb-6">
+    <Alert variant="warning" className="mb-6 sm:[&>svg]:top-[22px]">
       <FlaskConical />
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="text-sm font-medium">Demo mode</span>
+            <span className="text-sm font-medium">Modo demonstração</span>
             <span className="text-sm text-muted-foreground">
-              The full pipeline runs, but some stages use built-in engines instead of external APIs.
+              Tudo funciona, mas algumas etapas usam os motores embutidos em vez de serviços de IA.
             </span>
             <button
               onClick={() => setExpanded((v) => !v)}
-              className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+              className="inline-flex items-center gap-1 text-sm font-medium text-tint hover:underline"
               aria-expanded={expanded}
             >
-              {expanded ? 'Hide' : 'Details'}
+              {expanded ? 'Fechar' : 'Detalhes'}
               <ChevronDown className={cn('size-3.5 transition-transform', expanded && 'rotate-180')} />
             </button>
           </div>
@@ -70,15 +70,15 @@ export function DemoModeBanner({ capabilities }: { capabilities: Capabilities })
               <li className="flex gap-2 pt-1">
                 <span aria-hidden>•</span>
                 <span>
-                  Set the relevant keys in <code className="rounded bg-muted px-1 py-0.5 font-mono">.env</code> and
-                  restart to switch to real providers. See the README for the full list.
+                  Preencha as chaves em <code className="rounded-sm bg-muted px-1 py-0.5 font-mono">.env</code> e
+                  reinicie para usar os serviços reais. A lista completa está no README.
                 </span>
               </li>
             </ul>
           )}
         </div>
 
-        <Button variant="ghost" size="icon-sm" onClick={dismiss} aria-label="Dismiss">
+        <Button variant="ghost" size="icon-sm" onClick={dismiss} aria-label="Dispensar">
           <X className="size-3.5" />
         </Button>
       </div>

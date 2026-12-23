@@ -2,6 +2,7 @@
 
 import { AlertCircle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Gem } from '@/components/glass';
 import { cn } from '@/lib/utils';
 
 /**
@@ -10,7 +11,7 @@ import { cn } from '@/lib/utils';
  * forever, and never a bare stack trace.
  */
 export function ErrorState({
-  title = 'Something went wrong',
+  title = 'Sem resposta',
   message,
   action,
   onRetry,
@@ -26,20 +27,18 @@ export function ErrorState({
     <div
       role="alert"
       className={cn(
-        'flex flex-col items-center justify-center rounded-xl border border-destructive/25 bg-destructive/5 px-6 py-10 text-center',
+        'flex flex-col items-center justify-center glass px-6 py-12 text-center',
         className,
       )}
     >
-      <div className="grid size-11 place-items-center rounded-xl bg-destructive/10">
-        <AlertCircle className="size-5 text-destructive" />
-      </div>
-      <h3 className="mt-4 text-base font-semibold">{title}</h3>
-      <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted-foreground">{message}</p>
+      <Gem icon={AlertCircle} size={64} hue={22} />
+      <h3 className="mt-5 text-[22px] font-semibold leading-7">{title}</h3>
+      <p className="mt-1.5 max-w-md text-[15px] leading-[22px] text-muted-foreground">{message}</p>
       {action && <p className="mt-1 max-w-md text-sm text-muted-foreground">{action}</p>}
       {onRetry && (
         <Button variant="outline" size="sm" className="mt-5" onClick={onRetry}>
           <RefreshCw className="size-3.5" />
-          Try again
+          Tentar de novo
         </Button>
       )}
     </div>
@@ -52,7 +51,7 @@ export function InlineError({ message, className }: { message: string; className
     <p
       role="alert"
       className={cn(
-        'flex items-start gap-2 rounded-lg border border-destructive/25 bg-destructive/10 px-3 py-2 text-sm text-destructive',
+        'flex items-start gap-2 rounded-xl bg-destructive/10 px-4 py-3 text-[15px] leading-[21px] text-destructive',
         className,
       )}
     >

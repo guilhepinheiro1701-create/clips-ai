@@ -1,49 +1,25 @@
 'use client';
 
+/** A clip in a grid: its picture first, what it is, and the next thing to do with it. */
 import Link from 'next/link';
-import { BorderBeam } from '@/components/magicui/border-beam';
-import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
-import { SCORE_FACTORS, STREAM_SCORE_FACTORS, factorLabel } from '@/types';
 import { useState } from 'react';
-import {
-  Copy,
-  Download,
-  ExternalLink,
-  Film,
-  Loader2,
-  MoreVertical,
-  Pencil,
-  Play,
-  Sparkles,
-  Star,
-  Trash2,
-  FileArchive,
-  FileCode2,
-  Captions,
-} from 'lucide-react';
+import { Captions, Copy, Download, ExternalLink, FileArchive, FileCode2, MoreHorizontal, Pencil, Send, Sparkles, Star, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
-import { PremiereButton } from '@/components/common/premiere-button';
-import { Progress } from '@/components/ui/progress';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
-import { ClipStatusBadge } from './status-badge';
-import { ScoreRing } from './score-ring';
+import { PremiereButton } from '@/components/common/premiere-button';
+import { Poster, Ring } from '@/components/glass';
+import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
+import { Progress } from '@/components/ui/progress';
+import { useAsync } from '@/hooks/use-async';
 import { api } from '@/lib/client/api';
 import { downloadUrl, localFileUrl } from '@/lib/client/media';
-import { useAsync } from '@/hooks/use-async';
-import { AnimatedNumber } from '@/components/ui/animated-number';
-import { MediaImage } from '@/components/common/media-image';
 import { cn, formatDuration } from '@/lib/utils';
+import { factorWord, highlightWord, kindLabel } from '@/lib/words';
 import type { ClipDto } from '@/services/clips';
-import { MomentKindBadge } from './moment-guide';
-import { PLAYBOOK, isMomentKind } from '@/ai/moment-kinds';
+import { SCORE_FACTORS, STREAM_SCORE_FACTORS } from '@/types';
+import { ScoreRing } from './score-ring';
 
 export function ClipCard({
   clip,
@@ -54,43 +30,25 @@ export function ClipCard({
   clip: ClipDto;
   onChanged: () => void;
   onDeleted: (id: string) => void;
-  /** For a clip cut from a stream VOD: its number on the timeline and where it is in the broadcast. */
+  /** For a clip cut from a stream: its number on the timeline and where it is in the broadcast. */
   streamAt?: { index: number; time: string; href: string };
 }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
-
-  const render = useAsync(
-    async () => api.post<{ renderJobId: string; created: boolean }>(`/api/clips/${clip.id}/render`, {}),
-    {
-      onSuccess: (result) => {
-        const { created } = result as { created: boolean };
-        toast.success(created ? 'Render queued' : 'Already rendering', {
-          description: created
-            ? 'Track it on this card — it will be ready to export when it finishes.'
-            : 'This clip is already in the render queue.',
-        });
-        onChanged();
-      },
+  const render = useAsync(async () => api.post<{ renderJobId: string; created: boolean }>(`/api/clips/${clip.id}/render`, {}), {
+    onSuccess: (result) => {
+      toast.success((result as { created: boolean }).created ? 'Na fila para renderizar' : 'Este clipe já está na fila');
+      onChanged();
     },
-  );
-
+  });
   const exportClip = useAsync(
     async () => {
-      const result = await api.post<{ export: { id: string } }>('/api/exports', { clipId: clip.id });
-      const download = await api.post<{ url: string; filename: string }>(
-        `/api/exports/${result.export.id}/download`,
-      );
-      downloadUrl(download.url, download.filename);
-      return download;
+      const made = await api.post<{ export: { id: string } }>('/api/exports', { clipId: clip.id });
+      const file = await api.post<{ url: string; filename: string }>(`/api/exports/${made.export.id}/download`);
+      downloadUrl(file.url, file.filename);
     },
-    { successMessage: 'Download started.' },
+    { successMessage: 'Baixando' },
   );
-
-  const duplicate = useAsync(async () => api.post(`/api/clips/${clip.id}/duplicate`), {
-    successMessage: 'Clip duplicated.',
-    onSuccess: onChanged,
-  });
-
+  const duplicate = useAsync(async () => api.post(`/api/clips/${clip.id}/duplicate`), { successMessage: 'Clipe duplicado', onSuccess: onChanged });
   const [favorite, setFavorite] = useState(clip.favorite);
   const toggleFavorite = useAsync(
     async () => {
@@ -99,289 +57,114 @@ export function ClipCard({
       await api.patch(`/api/clips/${clip.id}`, { favorite: next });
       return next;
     },
-    {
-      successMessage: (next) => (next ? 'Added to Favoritos.' : 'Removed from Favoritos.'),
-      onSuccess: onChanged,
-      onError: () => setFavorite(clip.favorite),
-    },
+    { successMessage: (next) => (next ? 'Nos favoritos' : 'Fora dos favoritos'), onSuccess: onChanged, onError: () => setFavorite(clip.favorite) },
   );
-
   const remove = useAsync(async () => api.delete(`/api/clips/${clip.id}`), {
-    successMessage: 'Clip deleted.',
+    successMessage: 'Clipe apagado',
     onSuccess: () => {
       setConfirmDelete(false);
       onDeleted(clip.id);
     },
   });
 
-  const isRendering = clip.status === 'RENDERING';
-  const isRendered = clip.status === 'RENDERED' && clip.render?.status === 'COMPLETED';
-  const thumbnail = clip.thumbnailKey ? localFileUrl(clip.thumbnailKey) : null;
-  const aspectClass =
-    clip.aspectRatio === '16:9' ? 'aspect-video' : clip.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[9/16]';
+  const rendering = clip.status === 'RENDERING';
+  const rendered = clip.status === 'RENDERED' && clip.render?.status === 'COMPLETED';
+  const shape = clip.aspectRatio === '16:9' ? 'aspect-video' : clip.aspectRatio === '1:1' ? 'aspect-square' : 'aspect-[9/16]';
+  const kind = clip.momentKind ? kindLabel(clip.momentKind) : null;
+  const why = clip.score?.highlights.map(highlightWord).filter((h) => h !== kind).slice(0, 2).join(' · ');
 
   return (
     <>
-      <article className="group relative flex h-full flex-col overflow-hidden rounded-xl border border-border bg-card card-hover">
-        <button
-          type="button"
-          onClick={() => void toggleFavorite.run()}
-          disabled={toggleFavorite.pending}
-          aria-pressed={favorite}
-          aria-label={favorite ? 'Remove from Favoritos' : 'Add to Favoritos'}
-          title={favorite ? 'Remove from Favoritos' : 'Add to Favoritos'}
-          className={cn(
-            'absolute right-2.5 top-14 z-10 grid size-8 place-items-center rounded-full bg-black/50 text-white backdrop-blur transition-opacity hover:bg-black/70 focus-visible:opacity-100',
-            favorite ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
-          )}
-        >
-          <Star className={cn('size-4', favorite && 'fill-amber-400 text-amber-400')} />
-        </button>
-        {isRendering && <BorderBeam size={80} duration={4} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />}
-        <Link
-          href={`/clips/${clip.id}`}
-          className="relative block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          aria-label={`Edit clip: ${clip.title}`}
-        >
-          <div className={cn('relative overflow-hidden bg-muted', aspectClass)}>
-            <MediaImage
-              src={thumbnail}
-              loading="lazy"
-              className="size-full object-cover transition-[opacity,transform] duration-500 group-hover:scale-[1.04]"
-              fallback={
-                <div className="grid size-full place-items-center bg-gradient-to-br from-muted to-background">
-                  <Film className="size-7 text-muted-foreground/40" />
-                </div>
-              }
-            />
-
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/30" />
-
-            <div className="absolute left-2 top-2">
-              <ClipStatusBadge status={clip.status} />
-            </div>
-
-            {clip.score && (
-              <div className="absolute right-2 top-2">
-                <ScoreBreakdownCard score={clip.score}>
-                  <span className="block rounded-full bg-black/50 p-0.5 backdrop-blur-sm">
-                    <ScoreRing score={clip.score.total} size={36} strokeWidth={3} />
-                  </span>
-                </ScoreBreakdownCard>
-              </div>
-            )}
-
-            <span className="absolute bottom-2 right-2 rounded-md bg-black/70 px-1.5 py-0.5 text-[11px] font-medium tabular text-white backdrop-blur-sm">
-              {formatDuration(clip.durationSec)}
+      <article className="glass relative flex h-full flex-col p-2">
+        <Link href={`/clips/${clip.id}`} className="press block rounded-xl" aria-label={`Editar ${clip.title}`}>
+          <Poster src={clip.thumbnailKey ? localFileUrl(clip.thumbnailKey) : null} className={cn('w-full rounded-xl', shape)}>
+            <span className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-black/60 to-transparent" />
+            <span className="absolute bottom-2 left-2 flex items-center gap-1.5">
+              {kind && <span className="rounded-full bg-black/55 px-2.5 py-0.5 text-[12px] font-medium text-white backdrop-blur-md">{kind}</span>}
             </span>
-
-            <div className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
-              <span className="grid size-10 place-items-center rounded-full bg-white/95 shadow-lg">
-                <Play className="size-4 translate-x-px fill-black text-black" />
-              </span>
-            </div>
-          </div>
+            <span className="absolute bottom-2 right-2 rounded-full bg-black/55 px-2.5 py-0.5 text-[12px] font-medium tabular-nums text-white backdrop-blur-md">{formatDuration(clip.durationSec)}</span>
+            {rendering && clip.render && (
+              <span className="absolute inset-0 grid place-items-center bg-black/55 backdrop-blur-sm"><Ring value={clip.render.progress / 100} size={72} width={6}>{Math.round(clip.render.progress)}%</Ring></span>
+            )}
+          </Poster>
         </Link>
+        <button
+          type="button" onClick={() => void toggleFavorite.run()} disabled={toggleFavorite.pending} aria-pressed={favorite}
+          aria-label={favorite ? 'Tirar dos favoritos' : 'Pôr nos favoritos'}
+          className="press absolute left-4 top-4 grid size-9 place-items-center rounded-full bg-black/50 text-white backdrop-blur-md hover:bg-black/70"
+        >
+          <Star className={cn('size-[18px]', favorite && 'fill-[oklch(0.84_0.14_85)] text-[oklch(0.84_0.14_85)]')} />
+        </button>
+        {clip.score && (
+          <div className="absolute right-4 top-4">
+            <ScoreWhy score={clip.score}><span className="block rounded-full bg-black/55 p-0.5 backdrop-blur-md"><ScoreRing score={clip.score.total} size={38} strokeWidth={3} /></span></ScoreWhy>
+          </div>
+        )}
 
-        <div className="flex flex-1 flex-col gap-2 p-3">
-          <MomentKindBadge kind={clip.momentKind} />
-          <h3 className="line-clamp-2 text-sm font-medium leading-snug" title={clip.title}>
-            {clip.title}
-          </h3>
-
+        <div className="flex flex-1 flex-col px-2 pb-1.5 pt-3">
+          <h3 className="line-clamp-2 text-[15px] font-medium leading-5" title={clip.title}>{clip.title}</h3>
           {streamAt && (
-            <a
-              href={streamAt.href}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex w-fit items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
-              title="Open the VOD at this moment"
-            >
-              <span className="rounded bg-muted px-1 font-semibold tabular-nums text-foreground">{streamAt.index}</span>
-              On stream at <span className="tabular-nums">{streamAt.time}</span>
-              <ExternalLink className="size-3" />
+            <a href={streamAt.href} target="_blank" rel="noreferrer" className="mt-1 inline-flex w-fit items-center gap-1 text-[13px] text-muted-foreground hover:text-foreground">
+              Nº {streamAt.index}, aos <span className="tabular-nums">{streamAt.time}</span> da live <ExternalLink className="size-3" />
             </a>
           )}
+          {why && !clip.errorMessage && <p className="mt-0.5 line-clamp-1 text-[13px] leading-[18px] text-foreground/55">{why}</p>}
+          {clip.errorMessage && <p className="mt-1 line-clamp-2 text-[13px] leading-[18px] text-destructive">{clip.errorMessage}</p>}
 
-          {clip.score && clip.score.highlights.length > 0 && (
-            <p className="line-clamp-1 text-[11px] text-muted-foreground">
-              {/* The kind is already on the badge above. */}
-              {clip.score.highlights
-                .filter((h) => !isMomentKind(clip.momentKind) || h !== PLAYBOOK[clip.momentKind].label)
-                .slice(0, 2)
-                .join(' · ')}
-            </p>
-          )}
-
-          {isRendering && clip.render && (
-            <div className="space-y-1">
-              <Progress value={clip.render.progress} className="h-1" indeterminate={clip.render.progress === 0} />
-              <p className="text-[11px] text-muted-foreground">
-                Rendering… <AnimatedNumber value={Math.round(clip.render.progress)} suffix="%" />
-              </p>
-            </div>
-          )}
-
-          {clip.errorMessage && (
-            <p className="line-clamp-2 text-[11px] leading-relaxed text-destructive">{clip.errorMessage}</p>
-          )}
-
-          <div className="mt-auto space-y-1.5 pt-1">
-            <div className="flex items-center gap-1.5">
-            {isRendered ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                className="flex-1"
-                loading={exportClip.pending}
-                onClick={() => void exportClip.run()}
-              >
-                <Download className="size-3.5" />
-                Export
-              </Button>
+          <div className="mt-auto flex items-center gap-1.5 pt-3">
+            {rendered ? (
+              <Button size="sm" className="min-w-0 flex-1" loading={exportClip.pending} onClick={() => void exportClip.run()}>{!exportClip.pending && <Download />} Baixar</Button>
             ) : (
-              <Button
-                size="sm"
-                variant={isRendering ? 'secondary' : 'default'}
-                className="flex-1"
-                loading={render.pending}
-                disabled={isRendering}
-                onClick={() => void render.run()}
-              >
-                {isRendering ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-                {isRendering ? 'Rendering' : 'Render'}
+              <Button size="sm" variant={rendering ? 'secondary' : 'default'} className="min-w-0 flex-1 px-3" loading={render.pending} disabled={rendering} onClick={() => void render.run()}>
+                {!render.pending && !rendering && <Sparkles />} {rendering ? 'Renderizando' : 'Renderizar'}
               </Button>
             )}
-
-            <Button asChild size="icon-sm" variant="outline">
-              <Link href={`/clips/${clip.id}`} aria-label="Edit clip">
-                <Pencil className="size-3.5" />
-              </Link>
-            </Button>
-
             <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button size="icon-sm" variant="outline" aria-label="More actions">
-                  <MoreVertical className="size-3.5" />
-                </Button>
-              </DropdownMenuTrigger>
+              <DropdownMenuTrigger asChild><Button size="icon-sm" variant="secondary" aria-label="Mais ações"><MoreHorizontal /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem asChild>
-                  <Link href={`/clips/${clip.id}`}>
-                    <Pencil />
-                    Edit clip
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void duplicate.run()}>
-                  <Copy />
-                  Duplicate
-                </DropdownMenuItem>
-                {isRendered && (
-                  <DropdownMenuItem onSelect={() => void exportClip.run()}>
-                    <Download />
-                    Export MP4
-                  </DropdownMenuItem>
-                )}
-                <DropdownMenuItem asChild>
-                  <a href={`/api/clips/${clip.id}/timeline?format=package`} download>
-                    <FileArchive />
-                    Premiere / Resolve package (ZIP)
-                  </a>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <a href={`/api/clips/${clip.id}/timeline?format=xml`} download>
-                    <FileCode2 />
-                    Timeline only (XML)
-                  </a>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <a href={`/api/clips/${clip.id}/timeline?format=srt`} download>
-                    <Captions />
-                    Captions for that timeline (SRT)
-                  </a>
-                </DropdownMenuItem>
+                <DropdownMenuItem asChild><Link href={`/clips/${clip.id}`}><Pencil /> Editar</Link></DropdownMenuItem>
+                {rendered && <DropdownMenuItem asChild><Link href={`/post?clip=${clip.id}`}><Send /> Postar</Link></DropdownMenuItem>}
+                <DropdownMenuItem onSelect={() => void duplicate.run()}><Copy /> Duplicar</DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  destructive
-                  onSelect={(e) => {
-                    e.preventDefault();
-                    setConfirmDelete(true);
-                  }}
-                >
-                  <Trash2 />
-                  Delete
-                </DropdownMenuItem>
+                <DropdownMenuItem asChild><a href={`/api/clips/${clip.id}/timeline?format=package`} download><FileArchive /> Pacote Premiere / Resolve (ZIP)</a></DropdownMenuItem>
+                <DropdownMenuItem asChild><a href={`/api/clips/${clip.id}/timeline?format=xml`} download><FileCode2 /> Só a linha do tempo (XML)</a></DropdownMenuItem>
+                <DropdownMenuItem asChild><a href={`/api/clips/${clip.id}/timeline?format=srt`} download><Captions /> Legendas (SRT)</a></DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem destructive onSelect={() => setConfirmDelete(true)}><Trash2 /> Apagar</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
-            <PremiereButton clipId={clip.id} className="w-full" label="Edit in Premiere Pro" onImported={onChanged} />
-          </div>
+          <PremiereButton clipId={clip.id} className="mt-1.5" onImported={onChanged} />
         </div>
       </article>
-
       <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title="Delete this clip?"
-        description={`"${clip.title}" and any render of it will be removed. The source video is untouched.`}
-        confirmLabel="Delete clip"
-        destructive
-        loading={remove.pending}
-        onConfirm={() => void remove.run()}
+        open={confirmDelete} onOpenChange={setConfirmDelete} title="Apagar este clipe?" description={`“${clip.title}” e os renders dele somem. O vídeo original fica.`}
+        confirmLabel="Apagar clipe" destructive loading={remove.pending} onConfirm={() => void remove.run()}
       />
     </>
   );
 }
 
-/**
- * Why a clip scored what it did: the strongest factors as bars, and the
- * highlights the scorer wrote. On hover or keyboard focus; a tap on a phone
- * opens the editor, which has the full breakdown.
- */
-function ScoreBreakdownCard({
-  score,
-  children,
-}: {
-  score: NonNullable<ClipDto['score']>;
-  children: React.ReactNode;
-}) {
+/** Why a clip scored what it did: the strongest factors, on hover or keyboard focus. The editor has them all. */
+function ScoreWhy({ score, children }: { score: NonNullable<ClipDto['score']>; children: React.ReactNode }) {
+  const factors = score.factors as Record<string, number> | undefined;
   // Stream clips carry chat and voice factors as well; they count when present.
-  const keys: string[] = [
-    ...STREAM_SCORE_FACTORS.filter((f) => typeof (score.factors as Record<string, number> | undefined)?.[f] === 'number'),
-    ...SCORE_FACTORS,
-  ];
-  const top = keys
-    .map((f) => ({ factor: f, value: (score.factors as Record<string, number> | undefined)?.[f] ?? 0 }))
-    .sort((a, b) => b.value - a.value)
-    .slice(0, 5);
+  const keys: string[] = [...STREAM_SCORE_FACTORS.filter((f) => typeof factors?.[f] === 'number'), ...SCORE_FACTORS];
+  const top = keys.map((factor) => ({ factor, value: factors?.[factor] ?? 0 })).sort((a, b) => b.value - a.value).slice(0, 5);
   return (
     <HoverCard openDelay={150} closeDelay={80}>
-      <HoverCardTrigger asChild>
-        <span tabIndex={0} className="block rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label={`Score ${Math.round(score.total)}`}>
-          {children}
-        </span>
-      </HoverCardTrigger>
+      <HoverCardTrigger asChild><span tabIndex={0} className="block rounded-full" aria-label={`Score ${Math.round(score.total)}`}>{children}</span></HoverCardTrigger>
       <HoverCardContent align="end" className="w-64">
-        <div className="flex items-baseline justify-between">
-          <p className="text-sm font-semibold">Score <AnimatedNumber value={Math.round(score.total)} countUp /></p>
-          <p className="text-xs text-muted-foreground">of 99</p>
-        </div>
-        <ul className="mt-3 space-y-2">
+        <p className="text-[17px] font-semibold">Score {Math.round(score.total)}</p>
+        <ul className="mt-3 space-y-2.5">
           {top.map(({ factor, value }) => (
-            <li key={factor} className="space-y-1">
-              <div className="flex justify-between text-xs">
-                <span className="text-muted-foreground">{factorLabel(factor)}</span>
-                <span className="font-medium tabular-nums">{Math.round(value * 100)}</span>
-              </div>
+            <li key={factor} className="space-y-1.5">
+              <div className="flex justify-between text-[13px]"><span className="text-muted-foreground">{factorWord(factor)}</span><span className="font-medium tabular-nums">{Math.round(value * 100)}</span></div>
               <Progress value={value * 100} className="h-1" />
             </li>
           ))}
         </ul>
-        {score.highlights.length > 0 && (
-          <p className="mt-3 border-t border-border pt-2 text-xs leading-relaxed text-muted-foreground">
-            {score.highlights.join(' · ')}
-          </p>
-        )}
+        {score.highlights.length > 0 && <p className="mt-3 text-[13px] leading-[18px] text-muted-foreground">{score.highlights.map(highlightWord).join(' · ')}</p>}
       </HoverCardContent>
     </HoverCard>
   );

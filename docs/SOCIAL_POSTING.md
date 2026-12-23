@@ -5,7 +5,7 @@ ClipForge posts rendered clips to **YouTube Shorts**, **TikTok** and
 you create once under your own accounts. No third-party posting service is
 involved.
 
-- **Where:** Settings > Social posting (apps and accounts), and the **Postar**
+- **Where:** Ajustes > Redes sociais (apps and accounts), and the **Postar**
   page (post now or schedule, history). Claude can post too, over MCP:
   `list_social_accounts`, `post_clip`, `get_post_status`.
 - **Nothing is exposed to the internet.** Videos are uploaded *from*
@@ -49,7 +49,7 @@ are below.
 4. **Credentials > Create credentials > OAuth client ID**, application type
    **Desktop app**. Desktop clients accept any loopback redirect without
    registering it.
-5. In ClipForge, Settings > Social posting > YouTube Shorts:
+5. In ClipForge, Ajustes > Redes sociais > YouTube Shorts:
    - Paste the **Client ID** and **Client secret**.
    - Keep the redirect `http://127.0.0.1:8085/clipforge/oauth`.
    - Save the app, then **Connect account**. Pick the Google account that
@@ -77,7 +77,7 @@ are below.
 4. Login Kit > Redirect URI: `http://localhost:8085/clipforge/oauth`.
 5. Add your TikTok account (@gr7.cortes) as a **target user / sandbox user**
    while the app is in development.
-6. In ClipForge, Settings > Social posting > TikTok:
+6. In ClipForge, Ajustes > Redes sociais > TikTok:
    - Paste the **Client key** and **Client secret**.
    - Save the app, then **Connect account**.
 
@@ -118,7 +118,7 @@ Link the Page in Meta Business Suite or in the Page's settings.
    people who have a role on the app, and you, as its admin, do. Your
    Facebook user must be able to manage the Page linked to @gr7.cortes.
 5. App settings > Basic: copy the **App ID** and **App secret** into
-   ClipForge, Settings > Social posting > Instagram Reels. Save, then
+   ClipForge, Ajustes > Redes sociais > Instagram Reels. Save, then
    **Connect account**. When Facebook asks, pick the Page that is linked to
    the Instagram account.
 

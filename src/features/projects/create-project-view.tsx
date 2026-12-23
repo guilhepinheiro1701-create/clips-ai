@@ -1,38 +1,29 @@
 'use client';
 
 /**
- * The create-project flow.
- *
- * Three steps, each of which cannot be skipped: pick a source, configure the
- * run, then start it. The project row is created *before* the upload so a
+ * A new project: pick the video, look over how it will be cut, start.
+ * The project row is created *before* the upload so a
  * failed upload leaves a recoverable draft rather than an orphaned file.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AlertCircle, ArrowLeft, ArrowRight, Check, FileVideo, Link2, Radio, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, FileVideo, Link2, Radio, Sparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Input, Textarea } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Progress } from '@/components/ui/progress';
-import { AnimatePresence, motion } from 'motion/react';
-import AnimatedTabs from '@/components/smoothui/animated-tabs';
-import SiriOrb from '@/components/smoothui/siri-orb';
-import { BorderBeam } from '@/components/magicui/border-beam';
-import { BlurFade } from '@/components/magicui/blur-fade';
-import { PageHeader } from '@/components/common/page-header';
 import { InlineError } from '@/components/common/error-state';
+import { PageHeader } from '@/components/common/page-header';
+import { Gem, Labelled, Panel, Pip, Segments } from '@/components/glass';
+import { Button } from '@/components/ui/button';
+import { Input, Textarea } from '@/components/ui/input';
+import { Progress } from '@/components/ui/progress';
 import { Dropzone } from '@/features/upload/dropzone';
-import { ProcessingOptionsForm } from './processing-options-form';
-import { api, ApiError, describeError, uploadFile } from '@/lib/client/api';
-import { useAsync } from '@/hooks/use-async';
-import { cn, formatBytes } from '@/lib/utils';
-import { DEFAULT_PROCESSING_OPTIONS, type ProcessingOptions } from '@/types';
-import { parseVodUrl, VOD_PLATFORM_LABELS } from '@/vod/url';
-import type { VodMode } from '@/vod/types';
 import { VodSourcePanel, VOD_MODES } from '@/features/vod/vod-source-panel';
-import { PlatformMark } from '@/features/vod/platform-mark';
+import { useAsync } from '@/hooks/use-async';
+import { api, ApiError, describeError, uploadFile } from '@/lib/client/api';
+import { formatBytes } from '@/lib/utils';
+import { DEFAULT_PROCESSING_OPTIONS, type ProcessingOptions } from '@/types';
+import type { VodMode } from '@/vod/types';
+import { parseVodUrl, VOD_PLATFORM_LABELS } from '@/vod/url';
+import { ProcessingOptionsForm } from './processing-options-form';
 
 type Step = 'source' | 'configure';
 
@@ -124,7 +115,7 @@ export function CreateProjectView() {
   const nameFromUrl = (parsed: URL): string => {
     const last = decodeURIComponent(parsed.pathname.split('/').filter(Boolean).pop() ?? '');
     if (/\.[a-z0-9]{2,5}$/i.test(last)) return last.replace(/\.[^.]+$/, '').slice(0, 120);
-    return 'Imported video';
+    return 'Vídeo importado';
   };
 
   const submitUrl = useCallback(() => {
@@ -148,7 +139,7 @@ export function CreateProjectView() {
       setName((current) => current || nameFromUrl(parsed));
       setStep('configure');
     } catch {
-      setFailure({ title: 'Invalid URL', message: 'Enter a full http or https link to a video file.' });
+      setFailure({ title: 'Link inválido', message: 'Cole o link completo, com http ou https.' });
     }
   }, [importUrl]);
 
@@ -169,7 +160,7 @@ export function CreateProjectView() {
     setFailure(null);
     setChosen('vod');
     chooseVodMode(vodMode);
-    setName((current) => current || `${VOD_PLATFORM_LABELS[ref.platform]} VOD${ref.channel ? ` — ${ref.channel}` : ''}`);
+    setName((current) => current || `Live${ref.channel ? ` de ${ref.channel}` : ''} na ${VOD_PLATFORM_LABELS[ref.platform]}`);
     setStep('configure');
   }, [vodUrl, vodMode, chooseVodMode]);
 
@@ -186,7 +177,7 @@ export function CreateProjectView() {
       // 1. Create the project row.
       setUploadState('creating');
       const created = await api.post<{ project: { id: string } }>('/api/projects', {
-        name: name.trim() || 'Untitled project',
+        name: name.trim() || 'Projeto sem nome',
         description: description.trim() || undefined,
         options: {
           language: options.language,
@@ -245,14 +236,14 @@ export function CreateProjectView() {
     {
       toastOnError: false,
       onSuccess: (projectId) => {
-        toast.success('Analysis started', { description: 'You can follow every step from the project page.' });
+        toast.success('Análise começou', { description: 'Dá para acompanhar cada etapa na página do projeto.' });
         router.push(`/projects/${projectId as string}`);
       },
       onError: (err) => {
         setUploadState('idle');
         setUploadProgress(0);
         if (err instanceof ApiError && err.code === 'cancelled') {
-          toast.info('Upload cancelled.');
+          toast.info('Envio cancelado');
           return;
         }
         setFailure(describeError(err));
@@ -264,288 +255,104 @@ export function CreateProjectView() {
   const hasSource = chosen === 'vod' ? Boolean(parseVodUrl(vodUrl)) : Boolean(file) || importUrl.trim().length > 0;
   const vodRef = chosen === 'vod' ? parseVodUrl(vodUrl) : null;
 
-  return (
-    <div className="mx-auto max-w-3xl space-y-8">
-      <BlurFade>
-      <PageHeader
-        title="Transform your long videos into viral clips"
-        description="Upload a file or paste a direct link, choose how you want it analysed, and ClipForge takes it from there."
-      />
-      </BlurFade>
+  const doing =
+    uploadState === 'creating' ? 'Criando o projeto'
+    : uploadState === 'starting' ? 'Pondo a análise na fila'
+    : chosen === 'vod' ? 'Lendo os dados da live'
+    : file ? 'Enviando o vídeo'
+    : 'Baixando do link';
 
-      <Stepper step={step} hasSource={hasSource} />
-
-      {step === 'source' ? (
-        <Card>
-          <CardContent className="space-y-5 p-5">
-            <AnimatedTabs
-              variant="segment"
-              className="w-fit [&_button]:whitespace-nowrap"
-              layoutId="source-tabs"
-              activeTab={sourceTab}
-              onChange={(id) => setSourceTab(id as 'upload' | 'url' | 'vod')}
-              tabs={[
-                { id: 'upload', label: 'Upload file', icon: <FileVideo className="size-4" /> },
-                { id: 'url', label: 'From a link', icon: <Link2 className="size-4" /> },
-                { id: 'vod', label: 'Live VOD', icon: <Radio className="size-4" /> },
-              ]}
-            />
-
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={sourceTab}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                transition={{ duration: 0.18 }}
-              >
-                {sourceTab === 'upload' ? (
-                  <Dropzone onFile={pickFile} maxBytes={limits.maxUploadBytes} />
-                ) : sourceTab === 'vod' ? (
-                  <VodSourcePanel
-                    url={vodUrl}
-                    onUrlChange={setVodUrl}
-                    mode={vodMode}
-                    onModeChange={setVodMode}
-                    onContinue={submitVod}
-                  />
-                ) : (
-                  <div className="space-y-4">
-                    <div className="space-y-1.5">
-                      <Label htmlFor="import-url">Video link</Label>
-                      <div className="flex gap-2">
-                        <Input
-                          id="import-url"
-                          value={importUrl}
-                          onChange={(e) => setImportUrl(e.target.value)}
-                          onKeyDown={(e) => e.key === 'Enter' && submitUrl()}
-                          placeholder="https://youtube.com/watch?v=… or https://example.com/talk.mp4"
-                          inputMode="url"
-                        />
-                        <Button onClick={submitUrl} disabled={!importUrl.trim()}>
-                          Continue
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="flex gap-2.5 rounded-lg border border-border bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
-                      <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-                      <p>
-                        YouTube, Vimeo, TikTok and similar links work, as does a link straight to a video file.
-                        A Twitch or Kick past broadcast goes to the Live VOD tab. Import content you own or have the
-                        rights to use.
-                      </p>
-                    </div>
-
-                    {failure && <InlineError message={failure.message} />}
-                  </div>
-                )}
-              </motion.div>
-            </AnimatePresence>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-6">
-          {/* Chosen source */}
-          <Card>
-            <CardContent className="flex items-center gap-3 p-4">
-              <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
-                {vodRef ? (
-                  <PlatformMark platform={vodRef.platform} className="size-6" />
-                ) : file ? (
-                  <FileVideo className="size-4" />
-                ) : (
-                  <Link2 className="size-4" />
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{vodRef ? vodUrl : file ? file.name : importUrl}</p>
-                <p className="text-xs text-muted-foreground">
-                  {vodRef
-                    ? `${VOD_PLATFORM_LABELS[vodRef.platform]} VOD → ${VOD_MODES.find((m) => m.value === vodMode)!.title}. Chat and audio are read first; only the moments are downloaded.`
-                    : file
-                      ? formatBytes(file.size)
-                      : 'Will be downloaded by the server'}
-                </p>
-              </div>
-              {!busy && (
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={() => {
-                    setFile(null);
-                    setImportUrl('');
-                    setChosen(null);
-                    setStep('source');
-                  }}
-                  aria-label="Choose a different source"
-                >
-                  <X className="size-4" />
-                </Button>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Details */}
-          <Card>
-            <CardContent className="space-y-4 p-5">
-              <div className="space-y-1.5">
-                <Label htmlFor="project-name">Project name</Label>
-                <Input
-                  id="project-name"
-                  value={name}
-                  onChange={(e) => {
-                    nameEdited.current = true;
-                    setName(e.target.value);
-                  }}
-                  placeholder="Episode 42 — the pricing conversation"
-                  maxLength={120}
-                  disabled={busy}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="project-description">Description (optional)</Label>
-                <Textarea
-                  id="project-description"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Anything that helps you find this later."
-                  maxLength={1000}
-                  rows={2}
-                  disabled={busy}
-                />
-              </div>
-            </CardContent>
-          </Card>
-
-          {chosen === 'vod' && (
-            <Card>
-              <CardContent className="space-y-3 p-5">
-                <p className="text-sm font-medium">Cut it into</p>
-                <AnimatedTabs
-                  variant="segment"
-                  className="w-fit [&_button]:whitespace-nowrap"
-                  layoutId="vod-mode-tabs"
-                  activeTab={vodMode}
-                  onChange={(id) => chooseVodMode(id as VodMode)}
-                  tabs={VOD_MODES.map((m) => ({ id: m.value, label: m.title, icon: <m.icon className="size-4" /> }))}
-                />
-                <p className="text-xs text-muted-foreground">{VOD_MODES.find((m) => m.value === vodMode)!.note}</p>
-              </CardContent>
-            </Card>
-          )}
-
-          <ProcessingOptionsForm
-            value={options}
-            onChange={setOptions}
-            disabled={busy}
-            vodMode={chosen === 'vod' ? vodMode : null}
-          />
-
-          {failure && (
-            <div className="rounded-lg border border-destructive/25 bg-destructive/10 p-4">
-              <p className="text-sm font-medium text-destructive">{failure.title}</p>
-              <p className="mt-1 text-sm text-muted-foreground">{failure.message}</p>
-              {failure.action && <p className="mt-1 text-sm text-muted-foreground">{failure.action}</p>}
-            </div>
-          )}
-
-          {busy && (
-            <Card className="relative overflow-hidden">
-              <BorderBeam size={100} duration={4} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />
-              <CardContent className="space-y-3 p-5">
-                <div className="flex items-center justify-between text-sm">
-                  <span className="inline-flex items-center gap-2 font-medium">
-                    <SiriOrb size="20px" />
-                    {uploadState === 'creating' && 'Creating project…'}
-                    {uploadState === 'uploading' &&
-                      (chosen === 'vod' ? 'Reading the VOD’s details…' : file ? 'Uploading video…' : 'Downloading from URL…')}
-                    {uploadState === 'starting' && 'Queueing analysis…'}
-                  </span>
-                  {uploadState === 'uploading' && file && (
-                    <span className="tabular text-muted-foreground">{Math.round(uploadProgress)}%</span>
-                  )}
-                </div>
-                <Progress
-                  value={uploadProgress}
-                  indeterminate={uploadState !== 'uploading' || !file}
-                />
-                {uploadState === 'uploading' && (
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs text-muted-foreground">Keep this tab open until the upload finishes.</p>
-                    <Button variant="ghost" size="sm" onClick={cancelUpload}>
-                      Cancel
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          )}
-
-          <div className="flex items-center justify-between gap-3">
-            <Button variant="ghost" onClick={() => setStep('source')} disabled={busy}>
-              <ArrowLeft className="size-4" />
-              Back
-            </Button>
-            <Button
-              variant="gradient"
-              size="lg"
-              onClick={() => void submit.run()}
-              loading={busy}
-              disabled={!hasSource}
-            >
-              <Sparkles className="size-4" />
-              Start analysis
-            </Button>
+  if (step === 'source') {
+    return (
+      <div className="mx-auto max-w-3xl space-y-7">
+        <div className="flex flex-col items-center pt-2 text-center">
+          <Pip size={104} />
+          <h1 className="mt-4 text-[30px] font-semibold leading-9 tracking-[-0.028em]">O que vamos cortar?</h1>
+          <p className="mt-1.5 text-base text-muted-foreground">Um vídeo longo entra, os clipes saem prontos.</p>
+        </div>
+        <Segments
+          label="De onde vem o vídeo" value={sourceTab} onChange={(v) => { setSourceTab(v); setFailure(null); }} className="mx-auto"
+          options={[{ value: 'upload', label: 'Arquivo', icon: FileVideo }, { value: 'url', label: 'Link', icon: Link2 }, { value: 'vod', label: 'Live', icon: Radio }]}
+        />
+        {sourceTab === 'upload' ? (
+          <Dropzone onFile={pickFile} maxBytes={limits.maxUploadBytes} />
+        ) : sourceTab === 'vod' ? (
+          <VodSourcePanel url={vodUrl} onUrlChange={setVodUrl} mode={vodMode} onModeChange={setVodMode} onContinue={submitVod} />
+        ) : (
+          <div className="glass space-y-4 p-5">
+            <Labelled label="Link do vídeo" htmlFor="import-url" hint="YouTube, Vimeo, TikTok e parecidos, ou um link direto para o arquivo. Use só o que é seu ou que você pode usar.">
+              <Input
+                id="import-url" value={importUrl} onChange={(e) => setImportUrl(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submitUrl()}
+                placeholder="https://youtube.com/watch?v=…" inputMode="url"
+              />
+            </Labelled>
+            {failure && <InlineError message={failure.message} />}
+            <Button size="lg" className="w-full" onClick={submitUrl} disabled={!importUrl.trim()}>Continuar</Button>
           </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-7">
+      <div>
+        <Button variant="ghost" size="sm" className="-ml-2 mb-2 text-muted-foreground" onClick={() => setStep('source')} disabled={busy}><ArrowLeft /> Trocar o vídeo</Button>
+        <PageHeader title="Como cortar" description="Já dá para começar assim. Mude só o que quiser." />
+      </div>
+
+      <div className="glass flex items-center gap-4 p-[18px]">
+        <Gem icon={vodRef ? Radio : file ? FileVideo : Link2} />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[17px] font-medium leading-[23px]">{vodRef ? vodUrl : file ? file.name : importUrl}</p>
+          <p className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">
+            {vodRef ? `${VOD_PLATFORM_LABELS[vodRef.platform]}. Chat e áudio são lidos antes; só os momentos são baixados.` : file ? formatBytes(file.size) : 'O servidor baixa sozinho'}
+          </p>
+        </div>
+        {!busy && (
+          <Button variant="secondary" size="icon-sm" aria-label="Escolher outro vídeo" onClick={() => { setFile(null); setImportUrl(''); setChosen(null); setStep('source'); }}><X /></Button>
+        )}
+      </div>
+
+      {chosen === 'vod' && (
+        <Panel title="Cortar em" className="space-y-3">
+          <Segments label="Cortar em" value={vodMode} onChange={chooseVodMode} options={VOD_MODES.map((m) => ({ value: m.value, label: m.title, icon: m.icon }))} />
+          <p className="px-2 text-[13px] text-muted-foreground">{VOD_MODES.find((m) => m.value === vodMode)!.note}</p>
+        </Panel>
+      )}
+
+      <Panel title="Projeto" className="space-y-4">
+        <Labelled label="Nome" htmlFor="project-name">
+          <Input id="project-name" value={name} onChange={(e) => { nameEdited.current = true; setName(e.target.value); }} placeholder="Episódio 42" maxLength={120} disabled={busy} />
+        </Labelled>
+        <Labelled label="Descrição, se quiser" htmlFor="project-description">
+          <Textarea id="project-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Algo que ajude a achar depois" maxLength={1000} rows={2} className="min-h-[72px]" disabled={busy} />
+        </Labelled>
+      </Panel>
+
+      <ProcessingOptionsForm value={options} onChange={setOptions} disabled={busy} vodMode={chosen === 'vod' ? vodMode : null} />
+
+      {failure && (
+        <div className="rounded-2xl bg-destructive/10 p-5" role="alert">
+          <p className="text-[15px] font-medium text-destructive">{failure.title}</p>
+          <p className="mt-1 text-[15px] text-muted-foreground">{failure.message}{failure.action ? ` ${failure.action}` : ''}</p>
         </div>
       )}
+
+      <div className="sticky bottom-4 z-10">
+        {busy ? (
+          <div className="glass-float space-y-3 rounded-2xl p-5">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[15px] font-medium">{doing}{uploadState === 'uploading' && file ? <span className="tabular-nums text-muted-foreground"> · {Math.round(uploadProgress)}%</span> : null}</p>
+              {uploadState === 'uploading' && <Button variant="ghost" size="sm" onClick={cancelUpload}>Cancelar</Button>}
+            </div>
+            <Progress value={uploadProgress} indeterminate={uploadState !== 'uploading' || !file} />
+            {uploadState === 'uploading' && <p className="text-[13px] text-muted-foreground">Deixe esta aba aberta até terminar.</p>}
+          </div>
+        ) : (
+          <Button size="lg" className="w-full shadow-[0_18px_44px_-10px_rgb(0_0_0/0.8)]" onClick={() => void submit.run()} disabled={!hasSource}><Sparkles /> Começar a análise</Button>
+        )}
+      </div>
     </div>
-  );
-}
-
-function Stepper({ step, hasSource }: { step: Step; hasSource: boolean }) {
-  const steps = [
-    { key: 'source', label: 'Choose source', done: hasSource },
-    { key: 'configure', label: 'Configure', done: false },
-  ];
-
-  return (
-    <ol className="flex items-center gap-3" aria-label="Progress">
-      {steps.map((s, i) => {
-        const active = s.key === step;
-        return (
-          <li key={s.key} className="flex flex-1 items-center gap-3">
-            <span
-              className={cn(
-                'grid size-7 shrink-0 place-items-center rounded-full border text-xs font-semibold transition-colors',
-                active
-                  ? 'border-primary bg-primary text-primary-foreground'
-                  : s.done
-                    ? 'border-success/40 bg-success/15 text-success'
-                    : 'border-border text-muted-foreground',
-              )}
-              aria-current={active ? 'step' : undefined}
-            >
-              {s.done && !active ? <Check className="size-3.5" /> : i + 1}
-            </span>
-            <span className={cn('text-sm font-medium', active ? 'text-foreground' : 'text-muted-foreground')}>
-              {s.label}
-            </span>
-            {i < steps.length - 1 && (
-              <span className="relative h-0.5 flex-1 overflow-hidden rounded-full bg-border" aria-hidden>
-                {/* Fills in as the first step is completed. */}
-                <motion.span
-                  className="absolute inset-y-0 left-0 w-full origin-left bg-brand-gradient"
-                  initial={false}
-                  animate={{ scaleX: step === 'configure' ? 1 : s.done ? 0.5 : 0 }}
-                  transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-                />
-              </span>
-            )}
-          </li>
-        );
-      })}
-    </ol>
   );
 }

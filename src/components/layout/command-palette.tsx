@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { FolderOpen, LogOut, Moon, Plus, Search, Sun } from 'lucide-react';
+import { FolderOpen, LogOut, Plus } from 'lucide-react';
 import {
   CommandDialog,
   CommandEmpty,
@@ -19,10 +19,8 @@ import {
   CommandSeparator,
   CommandShortcut,
 } from '@/components/ui/command';
-import { Kbd } from '@/components/ui/kbd';
-import { useTheme } from '@/components/theme-provider';
 import { api } from '@/lib/client/api';
-import { NAV_ITEMS } from './sidebar-nav';
+import { NAV_ITEMS } from './navigation';
 import { useRegisteredCommands } from './page-commands';
 
 interface ProjectHit {
@@ -30,20 +28,6 @@ interface ProjectHit {
   name: string;
   status: string;
   clipCount: number;
-}
-
-export function CommandPaletteTrigger({ onOpen }: { onOpen: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onOpen}
-      className="group hidden h-9 w-full max-w-sm items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:bg-muted/70 hover:text-foreground md:flex"
-    >
-      <Search className="size-4" />
-      <span className="flex-1 text-left">Search or run a command…</span>
-      <Kbd>⌘K</Kbd>
-    </button>
-  );
 }
 
 export function CommandPalette({
@@ -57,7 +41,6 @@ export function CommandPalette({
   onSignOut?: () => void;
 }) {
   const router = useRouter();
-  const { resolvedTheme, setTheme } = useTheme();
   const [query, setQuery] = useState('');
   const [projects, setProjects] = useState<ProjectHit[]>([]);
   const request = useRef(0);
@@ -106,30 +89,30 @@ export function CommandPalette({
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Search"
-      description="Jump to a page or project, or run an action."
+      title="Buscar"
+      description="Vá para uma página ou projeto, ou faça uma ação."
       // Escape closes it; an X would sit on top of the search field.
       showCloseButton={false}
     >
       {/* Projects are already filtered by the server; cmdk must not filter them again. */}
       <CommandInput
-        placeholder="Search or run a command…"
+        placeholder="Buscar projeto, página ou ação…"
         value={query}
         onValueChange={setQuery}
         // The row is the field; the global focus ring would box the bare input inside it.
         className="focus-visible:ring-0 focus-visible:ring-offset-0"
       />
       <CommandList>
-        <CommandEmpty>Nothing matches “{query}”.</CommandEmpty>
+        <CommandEmpty>Nada com “{query}”.</CommandEmpty>
 
         {pageCommands.length > 0 && (
-          <CommandGroup heading="On this page">
+          <CommandGroup heading="Nesta página">
             {pageCommands.map((c) => {
               const Icon = c.icon;
               return (
                 <CommandItem
                   key={c.id}
-                  value={`this page ${c.label} ${c.id}`}
+                  value={`nesta página ${c.label} ${c.id}`}
                   keywords={c.keywords}
                   disabled={c.disabled}
                   onSelect={() => {
@@ -147,24 +130,24 @@ export function CommandPalette({
         )}
 
         {projects.length > 0 && (
-          <CommandGroup heading="Projects">
+          <CommandGroup heading="Projetos">
             {projects.map((p) => (
-              <CommandItem key={p.id} value={`project ${p.name} ${p.id}`} keywords={[query]} onSelect={() => go(`/projects/${p.id}`)}>
+              <CommandItem key={p.id} value={`projeto ${p.name} ${p.id}`} keywords={[query]} onSelect={() => go(`/projects/${p.id}`)}>
                 <FolderOpen />
                 <span className="truncate">{p.name}</span>
                 <span className="ml-auto text-xs text-muted-foreground">
-                  {p.clipCount} {p.clipCount === 1 ? 'clip' : 'clips'}
+                  {p.clipCount} {p.clipCount === 1 ? 'clipe' : 'clipes'}
                 </span>
               </CommandItem>
             ))}
           </CommandGroup>
         )}
 
-        <CommandGroup heading="Go to">
+        <CommandGroup heading="Ir para">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             return (
-              <CommandItem key={item.href} value={`page ${item.label}`} onSelect={() => go(item.href)}>
+              <CommandItem key={item.href} value={`página ${item.label}`} onSelect={() => go(item.href)}>
                 <Icon />
                 {item.label}
               </CommandItem>
@@ -174,31 +157,21 @@ export function CommandPalette({
 
         <CommandSeparator />
 
-        <CommandGroup heading="Actions">
-          <CommandItem value="action new project upload" onSelect={() => go('/projects/new')}>
+        <CommandGroup heading="Ações">
+          <CommandItem value="ação novo projeto enviar vídeo" onSelect={() => go('/projects/new')}>
             <Plus />
-            New project
-          </CommandItem>
-          <CommandItem
-            value="action toggle theme dark light"
-            onSelect={() => {
-              setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
-              onOpenChange(false);
-            }}
-          >
-            {resolvedTheme === 'dark' ? <Sun /> : <Moon />}
-            Switch to {resolvedTheme === 'dark' ? 'light' : 'dark'} theme
+            Novo projeto
           </CommandItem>
           {onSignOut && (
             <CommandItem
-              value="action sign out log out"
+              value="ação sair"
               onSelect={() => {
                 onOpenChange(false);
                 onSignOut();
               }}
             >
               <LogOut />
-              Sign out
+              Sair
             </CommandItem>
           )}
         </CommandGroup>

@@ -42,7 +42,7 @@ export function AnimatedNumber({
       prefix={prefix}
       suffix={suffix}
       // Same locale as the rest of the UI's numbers, whatever the browser's.
-      locales="en-US"
+      locales="pt-BR"
       format={format ?? { minimumFractionDigits: decimals, maximumFractionDigits: decimals }}
       className={cn('tabular-nums', className)}
     />

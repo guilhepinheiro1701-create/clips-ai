@@ -1,84 +1,64 @@
 'use client';
 
 /**
- * Caption preset gallery.
- *
- * Each card renders a live sample using the same overlay component the editor
- * and the renderer use, so the preview is genuinely what the preset produces —
- * not a static screenshot that drifts out of date.
+ * Caption styles. Each card runs the same overlay the editor and the renderer
+ * use, so what it shows is what a clip gets, not a picture that goes stale.
  */
-import { useCallback, useEffect, useState } from 'react';
-import { Check, Copy, Play, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, Copy, Trash2, Type } from 'lucide-react';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Skeleton } from '@/components/ui/skeleton';
-import { PageHeader } from '@/components/common/page-header';
-import { ErrorState } from '@/components/common/error-state';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
+import { EmptyState } from '@/components/common/empty-state';
+import { ErrorState } from '@/components/common/error-state';
+import { PageHeader } from '@/components/common/page-header';
+import { Panel } from '@/components/glass';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { CaptionOverlay } from '@/features/editor/caption-overlay';
 import { CaptionStylePanel } from '@/features/editor/caption-style-panel';
-import { api, describeError } from '@/lib/client/api';
 import { useAsync } from '@/hooks/use-async';
-import { mergeCaptionStyle } from '@/lib/captions/presets';
 import { applyKeywordEmphasis } from '@/lib/captions/build';
+import { mergeCaptionStyle } from '@/lib/captions/presets';
+import { api, describeError } from '@/lib/client/api';
 import { cn } from '@/lib/utils';
+import { presetNote } from '@/lib/words';
 import type { CaptionCue, CaptionPreset, CaptionStyleConfig } from '@/types';
 
-interface StyleRow {
-  id: string;
-  name: string;
-  presetKey: string | null;
-  isSystem: boolean;
-  config: CaptionStyleConfig;
-}
+interface StyleRow { id: string; name: string; presetKey: string | null; isSystem: boolean; config: CaptionStyleConfig }
 
-/** The sample line every preview animates. */
-const SAMPLE_TEXT = 'This one change doubled our retention';
-
+/** The line every card plays, about four words a second. */
 function sampleCues(): CaptionCue[] {
-  const words = SAMPLE_TEXT.split(' ');
+  const words = ['Essa', 'jogada', 'mudou', 'tudo', 'na', 'final'];
   const per = 0.42;
-  const cues: CaptionCue[] = [
-    {
-      start: 0,
-      end: words.length * per,
-      text: SAMPLE_TEXT,
-      words: words.map((w, i) => ({ w, s: i * per, e: (i + 1) * per })),
-    },
-  ];
-  applyKeywordEmphasis(cues, ['doubled', 'retention']);
+  const cues: CaptionCue[] = [{ start: 0, end: words.length * per, text: words.join(' '), words: words.map((w, i) => ({ w, s: i * per, e: (i + 1) * per })) }];
+  applyKeywordEmphasis(cues, ['jogada', 'final']);
   return cues;
 }
 
 export function TemplatesView() {
-  const [styles, setStyles] = useState<StyleRow[]>([]);
+  const [styles, setStyles] = useState<StyleRow[] | null>(null);
   const [presets, setPresets] = useState<CaptionPreset[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [selected, setSelected] = useState<StyleRow | null>(null);
   const [draft, setDraft] = useState<CaptionStyleConfig | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<StyleRow | null>(null);
+  const [deleting, setDeleting] = useState<StyleRow | null>(null);
   const [time, setTime] = useState(0);
+  const cues = useMemo(sampleCues, []);
+  const loop = cues[0]!.end + 0.6;
 
-  const cues = sampleCues();
-  const loopDuration = cues[0].end + 0.6;
-
-  // One shared clock drives every preview, so the karaoke previews stay in sync.
+  // One clock for every card, so they all say the same word at once.
   useEffect(() => {
     let raf = 0;
     const started = performance.now();
     const tick = () => {
-      setTime(((performance.now() - started) / 1000) % loopDuration);
+      setTime(((performance.now() - started) / 1000) % loop);
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [loopDuration]);
+  }, [loop]);
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       setError(null);
       const data = await api.get<{ styles: StyleRow[]; presets: CaptionPreset[] }>('/api/caption-styles');
@@ -86,269 +66,120 @@ export function TemplatesView() {
       setPresets(data.presets);
     } catch (err) {
       setError(describeError(err));
-    } finally {
-      setLoading(false);
     }
   }, []);
+  useEffect(() => void load(), [load]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const saveCopy = useAsync(
+  const save = useAsync(
     async () => {
       if (!selected || !draft) return null;
-      if (selected.isSystem) {
-        return api.post<{ style: StyleRow }>('/api/caption-styles', {
-          name: `${selected.name} (custom)`,
-          presetKey: selected.presetKey ?? undefined,
-          config: draft,
-        });
-      }
-      return api.patch<{ style: StyleRow }>(`/api/caption-styles/${selected.id}`, { config: draft });
+      return selected.isSystem
+        ? api.post<{ style: StyleRow }>('/api/caption-styles', { name: `${selected.name} (meu)`, presetKey: selected.presetKey ?? undefined, config: draft })
+        : api.patch<{ style: StyleRow }>(`/api/caption-styles/${selected.id}`, { config: draft });
     },
     {
       onSuccess: (result) => {
         const row = (result as { style: StyleRow } | null)?.style;
-        toast.success(selected?.isSystem ? 'Saved as a new style' : 'Style updated');
+        toast.success(selected?.isSystem ? 'Salvo nos seus estilos' : 'Estilo salvo');
         if (row) setSelected(row);
         void load();
       },
     },
   );
 
-  const remove = useAsync(
-    async () => {
-      if (!confirmDelete) return;
-      await api.delete(`/api/caption-styles/${confirmDelete.id}`);
+  const remove = useAsync(async () => { if (deleting) await api.delete(`/api/caption-styles/${deleting.id}`); }, {
+    successMessage: 'Estilo apagado',
+    onSuccess: () => {
+      if (selected?.id === deleting?.id) { setSelected(null); setDraft(null); }
+      setDeleting(null);
+      void load();
     },
-    {
-      successMessage: 'Style deleted.',
-      onSuccess: () => {
-        if (selected?.id === confirmDelete?.id) {
-          setSelected(null);
-          setDraft(null);
-        }
-        setConfirmDelete(null);
-        void load();
-      },
-    },
+  });
+
+  if (error) return <ErrorState title={error.title} message={error.message} onRetry={() => void load()} />;
+
+  const mine = styles?.filter((s) => !s.isSystem) ?? [];
+  const grid = (rows: StyleRow[]) => (
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+      {rows.map((s) => {
+        const preset = presets.find((p) => p.key === s.presetKey);
+        return (
+          <StyleCard
+            key={s.id} style={s} config={selected?.id === s.id && draft ? draft : s.config} cues={cues} time={time} selected={selected?.id === s.id} note={s.isSystem && preset ? presetNote(preset) : undefined}
+            onSelect={() => { setSelected(s); setDraft(s.config); }} onDelete={s.isSystem ? undefined : () => setDeleting(s)}
+          />
+        );
+      })}
+    </div>
   );
 
-  if (error) {
-    return (
-      <div className="mx-auto max-w-7xl">
-        <ErrorState title={error.title} message={error.message} onRetry={() => void load()} />
-      </div>
-    );
-  }
-
-  const systemStyles = styles.filter((s) => s.isSystem);
-  const customStyles = styles.filter((s) => !s.isSystem);
-
   return (
-    <div className="mx-auto max-w-7xl space-y-8">
-      <PageHeader
-        title="Caption templates"
-        description="Every preset below is what actually gets burned into your exports. Customise one and it becomes your own style."
-      />
-
-      {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {Array.from({ length: 7 }, (_, i) => (
-            <Skeleton key={i} className="aspect-[9/16] rounded-xl" />
-          ))}
-        </div>
-      ) : (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <div className="space-y-8">
-            <section className="space-y-3">
-              <h2 className="text-sm font-semibold">Built-in presets</h2>
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                {systemStyles.map((style, i) => (
-                  <PresetCard
-                    key={style.id}
-                    index={i}
-                    style={style}
-                    cues={cues}
-                    time={time}
-                    selected={selected?.id === style.id}
-                    description={presets.find((p) => p.key === style.presetKey)?.description}
-                    onSelect={() => {
-                      setSelected(style);
-                      setDraft(style.config);
-                    }}
-                  />
-                ))}
-              </div>
-            </section>
-
-            {customStyles.length > 0 && (
-              <section className="space-y-3">
-                <h2 className="text-sm font-semibold">Your styles</h2>
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-                  {customStyles.map((style, i) => (
-                    <PresetCard
-                      key={style.id}
-                      index={i}
-                      style={style}
-                      cues={cues}
-                      time={time}
-                      selected={selected?.id === style.id}
-                      onSelect={() => {
-                        setSelected(style);
-                        setDraft(style.config);
-                      }}
-                      onDelete={() => setConfirmDelete(style)}
-                    />
-                  ))}
-                </div>
-              </section>
+    <div className="space-y-7">
+      <PageHeader title="Legendas" description="Escolha um modelo e ajuste do seu jeito. O que aparece aqui é o que sai no vídeo." />
+      <div className="grid items-start gap-7 lg:grid-cols-[minmax(0,1fr)_380px]">
+        <div className="min-w-0 space-y-7">
+          {mine.length > 0 && <Panel title="Seus estilos" bare>{grid(mine)}</Panel>}
+          <Panel title="Modelos" bare>
+            {styles ? grid(styles.filter((s) => s.isSystem)) : (
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="aspect-[4/5] rounded-2xl" />)}</div>
             )}
-          </div>
-
-          {/* Editor */}
-          <aside className="lg:sticky lg:top-20 lg:self-start">
-            <Card>
-              <CardContent className="p-4">
-                {selected && draft ? (
-                  <>
-                    <div className="mb-4 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-semibold">{selected.name}</p>
-                        {selected.isSystem && (
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            Built-in — saving creates your own copy.
-                          </p>
-                        )}
-                      </div>
-                      <Button
-                        size="sm"
-                        loading={saveCopy.pending}
-                        onClick={() => void saveCopy.run()}
-                      >
-                        {selected.isSystem ? <Copy className="size-3.5" /> : <Check className="size-3.5" />}
-                        {selected.isSystem ? 'Save copy' : 'Save'}
-                      </Button>
-                    </div>
-
-                    <div className="max-h-[60vh] overflow-y-auto pr-1">
-                      <CaptionStylePanel
-                        style={draft}
-                        activePreset={selected.presetKey ?? undefined}
-                        onChange={(patch) => setDraft((prev) => (prev ? mergeCaptionStyle(prev, patch) : prev))}
-                        onPreset={(key) => {
-                          const preset = presets.find((p) => p.key === key);
-                          if (preset) setDraft(preset.config);
-                        }}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <div className="py-12 text-center">
-                    <Play className="mx-auto size-7 text-muted-foreground/40" />
-                    <p className="mt-3 text-sm font-medium">Pick a preset</p>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                      Select any card to preview it larger and adjust every property.
-                    </p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </aside>
+          </Panel>
         </div>
-      )}
-
+        <aside className="no-scrollbar min-w-0 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-48px)] lg:overflow-y-auto">
+          {selected && draft ? (
+            <div className="space-y-6">
+              <div className="glass-float sticky top-0 z-10 flex items-center gap-3 rounded-2xl p-3 pl-5">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[17px] font-semibold leading-[23px]">{selected.name}</p>
+                  {selected.isSystem && <p className="text-[13px] leading-[18px] text-muted-foreground">Salvar cria uma cópia sua</p>}
+                </div>
+                <Button loading={save.pending} onClick={() => void save.run()}>{!save.pending && (selected.isSystem ? <Copy /> : <Check />)}{selected.isSystem ? 'Salvar cópia' : 'Salvar'}</Button>
+              </div>
+              <CaptionStylePanel
+                style={draft} activePreset={selected.presetKey ?? undefined} onChange={(patch) => setDraft((d) => (d ? mergeCaptionStyle(d, patch) : d))}
+                onPreset={(key) => { const p = presets.find((x) => x.key === key); if (p) setDraft(p.config); }}
+              />
+            </div>
+          ) : <Panel><EmptyState icon={Type} title="Escolha um estilo" description="Toque num cartão para mudar letra, cores, posição e movimento." className="py-10" /></Panel>}
+        </aside>
+      </div>
       <ConfirmDialog
-        open={confirmDelete !== null}
-        onOpenChange={(open) => !open && setConfirmDelete(null)}
-        title={`Delete "${confirmDelete?.name}"?`}
-        description="Clips already using this style keep their current look; only the saved template is removed."
-        confirmLabel="Delete style"
-        destructive
-        loading={remove.pending}
-        onConfirm={() => void remove.run()}
+        open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)} title={`Apagar “${deleting?.name}”?`} description="Os clipes que já usam este estilo continuam iguais."
+        confirmLabel="Apagar" destructive loading={remove.pending} onConfirm={() => void remove.run()}
       />
     </div>
   );
 }
 
-function PresetCard({
-  index = 0,
-  style,
-  cues,
-  time,
-  selected,
-  description,
-  onSelect,
-  onDelete,
-}: {
-  index?: number;
-  style: StyleRow;
-  cues: CaptionCue[];
-  time: number;
-  selected: boolean;
-  description?: string;
-  onSelect: () => void;
-  onDelete?: () => void;
+function StyleCard({ style, config, cues, time, selected, note, onSelect, onDelete }: {
+  style: StyleRow; config: CaptionStyleConfig; cues: CaptionCue[]; time: number; selected: boolean; note?: string; onSelect: () => void; onDelete?: () => void;
 }) {
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [height, setHeight] = useState(0);
-
+  useEffect(() => {
+    if (!box) return;
+    const seen = new ResizeObserver(() => setHeight(box.clientHeight));
+    seen.observe(box);
+    return () => seen.disconnect();
+  }, [box]);
   return (
-    <div
-      style={{ animationDelay: `${Math.min(index, 12) * 50}ms` }}
-      className={cn(
-        'group relative animate-fade-in overflow-hidden rounded-xl border transition-all [animation-fill-mode:backwards] hover:-translate-y-0.5',
-        selected ? 'border-primary ring-1 ring-primary/30' : 'border-border hover:border-primary/40',
-      )}
-    >
-      <button
-        type="button"
-        onClick={onSelect}
-        className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-        aria-pressed={selected}
-      >
-        <div
-          ref={(node) => setHeight(node?.clientHeight ?? 0)}
-          className="relative aspect-[9/16] overflow-hidden bg-gradient-to-br from-slate-800 via-slate-900 to-black"
-        >
-          <div className="absolute inset-0 bg-grid opacity-[0.07]" aria-hidden />
-          {height > 0 && (
-            <CaptionOverlay
-              cues={cues}
-              style={style.config}
-              aspectRatio="9:16"
-              time={time}
-              previewHeight={height}
-            />
-          )}
-        </div>
-
-        <div className="space-y-1 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="truncate text-sm font-medium">{style.name}</span>
-            {style.isSystem ? (
-              <Badge variant="muted">Built-in</Badge>
-            ) : (
-              <Badge variant="default">Custom</Badge>
-            )}
+    <div className="group relative min-w-0">
+      <button type="button" onClick={onSelect} aria-pressed={selected} className={cn('glass-link relative block size-full overflow-hidden text-left', selected && 'after:pointer-events-none after:absolute after:inset-0 after:rounded-2xl after:shadow-[inset_0_0_0_2px_oklch(0.74_0.15_var(--hue))]')}>
+        {/* The frame is a whole 9:16 clip; the card shows the part the captions are on. */}
+        <span className="relative block aspect-[4/5] overflow-hidden bg-[radial-gradient(90%_60%_at_50%_30%,oklch(0.42_0.07_var(--hue)),oklch(0.16_0.02_var(--hue)))]">
+          <div ref={setBox} className={cn('stage-type absolute inset-x-0 aspect-[9/16]', config.position === 'top' ? 'top-0' : config.position === 'center' ? 'top-1/2 -translate-y-1/2' : 'bottom-0')}>
+            {height > 0 && <CaptionOverlay cues={cues} style={config} aspectRatio="9:16" time={time} previewHeight={height} />}
           </div>
-          {description && (
-            <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{description}</p>
-          )}
-        </div>
+        </span>
+        <span className="block p-4">
+          <span className="block truncate text-[15px] font-medium leading-[21px]">{style.name}</span>
+          {note && <span className="mt-0.5 line-clamp-2 text-[13px] leading-[18px] text-muted-foreground">{note}</span>}
+        </span>
       </button>
-
       {onDelete && (
-        <Button
-          variant="secondary"
-          size="icon-sm"
-          onClick={onDelete}
-          className="absolute right-2 top-2 bg-black/60 text-white opacity-0 backdrop-blur-sm transition-opacity hover:bg-black/80 focus-visible:opacity-100 group-hover:opacity-100"
-          aria-label={`Delete ${style.name}`}
-        >
-          <Trash2 className="size-3.5" />
-        </Button>
+        <button type="button" onClick={onDelete} aria-label={`Apagar ${style.name}`} className="press absolute right-3 top-3 grid size-9 place-items-center rounded-full bg-black/50 text-white backdrop-blur hover:bg-black/70">
+          <Trash2 className="size-4" />
+        </button>
       )}
     </div>
   );

@@ -1,39 +1,14 @@
-import { CheckCircle2, CircleDashed, Loader2, XCircle } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Status, type Tone } from '@/components/glass';
 
-const PROJECT_STATUS = {
-  DRAFT: { label: 'Draft', variant: 'muted' as const, icon: CircleDashed },
-  PROCESSING: { label: 'Processing', variant: 'default' as const, icon: Loader2 },
-  READY: { label: 'Ready', variant: 'success' as const, icon: CheckCircle2 },
-  FAILED: { label: 'Failed', variant: 'destructive' as const, icon: XCircle },
-};
+const PROJECT: Record<string, [string, Tone]> = { DRAFT: ['Rascunho', 'quiet'], PROCESSING: ['Processando', 'working'], READY: ['Pronto', 'good'], FAILED: ['Falhou', 'bad'] };
+const CLIP: Record<string, [string, Tone]> = { DRAFT: ['Rascunho', 'quiet'], READY: ['Pronto para renderizar', 'accent'], RENDERING: ['Renderizando', 'working'], RENDERED: ['Renderizado', 'good'], FAILED: ['Falhou', 'bad'] };
 
-const CLIP_STATUS = {
-  DRAFT: { label: 'Draft', variant: 'muted' as const, icon: CircleDashed },
-  READY: { label: 'Ready', variant: 'secondary' as const, icon: CheckCircle2 },
-  RENDERING: { label: 'Rendering', variant: 'default' as const, icon: Loader2 },
-  RENDERED: { label: 'Rendered', variant: 'success' as const, icon: CheckCircle2 },
-  FAILED: { label: 'Failed', variant: 'destructive' as const, icon: XCircle },
-};
-
-export function ProjectStatusBadge({ status }: { status: string }) {
-  const config = PROJECT_STATUS[status as keyof typeof PROJECT_STATUS] ?? PROJECT_STATUS.DRAFT;
-  const Icon = config.icon;
-  return (
-    <Badge variant={config.variant}>
-      <Icon className={status === 'PROCESSING' ? 'animate-spin' : ''} />
-      {config.label}
-    </Badge>
-  );
+export function ProjectStatus({ status, className }: { status: string; className?: string }) {
+  const [label, tone] = PROJECT[status] ?? PROJECT.DRAFT!;
+  return <Status tone={tone} className={className}>{label}</Status>;
 }
 
-export function ClipStatusBadge({ status }: { status: string }) {
-  const config = CLIP_STATUS[status as keyof typeof CLIP_STATUS] ?? CLIP_STATUS.DRAFT;
-  const Icon = config.icon;
-  return (
-    <Badge variant={config.variant}>
-      <Icon className={status === 'RENDERING' ? 'animate-spin' : ''} />
-      {config.label}
-    </Badge>
-  );
+export function ClipStatus({ status, className }: { status: string; className?: string }) {
+  const [label, tone] = CLIP[status] ?? CLIP.DRAFT!;
+  return <Status tone={tone} className={className}>{label}</Status>;
 }

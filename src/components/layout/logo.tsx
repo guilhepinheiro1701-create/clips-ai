@@ -1,18 +1,11 @@
+import { Pip } from '@/components/glass/pip';
 import { cn } from '@/lib/utils';
 
-export function Logo({ className, showWordmark = true }: { className?: string; showWordmark?: boolean }) {
+export function Logo({ className, showWordmark = true, size = 36 }: { className?: string; showWordmark?: boolean; size?: number }) {
   return (
-    <span className={cn('inline-flex items-center gap-2.5', className)}>
-      <span className="relative grid size-8 shrink-0 place-items-center rounded-md bg-foreground">
-        <svg viewBox="0 0 24 24" className="size-4 text-background" fill="currentColor" aria-hidden>
-          <path d="M9 7.5v9l7-4.5-7-4.5z" />
-        </svg>
-      </span>
-      {showWordmark && (
-        <span className="text-[15px] font-semibold tracking-tight">
-          Clip<span className="text-muted-foreground">Forge</span>
-        </span>
-      )}
+    <span className={cn('inline-flex items-center gap-1.5', className)}>
+      <Pip size={size} />
+      {showWordmark && <span className="text-[22px] font-semibold leading-7 tracking-[-0.02em]">ClipForge</span>}
     </span>
   );
 }

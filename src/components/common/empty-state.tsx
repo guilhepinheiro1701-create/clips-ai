@@ -1,3 +1,4 @@
+import { Gem } from '@/components/glass';
 import { cn } from '@/lib/utils';
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
 
@@ -15,11 +16,11 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <Empty className={cn('border border-dashed border-border bg-card/40', className)}>
+    <Empty className={cn('py-14', className)}>
       <EmptyHeader>
         {Icon && (
-          <EmptyMedia variant="icon">
-            <Icon />
+          <EmptyMedia>
+            <Gem icon={Icon} size={64} />
           </EmptyMedia>
         )}
         <EmptyTitle>{title}</EmptyTitle>

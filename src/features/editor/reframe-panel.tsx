@@ -1,53 +1,31 @@
 'use client';
 
 /**
- * Framing controls.
+ * Framing: the shape of the clip, what the crop follows, and how close it is.
  *
- * Auto-detect re-runs subject tracking over the clip's current range (which
- * matters after a trim). Manual mode lets the user drag the crop window on a
- * miniature of the source frame — dragging writes a single static keyframe.
+ * Auto runs subject tracking over the clip's present range, which matters
+ * after a trim. Dragging on the miniature of the source writes one fixed frame.
  */
 import { useCallback, useRef, useState } from 'react';
-import { Crosshair, Move, Sparkles } from 'lucide-react';
+import { Crosshair, WandSparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import { Panel, Status } from '@/components/glass';
+import { Slide, Tile, Toggle } from '@/components/glass/controls';
 import { Button } from '@/components/ui/button';
-import { Label } from '@/components/ui/label';
-import { Slider } from '@/components/ui/slider';
-import { Switch } from '@/components/ui/switch';
-import { Badge } from '@/components/ui/badge';
-import { Hint } from '@/components/ui/tooltip';
 import { useAsync } from '@/hooks/use-async';
 import { api } from '@/lib/client/api';
-import { cropSizeFor, manualPlan, windowAt } from '@/video/reframe';
 import type { LayoutRect } from '@/lib/layout';
+import { clamp } from '@/lib/utils';
 import { ASPECT_RATIOS, type AspectRatio, type ReframePlan } from '@/types';
-import { clamp, cn } from '@/lib/utils';
+import { cropSizeFor, manualPlan, windowAt } from '@/video/reframe';
 
-const STRATEGY_LABEL: Record<ReframePlan['strategy'], string> = {
-  'face-tracking': 'Tracking the subject',
-  'speaker-tracking': 'Tracking the speaker',
-  motion: 'Following motion',
-  center: 'Static centred crop',
-  manual: 'Manually positioned',
+const FOLLOWS: Record<ReframePlan['strategy'], string> = {
+  'face-tracking': 'Seguindo a pessoa', 'speaker-tracking': 'Seguindo quem fala', motion: 'Seguindo o movimento', center: 'Parado no centro', manual: 'Posição sua',
 };
+const SHAPE: Record<AspectRatio, [number, number]> = { '9:16': [16, 28], '1:1': [24, 24], '16:9': [32, 18] };
 
 export function ReframePanel({
-  clipId,
-  aspectRatio,
-  zoom,
-  autoZoomPlanned = false,
-  autoZoomOn = true,
-  onAutoZoom,
-  sfxOn = true,
-  onSfx,
-  reframe,
-  sourceWidth,
-  sourceHeight,
-  currentTime,
-  onAspectRatio,
-  onZoom,
-  onReframe,
-  facecam = null,
+  clipId, aspectRatio, zoom, autoZoomPlanned = false, autoZoomOn = true, onAutoZoom, sfxOn = true, onSfx, reframe, sourceWidth, sourceHeight, currentTime, onAspectRatio, onZoom, onReframe, facecam = null,
 }: {
   clipId: string;
   aspectRatio: AspectRatio;
@@ -70,209 +48,68 @@ export function ReframePanel({
   facecam?: LayoutRect | null;
 }) {
   const [dragging, setDragging] = useState(false);
-  const stageRef = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
 
-  const autoDetect = useAsync(
-    async () => {
-      const data = await api.post<{ clip: { reframe: ReframePlan | null }; detections: number }>(
-        `/api/clips/${clipId}/reframe`,
-        { mode: 'auto', aspectRatio, facecam },
-        { timeoutMs: 5 * 60_000 },
-      );
-      onReframe(data.clip.reframe);
-      return data;
+  const detect = useAsync(async () => {
+    const data = await api.post<{ clip: { reframe: ReframePlan | null }; detections: number }>(`/api/clips/${clipId}/reframe`, { mode: 'auto', aspectRatio, facecam }, { timeoutMs: 5 * 60_000 });
+    onReframe(data.clip.reframe);
+    return data;
+  }, {
+    onSuccess: (r) => {
+      const { detections } = r as { detections: number };
+      toast.success('Enquadramento atualizado', { description: detections > 0 ? 'Agora ele segue quem aparece.' : 'Ninguém foi achado, então ficou no centro.' });
     },
-    {
-      onSuccess: (result) => {
-        const { detections } = result as { detections: number };
-        toast.success('Framing updated', {
-          description:
-            detections > 0
-              ? `Tracked the subject across ${detections} sampled frames.`
-              : 'No subject was detected, so a centred crop was used.',
-        });
-      },
-    },
-  );
+  });
 
-  const hasSource = sourceWidth > 0 && sourceHeight > 0;
-  const crop = hasSource ? cropSizeFor(sourceWidth, sourceHeight, aspectRatio) : null;
-  const currentWindow = reframe ? windowAt(reframe, currentTime) : null;
-
-  /** Convert a pointer position over the stage into a normalised centre. */
-  const setManualCenter = useCallback(
-    (clientX: number, clientY: number) => {
-      const rect = stageRef.current?.getBoundingClientRect();
-      if (!rect || !hasSource) return;
-      const x = clamp((clientX - rect.left) / rect.width, 0, 1);
-      const y = clamp((clientY - rect.top) / rect.height, 0, 1);
-      onReframe(manualPlan(sourceWidth, sourceHeight, aspectRatio, x, y));
-    },
-    [hasSource, sourceWidth, sourceHeight, aspectRatio, onReframe],
-  );
+  const known = sourceWidth > 0 && sourceHeight > 0;
+  const crop = known ? cropSizeFor(sourceWidth, sourceHeight, aspectRatio) : null;
+  const now = reframe ? windowAt(reframe, currentTime) : null;
+  const place = useCallback((clientX: number, clientY: number) => {
+    const r = stage.current?.getBoundingClientRect();
+    if (r && known) onReframe(manualPlan(sourceWidth, sourceHeight, aspectRatio, clamp((clientX - r.left) / r.width, 0, 1), clamp((clientY - r.top) / r.height, 0, 1)));
+  }, [known, sourceWidth, sourceHeight, aspectRatio, onReframe]);
+  const drop = () => setDragging(false);
 
   return (
     <div className="space-y-6">
-      {/* Aspect ratio */}
-      <section className="space-y-2">
-        <Label>Aspect ratio</Label>
-        <div className="grid grid-cols-3 gap-2">
-          {ASPECT_RATIOS.map((ratio) => (
-            <button
-              key={ratio}
-              type="button"
-              onClick={() => onAspectRatio(ratio)}
-              className={cn(
-                'flex flex-col items-center gap-1.5 rounded-lg border p-2.5 transition-all',
-                aspectRatio === ratio
-                  ? 'border-primary bg-primary/5 ring-1 ring-primary/30'
-                  : 'border-border hover:border-primary/40 hover:bg-accent/40',
-              )}
+      <Panel title="Formato" bare className="grid grid-cols-3 gap-2.5">
+        {ASPECT_RATIOS.map((r) => (
+          <Tile key={r} on={aspectRatio === r} label={r} onClick={() => onAspectRatio(r)}>
+            <span className="grid h-8 place-items-center" aria-hidden><span className="block rounded-[5px] border-2 border-current" style={{ width: SHAPE[r]?.[0], height: SHAPE[r]?.[1] }} /></span>
+          </Tile>
+        ))}
+      </Panel>
+
+      <Panel title="Enquadramento" trailing={reframe && <Status tone={reframe.strategy === 'center' ? 'quiet' : 'good'}>{FOLLOWS[reframe.strategy]}</Status>} className="space-y-4">
+        <Button variant="secondary" className="w-full" loading={detect.pending} onClick={() => void detect.run()}>{!detect.pending && <WandSparkles />} {detect.pending ? 'Procurando…' : 'Achar quem aparece'}</Button>
+        {known && crop && (
+          <>
+            <div
+              ref={stage} role="application" aria-label="Posição do corte" className="relative cursor-crosshair touch-none overflow-hidden rounded-xl bg-foreground/[0.08]" style={{ aspectRatio: `${sourceWidth} / ${sourceHeight}` }}
+              onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setDragging(true); place(e.clientX, e.clientY); }}
+              onPointerMove={(e) => dragging && place(e.clientX, e.clientY)} onPointerUp={drop} onPointerCancel={drop}
             >
-              <span
-                className={cn(
-                  'block rounded-sm border-[1.5px]',
-                  aspectRatio === ratio ? 'border-primary' : 'border-muted-foreground',
-                )}
-                style={{
-                  width: ratio === '9:16' ? 14 : ratio === '1:1' ? 20 : 26,
-                  height: ratio === '9:16' ? 24 : ratio === '1:1' ? 20 : 15,
-                }}
-                aria-hidden
-              />
-              <span className="text-[11px] font-medium">{ratio}</span>
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* Auto */}
-      <section className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label>Framing</Label>
-          {reframe && (
-            <Badge variant={reframe.strategy === 'center' ? 'muted' : 'success'}>
-              {STRATEGY_LABEL[reframe.strategy]}
-            </Badge>
-          )}
-        </div>
-
-        <Button
-          variant="outline"
-          size="sm"
-          className="w-full"
-          loading={autoDetect.pending}
-          onClick={() => void autoDetect.run()}
-        >
-          <Sparkles className="size-3.5" />
-          Auto-detect subject
-        </Button>
-
-        {reframe && reframe.keyframes.length > 1 && (
-          <p className="text-xs text-muted-foreground">
-            {reframe.keyframes.length} keyframes — the crop moves with the subject through the clip.
-          </p>
+              {now && (
+                <div
+                  className="absolute rounded-md border-2 border-primary bg-primary/20 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
+                  style={{ left: `${(now.x / sourceWidth) * 100}%`, top: `${(now.y / sourceHeight) * 100}%`, width: `${(now.w / sourceWidth) * 100}%`, height: `${(now.h / sourceHeight) * 100}%` }}
+                >
+                  <Crosshair className="absolute left-1/2 top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 text-tint" />
+                </div>
+              )}
+            </div>
+            <p className="text-[13px] leading-[18px] text-muted-foreground">{reframe?.strategy === 'manual' ? 'Arraste o quadro para mudar de lugar.' : 'Arraste o quadro para deixar parado onde você quiser.'}</p>
+          </>
         )}
-      </section>
+        <Slide label="Aproximar" value={zoom} min={1} max={2.5} step={0.05} format={(v) => `${v.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}×`} onChange={onZoom} />
+      </Panel>
 
-      {/* Manual positioning */}
-      {hasSource && crop && (
-        <section className="space-y-2">
-          <div className="flex items-center justify-between">
-            <Label>Position manually</Label>
-            <Hint label="Click or drag to place the crop window">
-              <Move className="size-3.5 text-muted-foreground" />
-            </Hint>
-          </div>
-
-          <div
-            ref={stageRef}
-            role="application"
-            aria-label="Crop position"
-            onPointerDown={(event) => {
-              (event.target as HTMLElement).setPointerCapture?.(event.pointerId);
-              setDragging(true);
-              setManualCenter(event.clientX, event.clientY);
-            }}
-            onPointerMove={(event) => {
-              if (dragging) setManualCenter(event.clientX, event.clientY);
-            }}
-            onPointerUp={() => setDragging(false)}
-            onPointerCancel={() => setDragging(false)}
-            className="relative cursor-crosshair overflow-hidden rounded-lg border border-border bg-muted"
-            style={{ aspectRatio: `${sourceWidth} / ${sourceHeight}` }}
-          >
-            <div className="absolute inset-0 bg-grid opacity-30" aria-hidden />
-
-            {currentWindow && (
-              <div
-                className="absolute border-2 border-primary bg-primary/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.45)]"
-                style={{
-                  left: `${(currentWindow.x / sourceWidth) * 100}%`,
-                  top: `${(currentWindow.y / sourceHeight) * 100}%`,
-                  width: `${(currentWindow.w / sourceWidth) * 100}%`,
-                  height: `${(currentWindow.h / sourceHeight) * 100}%`,
-                }}
-              >
-                <Crosshair className="absolute left-1/2 top-1/2 size-4 -translate-x-1/2 -translate-y-1/2 text-primary" />
-              </div>
-            )}
-          </div>
-
-          <p className="text-[11px] text-muted-foreground">
-            Crop window: {crop.width} × {crop.height} of {sourceWidth} × {sourceHeight}.
-            {reframe?.strategy !== 'manual' && ' Dragging switches to a fixed frame.'}
-          </p>
-        </section>
+      {(onAutoZoom || onSfx) && (
+        <Panel title="Automático" className="px-5 py-2.5">
+          {onAutoZoom && <Toggle title="Zoom nos momentos fortes" detail={autoZoomPlanned ? undefined : 'Este clipe não tem nenhum planejado.'} checked={autoZoomPlanned && autoZoomOn} disabled={!autoZoomPlanned} onChange={onAutoZoom} />}
+          {onSfx && <Toggle title="Efeitos sonoros" detail="Um som leve em cada zoom e palavra destacada." checked={sfxOn} onChange={onSfx} />}
+        </Panel>
       )}
-
-      {/* Auto zoom */}
-      {onAutoZoom && (
-        <div className="flex items-center justify-between rounded-lg border border-border p-3">
-          <div className="pr-4">
-            <Label htmlFor="auto-zoom" className="cursor-pointer">
-              Auto zoom
-            </Label>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {!autoZoomPlanned
-                ? 'No punch-ins were planned for this clip.'
-                : autoZoomOn
-                  ? 'Punches in on the loud moments, as the preview shows.'
-                  : 'Off: the clip keeps a steady frame. The plan is kept, to switch back on.'}
-            </p>
-          </div>
-          <Switch id="auto-zoom" checked={autoZoomPlanned && autoZoomOn} disabled={!autoZoomPlanned} onCheckedChange={onAutoZoom} />
-        </div>
-      )}
-
-      {/* Sound effects */}
-      {onSfx && (
-        <div className="flex items-center justify-between rounded-lg border border-border p-3">
-          <div className="pr-4">
-            <Label htmlFor="sfx" className="cursor-pointer">
-              Sound effects
-            </Label>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              {sfxOn
-                ? 'A whoosh on each zoom and a soft pop on highlighted words, under the voice.'
-                : 'Off: only the voice and any music.'}
-            </p>
-          </div>
-          <Switch id="sfx" checked={sfxOn} onCheckedChange={onSfx} />
-        </div>
-      )}
-
-      {/* Zoom */}
-      <section className="space-y-2">
-        <div className="flex items-center justify-between">
-          <Label>Zoom</Label>
-          <span className="text-xs font-medium tabular">{zoom.toFixed(2)}×</span>
-        </div>
-        <Slider value={[zoom]} min={1} max={2.5} step={0.05} onValueChange={([v]) => onZoom(v)} aria-label="Zoom" />
-        <p className="text-[11px] text-muted-foreground">
-          Punches in on the crop window. 1× fills the frame with no extra magnification.
-        </p>
-      </section>
     </div>
   );
 }

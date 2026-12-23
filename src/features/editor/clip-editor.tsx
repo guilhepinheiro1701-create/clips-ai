@@ -1,114 +1,79 @@
 'use client';
 
 /**
- * The clip editor.
+ * The clip editor: the clip on its stage, the timeline under it, and one
+ * inspector beside them with everything that can be changed. On a narrow
+ * screen the three stack.
  *
- * Layout: settings on the left, preview centre, properties on the right,
- * timeline along the bottom — collapsing to a single column on small screens.
- *
- * Every change runs through `useEditorState`, so undo/redo covers the whole
- * surface. Saving is explicit (with a keyboard shortcut and an unsaved-changes
- * guard) rather than autosaving, because a render must never pick up a half-
- * finished edit.
+ * Every change runs through `useEditorState`, so undo covers the whole
+ * surface. Saving is explicit (with a shortcut and a guard on leaving) rather
+ * than automatic, because a render must never pick up a half-finished edit.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
-import { captionsShown } from '@/lib/editor-state';
-import { ErrorBoundary } from '@/components/common/error-boundary';
 import { useRouter } from 'next/navigation';
+import * as Tabs from '@radix-ui/react-tabs';
 import {
-  ArrowLeft,
-  Captions,
-  Download,
-  FileArchive,
-  Info,
-  Keyboard,
-  Loader2,
-  RefreshCw,
-  Redo2,
-  RotateCcw,
-  Save,
-  Sparkles,
-  Type,
-  Undo2,
+  AudioLines, ChevronLeft, Check, Copy, Crop, Download, FileArchive, Gauge, Keyboard, Layers, MessageSquareText, Redo2, RefreshCw, RotateCcw, Save, Sparkles, Subtitles, Text, Undo2,
 } from 'lucide-react';
-import { AnimatedNumber } from '@/components/ui/animated-number';
-import { usePageCommands } from '@/components/layout/page-commands';
+import { motion } from 'motion/react';
 import { toast } from 'sonner';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Input, Textarea } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Hint } from '@/components/ui/tooltip';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import { ErrorState } from '@/components/common/error-state';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
-import { ScoreRing } from '@/features/projects/score-ring';
-import { ClipPreview } from './clip-preview';
-import { Timeline } from './timeline';
-import { CaptionList } from './caption-list';
-import { CaptionStylePanel } from './caption-style-panel';
-import { ReframePanel } from './reframe-panel';
-import { ScorePanel } from './score-panel';
-import { useEditorState, type EditorState } from './use-editor-state';
-import { AudioPanel } from './audio-panel';
-import { useMusicLibrary } from './use-music-library';
-import { speechRanges } from '@/lib/music';
-import { planSfx } from '@/lib/sfx';
-import { cueWords } from '@/lib/captions/build';
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb';
-import ButtonCopy from '@/components/smoothui/button-copy';
-import { LayoutPanel } from './layout-panel';
-import { DesignPanel } from './design-panel';
-import { useMediaLibrary } from './use-media-library';
-import { EMPTY_DESIGN, shiftDesign, type Design } from '@/lib/design/schema';
-import { clipDesign } from '@/lib/design/title';
-import { PausePanel } from './pause-panel';
-import { DEFAULT_MIN_PAUSE_SEC, clipRemovals, type PauseSettings } from '@/lib/pauses';
-
-import { DEFAULT_CAM_SHARE, FULL_LAYOUT, type LayoutRect } from '@/lib/layout';
-import { DEFAULT_AUDIO_SETTINGS, resolveAudioSettings } from '@/lib/audio-settings';
-import { useKeyboardShortcuts, SHORTCUTS } from './use-keyboard-shortcuts';
-import { useAsync } from '@/hooks/use-async';
-import { api, describeError } from '@/lib/client/api';
+import { ErrorBoundary } from '@/components/common/error-boundary';
+import { ErrorState } from '@/components/common/error-state';
 import { PremiereButton } from '@/components/common/premiere-button';
+import { Panel, Ring, Status } from '@/components/glass';
+import { usePageCommands } from '@/components/layout/page-commands';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input, Textarea } from '@/components/ui/input';
+import { Kbd } from '@/components/ui/kbd';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Hint } from '@/components/ui/tooltip';
+import { StreamReach } from '@/features/vod/stream-reach';
+import { useAsync } from '@/hooks/use-async';
+import { DEFAULT_AUDIO_SETTINGS, resolveAudioSettings } from '@/lib/audio-settings';
+import { cueWords } from '@/lib/captions/build';
+import { cueIndexAt, deleteCue, insertCue, mergeCues, moveCue, nextCueIndex, normalizeCues, previousCueIndex, splitCue, updateCueText } from '@/lib/captions/operations';
+import { getPresetConfig, mergeCaptionStyle } from '@/lib/captions/presets';
+import { api, describeError } from '@/lib/client/api';
 import { copyText } from '@/lib/client/clipboard';
 import { downloadUrl, localFileUrl } from '@/lib/client/media';
-import {
-  cueIndexAt,
-  deleteCue,
-  insertCue,
-  mergeCues,
-  moveCue,
-  nextCueIndex,
-  normalizeCues,
-  previousCueIndex,
-  splitCue,
-  updateCueText,
-} from '@/lib/captions/operations';
-import { getPresetConfig, mergeCaptionStyle } from '@/lib/captions/presets';
-import { clamp, formatDuration } from '@/lib/utils';
-import type { AspectRatio, CaptionStyleConfig, ProcessingOptions, ReframePlan } from '@/types';
+import { EMPTY_DESIGN, shiftDesign, type Design } from '@/lib/design/schema';
+import { clipDesign } from '@/lib/design/title';
+import { captionsShown } from '@/lib/editor-state';
+import { DEFAULT_CAM_SHARE, FULL_LAYOUT, type LayoutRect } from '@/lib/layout';
+import { speechRanges } from '@/lib/music';
+import { DEFAULT_MIN_PAUSE_SEC, clipRemovals, type PauseSettings } from '@/lib/pauses';
+import { planSfx } from '@/lib/sfx';
+import { clamp, cn, formatDuration } from '@/lib/utils';
 import type { ClipDto } from '@/services/clips';
+import type { AspectRatio, CaptionStyleConfig, ProcessingOptions, ReframePlan } from '@/types';
 import { formatStreamTime, sectionAt } from '@/vod/clock';
-import { StreamReach } from '@/features/vod/stream-reach';
 import type { VodSection } from '@/vod/types';
+import { AudioPanel } from './audio-panel';
+import { CaptionList } from './caption-list';
+import { CaptionStylePanel } from './caption-style-panel';
+import { ClipPreview } from './clip-preview';
+import { DesignPanel } from './design-panel';
+import { LayoutPanel } from './layout-panel';
+import { PausePanel } from './pause-panel';
+import { ReframePanel } from './reframe-panel';
+import { ScorePanel } from './score-panel';
+import { Timeline } from './timeline';
+import { useEditorState } from './use-editor-state';
+import { useKeyboardShortcuts, SHORTCUTS } from './use-keyboard-shortcuts';
+import { useMediaLibrary } from './use-media-library';
+import { useMusicLibrary } from './use-music-library';
+
+const TOOLS = [
+  { key: 'details', label: 'Texto', icon: Text },
+  { key: 'cues', label: 'Falas', icon: MessageSquareText },
+  { key: 'captions', label: 'Legenda', icon: Subtitles },
+  { key: 'frame', label: 'Quadro', icon: Crop },
+  { key: 'layers', label: 'Camadas', icon: Layers },
+  { key: 'audio', label: 'Som', icon: AudioLines },
+  { key: 'score', label: 'Nota', icon: Gauge },
+] as const;
 
 /** Pause removal off: the state a clip starts in. */
 const NO_PAUSES: PauseSettings = { enabled: false, minPauseSec: DEFAULT_MIN_PAUSE_SEC, ranges: [] };
@@ -148,6 +113,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   const [playing, setPlaying] = useState(false);
   const [selectedCue, setSelectedCue] = useState<number | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [tool, setTool] = useState<string>('details');
   const [confirmLeave, setConfirmLeave] = useState<string | null>(null);
 
   const editor = useEditorState({
@@ -347,9 +313,9 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         { timeoutMs: 5 * 60_000 },
       );
       commit((prev) => ({ ...prev, reframe: data.clip.reframe }));
-      toast.success('Gameplay layout ready', { description: 'The game below now follows the action.' });
+      toast.success('Webcam no lugar', { description: 'O jogo agora segue a ação.' });
     } catch (err) {
-      toast.error('The game framing could not be updated', { description: describeError(err).message });
+      toast.error('O enquadramento do jogo não mudou', { description: describeError(err).message });
     }
   };
 
@@ -358,7 +324,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   const save = useAsync(
     async () => {
       const payload = {
-        title: state.title.trim() || 'Untitled clip',
+        title: state.title.trim() || 'Clipe sem título',
         description: state.description,
         hook: state.hook,
         hashtags: state.hashtags,
@@ -386,7 +352,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
       return result;
     },
     {
-      successMessage: 'Changes saved.',
+      successMessage: 'Salvo',
       onSuccess: () => markSaved(),
     },
   );
@@ -439,7 +405,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   const splitAtPlayhead = useCallback(() => {
     const index = selectedCue ?? cueIndexAt(state.captions, currentTime);
     if (index < 0) {
-      toast.info('Move the playhead over a caption to split it.');
+      toast.info('Leve a agulha até uma fala para dividir.');
       return;
     }
     commit((prev) => ({ ...prev, captions: splitCue(prev.captions, index, currentTime) }));
@@ -458,7 +424,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
       commit((prev) => ({ ...prev, captions: data.cues }));
       return data;
     },
-    { successMessage: 'Captions regenerated from the transcript.' },
+    { successMessage: 'Legendas refeitas a partir da fala' },
   );
 
   const regenerateMetadata = useAsync(
@@ -474,10 +440,10 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         hook: data.clip.hook,
         hashtags: data.clip.hashtags,
       }));
-      if (data.degraded) toast.warning('Used the built-in generator', { description: data.degraded });
+      if (data.degraded) toast.warning('Escrito pelo gerador simples', { description: data.degraded });
       return data;
     },
-    { successMessage: 'New title and metadata generated.' },
+    { successMessage: 'Texto novo pronto' },
   );
 
   // --- Render / export -----------------------------------------------------
@@ -492,8 +458,8 @@ export function ClipEditor({ clipId }: { clipId: string }) {
     {
       onSuccess: (result) => {
         const { created } = result as { created: boolean };
-        toast.success(created ? 'Render queued' : 'Already rendering', {
-          description: created ? 'This page updates when it finishes.' : 'A render for this clip is already running.',
+        toast.success(created ? 'Na fila para renderizar' : 'Já está renderizando', {
+          description: created ? 'A tela avisa quando ficar pronto.' : undefined,
         });
         void load();
       },
@@ -509,7 +475,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
       downloadUrl(download.url, download.filename);
       return download;
     },
-    { successMessage: 'Download started.' },
+    { successMessage: 'Baixando o vídeo' },
   );
 
   // Poll while a render is in flight, and say so when it lands.
@@ -523,13 +489,13 @@ export function ClipEditor({ clipId }: { clipId: string }) {
           .get<ClipResponse>(`/api/clips/${clipId}`)
           .then((data) => {
             if (data.clip.status === 'RENDERED') {
-              toast.success('Render complete', {
+              toast.success('Vídeo pronto', {
                 id: `render:${clipId}`,
-                description: 'The clip is ready to export.',
-                action: { label: 'Export', onClick: () => void runExport() },
+                description: data.clip.title,
+                action: { label: 'Baixar', onClick: () => void runExport() },
               });
             } else if (data.clip.status === 'FAILED') {
-              toast.error('Render failed', { id: `render:${clipId}`, description: data.clip.errorMessage ?? undefined });
+              toast.error('O vídeo falhou', { id: `render:${clipId}`, description: data.clip.errorMessage ?? undefined });
             }
             setClip(data.clip);
           })
@@ -571,37 +537,37 @@ export function ClipEditor({ clipId }: { clipId: string }) {
     clip
       ? [
           clipRendered
-            ? { id: 'export', label: 'Export MP4', icon: Download, keywords: ['download'], onSelect: () => void exportClip.run() }
+            ? { id: 'export', label: 'Baixar o vídeo', icon: Download, keywords: ['mp4', 'exportar'], onSelect: () => void exportClip.run() }
             : {
                 id: 'render',
-                label: isRendering ? 'Rendering…' : 'Render this clip',
+                label: isRendering ? 'Renderizando…' : 'Renderizar este clipe',
                 icon: Sparkles,
                 disabled: isRendering,
                 onSelect: () => void render.run(),
               },
-          { id: 'save', label: 'Save changes', icon: Save, shortcut: 'Ctrl+S', disabled: !dirty, onSelect: () => void save.run() },
-          { id: 'undo', label: 'Undo', icon: Undo2, shortcut: 'Ctrl+Z', disabled: !canUndo, onSelect: undo },
-          { id: 'redo', label: 'Redo', icon: Redo2, shortcut: 'Ctrl+Shift+Z', disabled: !canRedo, onSelect: redo },
+          { id: 'save', label: 'Salvar', icon: Save, shortcut: 'Ctrl+S', disabled: !dirty, onSelect: () => void save.run() },
+          { id: 'undo', label: 'Desfazer', icon: Undo2, shortcut: 'Ctrl+Z', disabled: !canUndo, onSelect: undo },
+          { id: 'redo', label: 'Refazer', icon: Redo2, shortcut: 'Ctrl+Shift+Z', disabled: !canRedo, onSelect: redo },
           {
             id: 'metadata',
-            label: 'Write a new title and description',
+            label: 'Escrever outro título e descrição',
             icon: RefreshCw,
-            keywords: ['regenerate', 'hashtags', 'hook'],
+            keywords: ['gerar', 'hashtags', 'gancho'],
             onSelect: () => void regenerateMetadata.run(Math.floor(Math.random() * 5) + 1),
           },
           {
             id: 'package',
-            label: 'Download Premiere / Resolve package',
+            label: 'Baixar o projeto para Premiere ou Resolve',
             icon: FileArchive,
             keywords: ['zip', 'xml', 'timeline'],
             onSelect: () => window.location.assign(`/api/clips/${clipId}/timeline?format=package`),
           },
-          { id: 'shortcuts', label: 'Keyboard shortcuts', icon: Keyboard, onSelect: () => setShowShortcuts(true) },
+          { id: 'shortcuts', label: 'Atalhos do teclado', icon: Keyboard, onSelect: () => setShowShortcuts(true) },
           {
             id: 'back',
-            label: `Back to ${clip.projectName}`,
-            icon: ArrowLeft,
-            keywords: ['project'],
+            label: `Voltar para ${clip.projectName}`,
+            icon: ChevronLeft,
+            keywords: ['projeto'],
             onSelect: () => navigate(`/projects/${clip.projectId}`),
           },
         ]
@@ -614,265 +580,87 @@ export function ClipEditor({ clipId }: { clipId: string }) {
     return (
       <div className="mx-auto max-w-5xl">
         <ErrorState
-          title={loadError?.title ?? 'Could not load this clip'}
-          message={loadError?.message ?? 'Try again in a moment.'}
+          title={loadError?.title ?? 'Este clipe não abriu'}
+          message={loadError?.message ?? 'Tente de novo daqui a pouco.'}
           onRetry={() => void load()}
         />
       </div>
     );
   }
 
-  const isRendered = clip.status === 'RENDERED' && clip.render?.status === 'COMPLETED';
+  const progress = Math.round(clip.render?.progress ?? 0);
+  const setText = (field: 'title' | 'hook' | 'description') => (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const value = e.target.value;
+    commit((prev) => ({ ...prev, [field]: value }), field);
+  };
 
   return (
-    // The toolbar, the preview and the timeline all have to be on screen at
-    // once — scrolling the page to reach the timeline is what made this feel
-    // like a form rather than an editor. Height is only pinned from xl up,
-    // where the three-column layout exists; below that the panels stack and
-    // the page scrolls as normal.
-    <div className="mx-auto flex max-w-[100rem] flex-col gap-4 xl:h-[calc(100dvh-7rem)] xl:min-h-[44rem]">
-      {/* Header */}
-      <div className="flex flex-wrap items-center gap-3">
-        <Breadcrumb className="min-w-0">
-          <BreadcrumbList className="flex-nowrap">
-            <BreadcrumbItem>
-              {/* Through `navigate`, so unsaved changes still prompt before leaving. */}
-              <BreadcrumbLink
-                href="/projects"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate('/projects');
-                }}
-              >
-                Projects
-              </BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem className="min-w-0">
-              <BreadcrumbLink
-                href={`/projects/${clip.projectId}`}
-                className="truncate"
-                onClick={(e) => {
-                  e.preventDefault();
-                  navigate(`/projects/${clip.projectId}`);
-                }}
-              >
-                {clip.projectName}
-              </BreadcrumbLink>
-            </BreadcrumbItem>
-            <BreadcrumbSeparator />
-            <BreadcrumbItem className="min-w-0">
-              <BreadcrumbPage className="max-w-[32ch] truncate">{state.title || clip.title}</BreadcrumbPage>
-            </BreadcrumbItem>
-          </BreadcrumbList>
-        </Breadcrumb>
-
-        <div className="flex-1" />
-
-        {dirty && <Badge variant="warning">Unsaved changes</Badge>}
-
-        <div className="flex items-center gap-1">
-          <Hint label="Undo (Ctrl+Z)">
-            <Button variant="ghost" size="icon" onClick={undo} disabled={!canUndo} aria-label="Undo">
-              <Undo2 className="size-4" />
-            </Button>
-          </Hint>
-          <Hint label="Redo (Ctrl+Shift+Z)">
-            <Button variant="ghost" size="icon" onClick={redo} disabled={!canRedo} aria-label="Redo">
-              <Redo2 className="size-4" />
-            </Button>
-          </Hint>
-          <Hint label="Keyboard shortcuts">
-            <Button variant="ghost" size="icon" onClick={() => setShowShortcuts(true)} aria-label="Keyboard shortcuts">
-              <Keyboard className="size-4" />
-            </Button>
-          </Hint>
+    // The stage and the timeline have to be on screen at once, so from xl up
+    // the height is the window's and only the inspector scrolls.
+    <div className={ROOM}>
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-3">
+        <Button variant="secondary" size="icon" onClick={() => navigate(`/projects/${clip.projectId}`)} aria-label={`Voltar para ${clip.projectName}`}><ChevronLeft /></Button>
+        <div className="ml-1.5 min-w-0 flex-1 basis-40">
+          <h1 className="truncate text-[17px] font-semibold leading-[23px]">{state.title || clip.title}</h1>
+          <p className="truncate text-[13px] leading-[18px] text-muted-foreground">{clip.projectName}</p>
         </div>
-
-        <Button variant="outline" loading={save.pending} disabled={!dirty} onClick={() => void save.run()}>
-          <Save className="size-4" />
-          Save
-        </Button>
-
-        <PremiereButton clipId={clipId} size="default" onImported={() => void load()} />
-
-        {isRendered ? (
-          <Button variant="gradient" loading={exportClip.pending} onClick={() => void exportClip.run()}>
-            <Download className="size-4" />
-            Export
-          </Button>
+        {dirty && <Status tone="warn" className="mr-2 hidden sm:inline-flex">Não salvo</Status>}
+        <div className="flex items-center">
+          <Hint label="Desfazer (Ctrl+Z)"><Button variant="ghost" size="icon" onClick={undo} disabled={!canUndo} aria-label="Desfazer"><Undo2 /></Button></Hint>
+          <Hint label="Refazer (Ctrl+Shift+Z)"><Button variant="ghost" size="icon" onClick={redo} disabled={!canRedo} aria-label="Refazer"><Redo2 /></Button></Hint>
+          <Hint label="Atalhos do teclado"><Button variant="ghost" size="icon" className="hidden md:inline-flex" onClick={() => setShowShortcuts(true)} aria-label="Atalhos do teclado"><Keyboard /></Button></Hint>
+        </div>
+        <div className="flex w-full gap-2 sm:w-auto [&>*]:flex-1">
+        <Button variant="secondary" loading={save.pending} disabled={!dirty} onClick={() => void save.run()}>Salvar</Button>
+        {clipRendered ? (
+          <Button loading={exportClip.pending} onClick={() => void exportClip.run()}>{!exportClip.pending && <Download />} Baixar</Button>
+        ) : isRendering ? (
+          <Button disabled className="tabular-nums disabled:opacity-100"><Ring value={progress / 100} size={18} width={2.5} /> {progress}%</Button>
         ) : (
-          <Button
-            variant="gradient"
-            loading={render.pending}
-            disabled={isRendering}
-            onClick={() => void render.run()}
-          >
-            {isRendering ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
-            {isRendering ? (
-              <>
-                Rendering <AnimatedNumber value={Math.round(clip.render?.progress ?? 0)} suffix="%" />
-              </>
-            ) : (
-              'Render'
-            )}
-          </Button>
+          <Button loading={render.pending} onClick={() => void render.run()}>{!render.pending && <Sparkles />} Renderizar</Button>
         )}
-      </div>
+        </div>
+      </header>
 
-      {/* Main grid */}
-      <div className="grid min-h-0 flex-1 gap-4 xl:grid-cols-[19rem_minmax(0,1fr)_20rem]">
-        {/* LEFT — settings */}
-        <aside className="order-2 space-y-4 xl:order-1 xl:min-h-0 xl:overflow-y-auto xl:pr-1">
-          <Card>
-            <CardContent className="p-4">
-              <ErrorBoundary label="The style panel">
-              <Tabs defaultValue="captions">
-                <TabsList className="grid w-full grid-cols-4">
-                  <TabsTrigger value="layers" className="px-1">
-                    Layers
-                  </TabsTrigger>
-                  <TabsTrigger value="captions" className="px-1">
-                    Style
-                  </TabsTrigger>
-                  <TabsTrigger value="frame" className="px-1">
-                    Frame
-                  </TabsTrigger>
-                  <TabsTrigger value="audio" className="px-1">
-                    Audio
-                  </TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="layers">
-                  <DesignPanel
-                    design={design}
-                    onChange={editDesign}
-                    aspectRatio={state.aspectRatio}
-                    layout={state.layout}
-                    time={currentTime}
-                    duration={clipDuration}
-                    onSeek={setCurrentTime}
-                    library={mediaLibrary}
-                  />
-                </TabsContent>
-
-                <TabsContent value="captions">
-                  <CaptionStylePanel
-                    enabled={state.captionsOn}
-                    onEnabled={(on) => commit((prev) => ({ ...prev, captionsOn: on }))}
-                    style={state.captionStyle}
-                    activePreset={projectOptions.captionPreset}
-                    onChange={(patch, tag) =>
-                      commit(
-                        (prev) => ({ ...prev, captionStyle: mergeCaptionStyle(prev.captionStyle, patch) }),
-                        tag,
-                      )
-                    }
-                    onPreset={(key) =>
-                      commit((prev) => ({ ...prev, captionStyle: getPresetConfig(key) }))
-                    }
-                  />
-                </TabsContent>
-
-                <TabsContent value="frame">
-                  <ReframePanel
-                    clipId={clipId}
-                    aspectRatio={state.aspectRatio}
-                    zoom={state.zoom}
-                    autoZoomPlanned={Boolean(state.autoZoom) && autoZoomAllowed}
-                    autoZoomOn={state.autoZoomOn}
-                    onAutoZoom={(on) => commit((prev) => ({ ...prev, autoZoomOn: on }))}
-                    sfxOn={state.sfxOn}
-                    onSfx={(on) => commit((prev) => ({ ...prev, sfxOn: on }))}
-                    reframe={state.reframe}
-                    sourceWidth={source?.width ?? 0}
-                    sourceHeight={source?.height ?? 0}
-                    currentTime={state.start + currentTime}
-                    onAspectRatio={(ratio) => commit((prev) => ({ ...prev, aspectRatio: ratio }))}
-                    onZoom={(zoom) => commit((prev) => ({ ...prev, zoom }), 'zoom')}
-                    onReframe={(plan) => commit((prev) => ({ ...prev, reframe: plan }))}
-                    facecam={state.layout.kind === 'split' ? state.layout.cam : null}
-                  />
-                  <div className="mt-4">
-                    <LayoutPanel
-                      aspectRatio={state.aspectRatio}
-                      layout={state.layout}
-                      facecam={facecam}
-                      source={source}
-                      time={state.start + currentTime}
-                      onChange={(layout, tag) => commit((prev) => ({ ...prev, layout }), tag)}
-                      onCamPicked={(cam) => void applyCam(cam)}
-                    />
-                  </div>
-                </TabsContent>
-
-                <TabsContent value="audio">
-                  <AudioPanel
-                    audio={state.audio}
-                    library={musicLibrary}
-                    onChange={(patch, tag) =>
-                      commit((prev) => ({ ...prev, audio: { ...prev.audio, ...patch } }), tag)
-                    }
-                  />
-                  <div className="mt-5">
-                    <PausePanel
-                      clipId={clipId}
-                      start={state.start}
-                      end={state.end}
-                      pauses={state.pauses}
-                      onChange={(pauses) => commit((prev) => ({ ...prev, pauses }), 'pauses')}
-                    />
-                  </div>
-                </TabsContent>
-              </Tabs>
-              </ErrorBoundary>
-            </CardContent>
-          </Card>
-        </aside>
-
-        {/* CENTRE — preview + timeline */}
-        <main className="order-1 flex flex-col gap-4 xl:order-2 xl:min-h-0">
-          <div className="min-h-0 flex-1">
+      <div className={COLUMNS}>
+        <div className="no-scrollbar flex min-w-0 flex-col gap-4 xl:min-h-0 xl:overflow-y-auto">
+          <div className="flex min-h-0 flex-1 flex-col justify-center py-1">
             {source ? (
-              <ErrorBoundary label="The preview">
-              <ClipPreview
-                src={source.url}
-                poster={source.poster}
-                start={state.start}
-                end={state.end}
-                aspectRatio={state.aspectRatio}
-                reframe={state.reframe}
-                captions={state.captionsOn ? state.captions : []}
-                captionStyle={state.captionStyle}
-                overlays={state.overlays}
-                zoom={state.zoom}
-                autoZoom={state.autoZoomOn && autoZoomAllowed ? state.autoZoom : null}
-                sourceWidth={source.width}
-                sourceHeight={source.height}
-                layout={state.layout}
-                skipRanges={state.pauses.enabled ? clipRemovals(state.pauses.ranges, state.start, state.end) : undefined}
-                music={previewMusic}
-                sfx={previewSfx}
-                design={design}
-                media={mediaLibrary.media}
-                speech={musicSpeech}
-                currentTime={currentTime}
-                onTimeChange={setCurrentTime}
-                playing={playing}
-                onPlayingChange={setPlaying}
-              />
+              <ErrorBoundary label="A prévia">
+                <ClipPreview
+                  src={source.url}
+                  poster={source.poster}
+                  start={state.start}
+                  end={state.end}
+                  aspectRatio={state.aspectRatio}
+                  reframe={state.reframe}
+                  captions={state.captionsOn ? state.captions : []}
+                  captionStyle={state.captionStyle}
+                  overlays={state.overlays}
+                  zoom={state.zoom}
+                  autoZoom={state.autoZoomOn && autoZoomAllowed ? state.autoZoom : null}
+                  sourceWidth={source.width}
+                  sourceHeight={source.height}
+                  layout={state.layout}
+                  skipRanges={state.pauses.enabled ? clipRemovals(state.pauses.ranges, state.start, state.end) : undefined}
+                  music={previewMusic}
+                  sfx={previewSfx}
+                  design={design}
+                  media={mediaLibrary.media}
+                  speech={musicSpeech}
+                  currentTime={currentTime}
+                  onTimeChange={setCurrentTime}
+                  playing={playing}
+                  onPlayingChange={setPlaying}
+                />
               </ErrorBoundary>
             ) : (
-              <ErrorState
-                message="The source video for this clip is not available."
-                action="It may have been deleted, or the upload never finished."
-              />
+              <ErrorState message="O vídeo deste clipe não está mais aqui." action="Ele pode ter sido apagado, ou o envio não terminou." />
             )}
           </div>
 
-          <Card className="shrink-0">
-            <CardContent className="p-4">
-              <ErrorBoundary label="The timeline">
+          <section aria-label="Linha do tempo" className="glass shrink-0 space-y-3 px-4 py-3">
+            <ErrorBoundary label="A linha do tempo">
               <Timeline
                 sourceDuration={source?.duration ?? state.end}
                 bounds={trimBounds}
@@ -887,230 +675,150 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 onTrim={trimTo}
                 onSeek={setCurrentTime}
                 onSelectCue={setSelectedCue}
-                onMoveCue={(index, start, end) =>
-                  commit(
-                    (prev) => ({ ...prev, captions: moveCue(prev.captions, index, start, end, clipDuration) }),
-                    `cue-${index}`,
-                  )
-                }
+                onMoveCue={(index, start, end) => commit((prev) => ({ ...prev, captions: moveCue(prev.captions, index, start, end, clipDuration) }), `cue-${index}`)}
                 onSplitAtPlayhead={splitAtPlayhead}
               />
-              </ErrorBoundary>
-              {stream && clip && (
-                <div className="mt-2">
-                  <StreamReach
-                    clipId={clip.id}
-                    section={stream.section}
-                    vodDurationSec={stream.vodDurationSec}
-                    start={state.start}
-                    end={state.end}
-                    dirty={dirty}
-                    save={() => save.run()}
-                    onLocalTrim={trimTo}
-                    onFetched={() => void load()}
-                  />
+            </ErrorBoundary>
+            {stream && (
+              <StreamReach
+                clipId={clip.id} section={stream.section} vodDurationSec={stream.vodDurationSec} start={state.start} end={state.end}
+                dirty={dirty} save={() => save.run()} onLocalTrim={trimTo} onFetched={() => void load()}
+              />
+            )}
+          </section>
+        </div>
+
+        <Tabs.Root value={tool} onValueChange={setTool} className="flex min-w-0 flex-col gap-4 xl:min-h-0">
+          <Tabs.List aria-label="Ferramentas" className="glass grid shrink-0 grid-cols-7 gap-0.5 p-1.5">
+            {TOOLS.map((t) => (
+              <Tabs.Trigger key={t.key} value={t.key} className={cn('relative flex h-[54px] min-w-0 flex-col items-center justify-center gap-1 rounded-xl text-[11px] font-medium leading-[14px] transition-colors', tool === t.key ? 'text-tint' : 'text-foreground/55 hover:text-foreground')}>
+                {tool === t.key && <motion.span layoutId="tool" className="absolute inset-0 rounded-xl bg-primary/15" transition={{ type: 'spring', bounce: 0.12, duration: 0.4 }} aria-hidden />}
+                <t.icon className="relative size-[19px]" aria-hidden />
+                <span className="relative">{t.label}</span>
+              </Tabs.Trigger>
+            ))}
+          </Tabs.List>
+
+          <div className="no-scrollbar min-w-0 xl:min-h-0 xl:flex-1 xl:overflow-y-auto xl:rounded-2xl xl:pb-6">
+            <ErrorBoundary key={tool} label="Este painel">
+              <Tabs.Content value="details" className={PANE}>
+                <Panel
+                  title="Texto da postagem" className="space-y-5"
+                  trailing={<Button variant="ghost" size="sm" loading={regenerateMetadata.pending} onClick={() => void regenerateMetadata.run(Math.floor(Math.random() * 5) + 1)}>{!regenerateMetadata.pending && <RefreshCw />} Escrever outro</Button>}
+                >
+                  <Field id="clip-title" label="Título" text={state.title}><Textarea id="clip-title" value={state.title} onChange={setText('title')} rows={2} maxLength={200} /></Field>
+                  <Field id="clip-hook" label="Gancho" text={state.hook}><Textarea id="clip-hook" value={state.hook} onChange={setText('hook')} rows={2} maxLength={500} /></Field>
+                  <Field id="clip-description" label="Descrição" text={state.description}><Textarea id="clip-description" value={state.description} onChange={setText('description')} rows={4} maxLength={3000} /></Field>
+                  <Field id="clip-hashtags" label="Hashtags" text={state.hashtags.join(' ')}>
+                    <Hashtags value={state.hashtags} onChange={(hashtags) => commit((prev) => ({ ...prev, hashtags }), 'hashtags')} />
+                  </Field>
+                </Panel>
+                <Panel title="Clipe" className="space-y-3 text-[15px] leading-[21px]">
+                  <p className="flex justify-between gap-3"><span className="text-muted-foreground">Duração</span><span className="tabular-nums">{formatDuration(clipDuration)}</span></p>
+                  <p className="flex justify-between gap-3"><span className="text-muted-foreground">No vídeo original</span><span className="tabular-nums">{formatDuration(state.start)} – {formatDuration(state.end)}</span></p>
+                </Panel>
+                <Panel title="Editar em outro programa" className="space-y-3">
+                  <p className="text-[13px] leading-[18px] text-muted-foreground">Baixe em camadas para o Premiere. Depois traga a edição de volta pelo botão de enviar.</p>
+                  <PremiereButton clipId={clipId} size="default" onImported={() => void load()} />
+                </Panel>
+              </Tabs.Content>
+
+              <Tabs.Content value="cues" className={PANE}>
+                <div className="flex min-h-9 items-center justify-between gap-3 px-1">
+                  <h2 className="section-title">{state.captions.length === 1 ? '1 fala' : `${state.captions.length} falas`}</h2>
+                  <Hint label="Joga fora suas mudanças e refaz a partir da fala"><Button variant="ghost" size="sm" loading={regenerateCaptions.pending} onClick={() => void regenerateCaptions.run()}>{!regenerateCaptions.pending && <RotateCcw />} Refazer</Button></Hint>
                 </div>
-              )}
-            </CardContent>
-          </Card>
-        </main>
+                <CaptionList
+                  cues={state.captions}
+                  currentTime={currentTime}
+                  selectedIndex={selectedCue}
+                  onSelect={setSelectedCue}
+                  onSeek={setCurrentTime}
+                  onChangeText={(index, text) => commit((prev) => ({ ...prev, captions: updateCueText(prev.captions, index, text) }), `text-${index}`)}
+                  onDelete={(index) => {
+                    commit((prev) => ({ ...prev, captions: deleteCue(prev.captions, index) }));
+                    setSelectedCue(null);
+                  }}
+                  onSplit={(index) =>
+                    commit((prev) => {
+                      const cue = prev.captions[index];
+                      return { ...prev, captions: splitCue(prev.captions, index, cue ? (cue.start + cue.end) / 2 : currentTime) };
+                    })
+                  }
+                  onMerge={(index) => commit((prev) => ({ ...prev, captions: mergeCues(prev.captions, index) }))}
+                  onAdd={() => commit((prev) => ({ ...prev, captions: insertCue(prev.captions, currentTime, clipDuration) }))}
+                />
+              </Tabs.Content>
 
-        {/* RIGHT — properties */}
-        <aside className="order-3 space-y-4 xl:min-h-0 xl:overflow-y-auto xl:pl-1">
-          <Card>
-            <CardContent className="p-4">
-              <ErrorBoundary label="The details panel">
-              <Tabs defaultValue="details">
-                {/* Labelled, like the Style/Frame tabs opposite. Icons alone
-                    gave these tabs no accessible name at all, so a screen
-                    reader announced three unnamed tabs. */}
-                <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value="details">
-                    <Type className="size-4" />
-                    Details
-                  </TabsTrigger>
-                  <TabsTrigger value="cues">
-                    <Captions className="size-4" />
-                    Captions
-                  </TabsTrigger>
-                  <TabsTrigger value="score">
-                    <Info className="size-4" />
-                    Score
-                  </TabsTrigger>
-                </TabsList>
+              <Tabs.Content value="captions" className={PANE}>
+                <CaptionStylePanel
+                  enabled={state.captionsOn}
+                  onEnabled={(on) => commit((prev) => ({ ...prev, captionsOn: on }))}
+                  style={state.captionStyle}
+                  activePreset={projectOptions.captionPreset}
+                  onChange={(patch, tag) => commit((prev) => ({ ...prev, captionStyle: mergeCaptionStyle(prev.captionStyle, patch) }), tag)}
+                  onPreset={(key) => commit((prev) => ({ ...prev, captionStyle: getPresetConfig(key) }))}
+                />
+              </Tabs.Content>
 
-                <TabsContent value="details" className="space-y-4">
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="flex items-center gap-1">
-                        <Label htmlFor="clip-title">Title</Label>
-                        <CopyField text={state.title} label="Title" />
-                      </span>
-                      <Hint label="Generate a new title, hook and hashtags">
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          loading={regenerateMetadata.pending}
-                          onClick={() => void regenerateMetadata.run(Math.floor(Math.random() * 5) + 1)}
-                          aria-label="Regenerate metadata"
-                        >
-                          <RefreshCw className="size-3.5" />
-                        </Button>
-                      </Hint>
-                    </div>
-                    <Textarea
-                      id="clip-title"
-                      value={state.title}
-                      onChange={(e) => commit((prev) => ({ ...prev, title: e.target.value }), 'title')}
-                      rows={2}
-                      maxLength={200}
-                    />
-                  </div>
+              <Tabs.Content value="frame" className={PANE}>
+                <LayoutPanel
+                  aspectRatio={state.aspectRatio}
+                  layout={state.layout}
+                  facecam={facecam}
+                  source={source}
+                  time={state.start + currentTime}
+                  onChange={(layout, tag) => commit((prev) => ({ ...prev, layout }), tag)}
+                  onCamPicked={(cam) => void applyCam(cam)}
+                />
+                <ReframePanel
+                  clipId={clipId}
+                  aspectRatio={state.aspectRatio}
+                  zoom={state.zoom}
+                  autoZoomPlanned={Boolean(state.autoZoom) && autoZoomAllowed}
+                  autoZoomOn={state.autoZoomOn}
+                  onAutoZoom={(on) => commit((prev) => ({ ...prev, autoZoomOn: on }))}
+                  sfxOn={state.sfxOn}
+                  onSfx={(on) => commit((prev) => ({ ...prev, sfxOn: on }))}
+                  reframe={state.reframe}
+                  sourceWidth={source?.width ?? 0}
+                  sourceHeight={source?.height ?? 0}
+                  currentTime={state.start + currentTime}
+                  onAspectRatio={(ratio) => commit((prev) => ({ ...prev, aspectRatio: ratio }))}
+                  onZoom={(zoom) => commit((prev) => ({ ...prev, zoom }), 'zoom')}
+                  onReframe={(plan) => commit((prev) => ({ ...prev, reframe: plan }))}
+                  facecam={state.layout.kind === 'split' ? state.layout.cam : null}
+                />
+              </Tabs.Content>
 
-                  <div className="space-y-1.5">
-                    <span className="flex items-center gap-1">
-                      <Label htmlFor="clip-hook">Hook</Label>
-                      <CopyField text={state.hook} label="Hook" />
-                    </span>
-                    <Textarea
-                      id="clip-hook"
-                      value={state.hook}
-                      onChange={(e) => commit((prev) => ({ ...prev, hook: e.target.value }), 'hook')}
-                      rows={2}
-                      maxLength={500}
-                    />
-                  </div>
+              <Tabs.Content value="layers" className={PANE}>
+                <DesignPanel design={design} onChange={editDesign} aspectRatio={state.aspectRatio} layout={state.layout} time={currentTime} duration={clipDuration} onSeek={setCurrentTime} library={mediaLibrary} />
+              </Tabs.Content>
 
-                  <div className="space-y-1.5">
-                    <span className="flex items-center gap-1">
-                      <Label htmlFor="clip-description">Description</Label>
-                      <CopyField text={state.description} label="Description" />
-                    </span>
-                    <Textarea
-                      id="clip-description"
-                      value={state.description}
-                      onChange={(e) => commit((prev) => ({ ...prev, description: e.target.value }), 'description')}
-                      rows={4}
-                      maxLength={3000}
-                    />
-                  </div>
+              <Tabs.Content value="audio" className={PANE}>
+                <AudioPanel audio={state.audio} library={musicLibrary} onChange={(patch, tag) => commit((prev) => ({ ...prev, audio: { ...prev.audio, ...patch } }), tag)} />
+                <PausePanel clipId={clipId} start={state.start} end={state.end} pauses={state.pauses} onChange={(pauses) => commit((prev) => ({ ...prev, pauses }), 'pauses')} />
+              </Tabs.Content>
 
-                  <div className="space-y-1.5">
-                    <span className="flex items-center gap-1">
-                      <Label htmlFor="clip-hashtags">Hashtags</Label>
-                      <CopyField text={state.hashtags.join(' ')} label="Hashtags" />
-                    </span>
-                    <Input
-                      id="clip-hashtags"
-                      value={state.hashtags.join(' ')}
-                      onChange={(e) =>
-                        commit(
-                          (prev) => ({
-                            ...prev,
-                            hashtags: e.target.value
-                              .split(/[\s,]+/)
-                              .map((t) => t.trim())
-                              .filter(Boolean)
-                              .map((t) => (t.startsWith('#') ? t : `#${t}`))
-                              .slice(0, 20),
-                          }),
-                          'hashtags',
-                        )
-                      }
-                      placeholder="#podcast #startup"
-                    />
-                  </div>
-
-                  <div className="rounded-lg border border-border p-3 text-xs text-muted-foreground">
-                    <p className="flex items-center justify-between">
-                      <span>Duration</span>
-                      <span className="font-medium tabular text-foreground">{formatDuration(clipDuration)}</span>
-                    </p>
-                    <p className="mt-1.5 flex items-center justify-between">
-                      <span>Source range</span>
-                      <span className="font-mono tabular text-foreground">
-                        {state.start.toFixed(1)}s – {state.end.toFixed(1)}s
-                      </span>
-                    </p>
-                  </div>
-                </TabsContent>
-
-                <TabsContent value="cues" className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-muted-foreground">{state.captions.length} cues</span>
-                    <Hint label="Discard manual edits and rebuild from the transcript">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        loading={regenerateCaptions.pending}
-                        onClick={() => void regenerateCaptions.run()}
-                      >
-                        <RotateCcw className="size-3.5" />
-                        Reset
-                      </Button>
-                    </Hint>
-                  </div>
-
-                  <CaptionList
-                    cues={state.captions}
-                    currentTime={currentTime}
-                    selectedIndex={selectedCue}
-                    onSelect={setSelectedCue}
-                    onSeek={setCurrentTime}
-                    onChangeText={(index, text) =>
-                      commit((prev) => ({ ...prev, captions: updateCueText(prev.captions, index, text) }), `text-${index}`)
-                    }
-                    onDelete={(index) => {
-                      commit((prev) => ({ ...prev, captions: deleteCue(prev.captions, index) }));
-                      setSelectedCue(null);
-                    }}
-                    onSplit={(index) =>
-                      commit((prev) => {
-                        const cue = prev.captions[index];
-                        const at = cue ? (cue.start + cue.end) / 2 : currentTime;
-                        return { ...prev, captions: splitCue(prev.captions, index, at) };
-                      })
-                    }
-                    onMerge={(index) =>
-                      commit((prev) => ({ ...prev, captions: mergeCues(prev.captions, index) }))
-                    }
-                    onAdd={() =>
-                      commit((prev) => ({ ...prev, captions: insertCue(prev.captions, currentTime, clipDuration) }))
-                    }
-                  />
-                </TabsContent>
-
-                <TabsContent value="score">
-                  <ScorePanel score={clip.score} reason={clip.reason} kind={clip.momentKind} />
-                </TabsContent>
-              </Tabs>
-              </ErrorBoundary>
-            </CardContent>
-          </Card>
-        </aside>
+              <Tabs.Content value="score" className={PANE}>
+                <ScorePanel score={clip.score} reason={clip.reason} kind={clip.momentKind} />
+              </Tabs.Content>
+            </ErrorBoundary>
+          </div>
+        </Tabs.Root>
       </div>
 
-      {/* Shortcuts dialog */}
       <Dialog open={showShortcuts} onOpenChange={setShowShortcuts}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Keyboard shortcuts</DialogTitle>
-            <DialogDescription>They work whenever focus is outside a text field.</DialogDescription>
+            <DialogTitle>Atalhos do teclado</DialogTitle>
+            <DialogDescription>Funcionam fora dos campos de texto.</DialogDescription>
           </DialogHeader>
-          <ul className="space-y-2">
-            {SHORTCUTS.map((shortcut) => (
-              <li key={shortcut.label} className="flex items-center justify-between gap-4 text-sm">
-                <span className="text-muted-foreground">{shortcut.label}</span>
-                <span className="flex gap-1">
-                  {shortcut.keys.map((key) => (
-                    <kbd
-                      key={key}
-                      className="rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px]"
-                    >
-                      {key}
-                    </kbd>
-                  ))}
-                </span>
+          <ul className="space-y-1">
+            {SHORTCUTS.map((s) => (
+              <li key={s.label} className="flex min-h-10 items-center justify-between gap-4 text-[15px]">
+                <span>{s.label}</span>
+                <span className="flex gap-1">{s.keys.map((key) => <Kbd key={key}>{key}</Kbd>)}</span>
               </li>
             ))}
           </ul>
@@ -1120,10 +828,10 @@ export function ClipEditor({ clipId }: { clipId: string }) {
       <ConfirmDialog
         open={confirmLeave !== null}
         onOpenChange={(open) => !open && setConfirmLeave(null)}
-        title="Leave without saving?"
-        description="This clip has unsaved changes. They will be lost."
-        confirmLabel="Discard changes"
-        cancelLabel="Stay here"
+        title="Sair sem salvar?"
+        description="As mudanças deste clipe serão perdidas."
+        confirmLabel="Sair sem salvar"
+        cancelLabel="Continuar editando"
         destructive
         onConfirm={() => {
           const href = confirmLeave;
@@ -1135,50 +843,53 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   );
 }
 
+const ROOM = 'flex flex-col gap-5 [--stage-height:min(52dvh,30rem)] xl:-mb-8 xl:h-[calc(100dvh-4rem)] xl:min-h-[42rem] xl:[--stage-height:max(18rem,calc(100dvh-27rem))]';
+const COLUMNS = 'grid min-h-0 flex-1 gap-6 xl:grid-cols-[minmax(0,1fr)_400px] xl:gap-8';
+const PANE = 'space-y-6 focus-visible:outline-none';
+
 function EditorSkeleton() {
   return (
-    // The toolbar, the preview and the timeline all have to be on screen at
-    // once — scrolling the page to reach the timeline is what made this feel
-    // like a form rather than an editor. Height is only pinned from xl up,
-    // where the three-column layout exists; below that the panels stack and
-    // the page scrolls as normal.
-    <div className="mx-auto flex max-w-[100rem] flex-col gap-4 xl:h-[calc(100dvh-7rem)] xl:min-h-[44rem]">
-      <div className="flex items-center justify-between">
-        <Skeleton className="h-8 w-36" />
-        <Skeleton className="h-10 w-48" />
-      </div>
-      <div className="grid min-h-0 flex-1 gap-4 xl:grid-cols-[19rem_minmax(0,1fr)_20rem]">
-        <Skeleton className="order-2 h-[32rem] rounded-xl xl:order-1" />
-        <div className="order-1 space-y-4 xl:order-2">
-          <Skeleton className="mx-auto h-[26rem] w-full max-w-sm rounded-xl" />
-          <Skeleton className="h-32 rounded-xl" />
+    <div className={ROOM} aria-hidden>
+      <div className="flex items-center gap-3"><Skeleton className="size-11 rounded-full" /><Skeleton className="h-6 w-48" /><Skeleton className="ml-auto h-11 w-36 rounded-full" /></div>
+      <div className={COLUMNS}>
+        <div className="flex flex-col gap-4">
+          <div className="grid flex-1 place-items-center"><Skeleton className="aspect-[9/16] h-[var(--stage-height)] rounded-2xl" /></div>
+          <Skeleton className="h-44 rounded-2xl" />
         </div>
-        <Skeleton className="order-3 h-[32rem] rounded-xl" />
+        <div className="space-y-4"><Skeleton className="h-[66px] rounded-2xl" /><Skeleton className="h-96 rounded-2xl" /></div>
       </div>
     </div>
   );
 }
 
-/**
- * Copy a field to the clipboard, for pasting into the platform when posting.
- * SmoothUI's button shows a spinner for a second before confirming; copying
- * is instant, so that wait is switched off rather than faked.
- */
-function CopyField({ text, label }: { text: string; label: string }) {
+/** One text of the post, with a way to copy it for pasting where it is posted by hand. */
+function Field({ id, label, text, children }: { id: string; label: string; text: string; children: React.ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
   return (
-    <span
-      title={`Copy ${label}`}
-      className="[&_button]:min-h-0 [&_button]:min-w-0 [&_button]:border-0 [&_button]:bg-transparent [&_button]:p-1.5 [&_button]:text-muted-foreground hover:[&_button]:text-foreground [&_svg]:size-3.5"
-    >
-      <ButtonCopy
-        loadingDuration={0}
-        duration={1500}
-        disabled={!text.trim()}
-        onCopy={async () => {
-          await copyText(text);
-          toast.success(`${label} copied`);
-        }}
-      />
-    </span>
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between">
+        <label htmlFor={id} className="text-[15px] font-medium leading-[21px]">{label}</label>
+        <Button variant="ghost" size="icon-sm" disabled={!text.trim()} aria-label={`Copiar ${label.toLowerCase()}`} onClick={() => void copyText(text).then(() => setCopied(true), () => toast.error('Não deu para copiar'))}>{copied ? <Check className="text-success" /> : <Copy />}</Button>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const asTags = (text: string) => text.split(/[\s,]+/).filter(Boolean).map((t) => (t.startsWith('#') ? t : `#${t}`)).slice(0, 20);
+
+/** Hashtags as they are typed: a space being typed is not swallowed. */
+function Hashtags({ value, onChange }: { value: string[]; onChange: (tags: string[]) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <Input
+      id="clip-hashtags" value={draft ?? value.join(' ')} placeholder="#futebol #cortes"
+      onChange={(e) => { setDraft(e.target.value); onChange(asTags(e.target.value)); }} onBlur={() => setDraft(null)}
+    />
   );
 }

@@ -1,146 +1,61 @@
 'use client';
 
 /**
- * A preset's generation parameters (lib/preset-params.ts): what it sets about
- * the clips themselves — their length, how many, the zoom, and for long
- * videos from a live which parts are left out. A parameter left on "Project"
- * keeps what each project chose.
+ * What a preset sets about the clips themselves (lib/preset-params.ts):
+ * length, how many, zoom, and for long videos which parts are left out. One
+ * switched off keeps what each project chose.
  */
 import { useState } from 'react';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Slider } from '@/components/ui/slider';
-import { Switch } from '@/components/ui/switch';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { Panel, Segments, Status } from '@/components/glass';
+import { Slide, Toggle } from '@/components/glass/controls';
 import { api } from '@/lib/client/api';
 import { PRESET_PARAM_FIELDS, type PresetParams } from '@/lib/preset-params';
 
-/** What a field starts at when switched from "Project" to set. */
+/** What a field starts at when it stops following the project. */
 const STARTS: Required<PresetParams> = {
-  clipMinSec: 25,
-  clipMaxSec: 60,
-  maxClips: 8,
-  minScore: 55,
-  zoomStrength: 'normal',
-  intensity: 'balanced',
-  captions: true,
-  headline: true,
-  longMinMin: 8,
-  longMaxMin: 25,
-  longPerActivity: 1,
-  minActivityMin: 6,
-  skipOpening: true,
-  skipClosing: true,
-  skipBreaks: true,
+  clipMinSec: 25, clipMaxSec: 60, maxClips: 8, minScore: 55, zoomStrength: 'normal', intensity: 'balanced', captions: true, headline: true,
+  longMinMin: 8, longMaxMin: 25, longPerActivity: 1, minActivityMin: 6, skipOpening: true, skipClosing: true, skipBreaks: true,
 };
+const CHOICES: Record<string, string> = { strict: 'Rigorosa', balanced: 'Equilibrada', broad: 'Ampla', off: 'Sem', subtle: 'Leve', normal: 'Normal', strong: 'Forte' };
 
-export function ParamsCard({
-  presetId,
-  kind,
-  params,
-  onSaved,
-}: {
-  presetId: string;
-  kind: string;
-  params: PresetParams;
-  onSaved: (params: PresetParams) => void;
-}) {
+export function ParamsCard({ presetId, kind, params, onSaved }: { presetId: string; kind: string; params: PresetParams; onSaved: (params: PresetParams) => void }) {
   const [draft, setDraft] = useState<PresetParams>(params);
   const [saving, setSaving] = useState(false);
-
-  const save = async (next: PresetParams) => {
+  const set = async (key: keyof PresetParams, value: unknown) => {
+    const next = { ...draft, [key]: value };
+    if (value === undefined) delete next[key];
     setDraft(next);
     setSaving(true);
     try {
-      const r = await api.patch<{ preset: { params: PresetParams } }>(`/api/learning/${presetId}`, { params: next });
-      onSaved(r.preset.params);
+      onSaved((await api.patch<{ preset: { params: PresetParams } }>(`/api/learning/${presetId}`, { params: next })).preset.params);
     } finally {
       setSaving(false);
     }
   };
-  const set = <K extends keyof PresetParams>(key: K, value: PresetParams[K] | undefined) => {
-    const next = { ...draft };
-    if (value === undefined) delete next[key];
-    else next[key] = value;
-    void save(next);
-  };
-
-  const groups = (kind === 'any' ? ['shorts', 'long'] : [kind === 'long' ? 'long' : 'shorts']) as Array<'shorts' | 'long'>;
-
-  return (
-    <Card>
-      <CardHeader className="pb-4">
-        <CardTitle className="flex items-center gap-2">
-          Generation parameters
-          {saving && <Badge variant="secondary" className="text-[10px]">saving</Badge>}
-        </CardTitle>
-        <CardDescription>
-          What projects using this preset get, on top of the neurons. A parameter on &ldquo;Project&rdquo; keeps what each
-          project chose.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-6">
-        {groups.map((group) => (
-          <div key={group} className="space-y-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              {group === 'shorts' ? 'Clips' : 'Long videos from a live'}
-            </p>
-            <div className="grid gap-3 sm:grid-cols-2">
-              {PRESET_PARAM_FIELDS.filter((f) => f.group === group).map((f) => {
-                const value = draft[f.key];
-                const isSet = value !== undefined;
-                return (
-                  <div key={f.key} className="space-y-2 rounded-lg border border-border p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-sm font-medium">{f.label}</p>
-                        <p className="text-xs leading-relaxed text-muted-foreground">{f.hint}</p>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant={isSet ? 'secondary' : 'outline'}
-                        className="h-6 shrink-0 px-2 text-[11px]"
-                        onClick={() => set(f.key, isSet ? undefined : (STARTS[f.key] as never))}
-                      >
-                        {isSet ? 'Set' : 'Project'}
-                      </Button>
-                    </div>
-                    {isSet && f.kind === 'number' && (
-                      <div className="flex items-center gap-3">
-                        <Slider
-                          min={f.min}
-                          max={f.max}
-                          step={f.step}
-                          value={[value as number]}
-                          onValueChange={([v]) => setDraft((d) => ({ ...d, [f.key]: v }))}
-                          onValueCommit={([v]) => set(f.key, v as never)}
-                        />
-                        <span className="w-14 text-right font-mono text-xs">
-                          {value as number}
-                          {f.unit && ` ${f.unit}`}
-                        </span>
-                      </div>
-                    )}
-                    {isSet && f.kind === 'boolean' && (
-                      <Switch checked={value as boolean} onCheckedChange={(v) => set(f.key, v as never)} />
-                    )}
-                    {isSet && f.kind === 'choice' && (
-                      <ToggleGroup type="single" value={value as string} onValueChange={(v) => v && set(f.key, v as never)}>
-                        {f.choices.map((c) => (
-                          <ToggleGroupItem key={c} value={c} className="text-xs capitalize">
-                            {c}
-                          </ToggleGroupItem>
-                        ))}
-                      </ToggleGroup>
-                    )}
-                  </div>
-                );
-              })}
+  const groups: Array<'shorts' | 'long'> = kind === 'any' ? ['shorts', 'long'] : [kind === 'long' ? 'long' : 'shorts'];
+  return groups.map((group) => (
+    <Panel key={group} title={group === 'shorts' ? 'Regras dos clipes' : 'Regras dos vídeos longos'} trailing={saving && <Status tone="working">Salvando</Status>} className="space-y-1 px-5 py-3">
+      <p className="pb-1 pt-1 text-[13px] leading-[18px] text-muted-foreground">Ligue o que este preset decide. O que fica desligado segue o projeto.</p>
+      <div className="grid gap-x-10 xl:grid-cols-2">
+        {PRESET_PARAM_FIELDS.filter((f) => f.group === group).map((f) => {
+          const value = draft[f.key];
+          const on = value !== undefined;
+          return (
+            <div key={f.key} className="py-1.5">
+              <Toggle title={f.label} detail={f.hint} checked={on} onChange={(v) => void set(f.key, v ? STARTS[f.key] : undefined)} />
+              {on && f.kind === 'number' && (
+                <Slide className="pb-2 pt-1" label="Valor" value={value as number} min={f.min} max={f.max} step={f.step} format={(v) => `${v}${f.unit && ` ${f.unit}`}`} onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))} onCommit={(v) => void set(f.key, v)} />
+              )}
+              {on && f.kind === 'boolean' && (
+                <Segments small label={f.label} className="mb-2 mt-1" value={value ? 'yes' : 'no'} onChange={(v) => void set(f.key, v === 'yes')} options={[{ value: 'yes', label: 'Sim' }, { value: 'no', label: 'Não' }]} />
+              )}
+              {on && f.kind === 'choice' && (
+                <Segments small label={f.label} className="mb-2 mt-1" value={value as string} onChange={(v) => void set(f.key, v)} options={f.choices.map((c) => ({ value: c, label: CHOICES[c] ?? c }))} />
+              )}
             </div>
-          </div>
-        ))}
-      </CardContent>
-    </Card>
-  );
+          );
+        })}
+      </div>
+    </Panel>
+  ));
 }

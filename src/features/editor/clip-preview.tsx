@@ -12,8 +12,9 @@
  * the rest of the source.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Loader2, Maximize2, Pause, Play, VideoOff, Volume2, VolumeX } from 'lucide-react';
+import { Maximize2, Pause, Play, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import { Slider } from '@/components/ui/slider';
 import { ZOOM_ANCHOR_Y, zoomAt } from '@/lib/zoom-curve';
 import { CaptionOverlay } from './caption-overlay';
@@ -76,10 +77,8 @@ export interface ClipPreviewProps {
 const NO_MEDIA: Record<string, MediaInfo & { url: string }> = {};
 const NO_RANGES: Array<{ start: number; end: number }> = [];
 
-/** Height budget for the preview box. Width is derived from it. */
-// Leaves room for the toolbar above and the timeline below, so the whole
-// editor fits one screen. 56vh did not: the timeline ended up under the fold.
-const PREVIEW_MAX_HEIGHT = 'min(46vh, 30rem)';
+/** Height budget for the preview box, set by the editor's layout. Width is derived from it. */
+const PREVIEW_MAX_HEIGHT = 'var(--stage-height, 46vh)';
 
 export function ClipPreview({
   src,
@@ -379,7 +378,7 @@ export function ClipPreview({
       */}
       <div
         ref={frameRef}
-        className="relative mx-auto overflow-hidden rounded-xl border border-border bg-black"
+        className="stage-type relative mx-auto overflow-hidden rounded-2xl bg-black shadow-[0_24px_60px_-20px_rgb(0_0_0/0.8),0_0_0_1px_rgb(255_255_255/0.08)]"
         style={{
           aspectRatio: `${canvas.width} / ${canvas.height}`,
           width: `min(100%, calc(${PREVIEW_MAX_HEIGHT} * ${canvas.width / canvas.height}))`,
@@ -391,7 +390,7 @@ export function ClipPreview({
         {panels && (
           <canvas
             ref={camRef}
-            aria-label={split ? 'Webcam panel' : 'Footage panel'}
+            aria-label={split ? 'Painel da webcam' : 'Painel dos lances'}
             className="absolute inset-x-0 block w-full bg-black"
             width={Math.round(frameSize.width * (typeof window !== 'undefined' ? window.devicePixelRatio : 1))}
             height={Math.round(frameSize.height * camFraction * (typeof window !== 'undefined' ? window.devicePixelRatio : 1))}
@@ -425,7 +424,7 @@ export function ClipPreview({
           onPlay={() => onPlayingChange(true)}
           onPause={() => onPlayingChange(false)}
           onError={() =>
-            setError('The source video could not be loaded. It may still be uploading, or the file is missing.')
+            setError('O vídeo não abriu. Ele pode ainda estar chegando, ou o arquivo sumiu.')
           }
         />
         </div>
@@ -517,7 +516,7 @@ export function ClipPreview({
 
         {(buffering || !ready) && !error && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/30">
-            <Loader2 className="size-7 animate-spin text-white/80" />
+            <Spinner className="size-8" />
           </div>
         )}
 
@@ -527,7 +526,7 @@ export function ClipPreview({
               <span className="grid size-10 place-items-center rounded-full bg-white/10">
                 <VideoOff className="size-5 text-white/70" />
               </span>
-              <p className="text-sm text-white/90">{error}</p>
+              <p className="text-[15px] leading-[21px] text-white/90">{error}</p>
             </div>
           </div>
         )}
@@ -538,10 +537,10 @@ export function ClipPreview({
           onClick={() => onPlayingChange(!playing)}
           disabled={!ready || Boolean(error)}
           className="absolute inset-0 grid place-items-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-          aria-label={playing ? 'Pause' : 'Play'}
+          aria-label={playing ? 'Pausar' : 'Tocar'}
         >
           {!playing && ready && !error && (
-            <span className="grid size-14 place-items-center rounded-full bg-black/55 backdrop-blur-sm transition-transform hover:scale-105">
+            <span className="grid size-16 place-items-center rounded-full bg-black/45 backdrop-blur-md transition-transform hover:scale-105">
               <Play className="size-6 translate-x-0.5 fill-white text-white" />
             </span>
           )}
@@ -549,62 +548,18 @@ export function ClipPreview({
       </div>
 
       {/* Transport */}
-      <div className="flex items-center gap-3">
-        <Button
-          variant="secondary"
-          size="icon"
-          onClick={() => onPlayingChange(!playing)}
-          disabled={!ready || Boolean(error)}
-          aria-label={playing ? 'Pause' : 'Play'}
-        >
-          {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
+      <div className="mx-auto flex w-full max-w-xl items-center gap-2">
+        <Button size="icon" onClick={() => onPlayingChange(!playing)} disabled={!ready || Boolean(error)} aria-label={playing ? 'Pausar' : 'Tocar'}>
+          {playing ? <Pause className="fill-current" /> : <Play className="translate-x-px fill-current" />}
         </Button>
-
-        <span className="w-24 shrink-0 font-mono text-xs tabular text-muted-foreground">
-          {formatTimecode(currentTime, 1)} / {formatTimecode(duration, 1)}
-        </span>
-
+        <span className="w-[86px] shrink-0 whitespace-nowrap text-center text-[13px] tabular-nums text-muted-foreground"><span className="text-foreground">{formatTimecode(currentTime, 0)}</span> / {formatTimecode(duration, 0)}</span>
+        <Slider value={[clamp(currentTime, 0, duration)]} min={0} max={duration} step={0.02} onValueChange={([next]) => onTimeChange(next!)} className="flex-1" aria-label="Posição" />
+        <Button variant="ghost" size="icon" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Ligar o som' : 'Tirar o som'}>{muted || volume === 0 ? <VolumeX /> : <Volume2 />}</Button>
         <Slider
-          value={[clamp(currentTime, 0, duration)]}
-          min={0}
-          max={duration}
-          step={0.02}
-          onValueChange={([next]) => onTimeChange(next)}
-          className="flex-1"
-          aria-label="Playhead"
+          value={[muted ? 0 : volume]} min={0} max={1} step={0.05} className="hidden w-20 sm:flex" aria-label="Volume"
+          onValueChange={([next]) => { setVolume(next!); if (next! > 0) setMuted(false); }}
         />
-
-        <Button
-          variant="ghost"
-          size="icon"
-          onClick={() => setMuted((m) => !m)}
-          aria-label={muted ? 'Unmute' : 'Mute'}
-        >
-          {muted || volume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
-        </Button>
-
-        <Slider
-          value={[muted ? 0 : volume]}
-          min={0}
-          max={1}
-          step={0.05}
-          onValueChange={([next]) => {
-            setVolume(next);
-            if (next > 0) setMuted(false);
-          }}
-          className="hidden w-20 sm:flex"
-          aria-label="Volume"
-        />
-
-        <Button
-          variant="ghost"
-          size="icon"
-          className="hidden sm:inline-flex"
-          onClick={() => frameRef.current?.requestFullscreen?.().catch(() => {})}
-          aria-label="Fullscreen"
-        >
-          <Maximize2 className="size-4" />
-        </Button>
+        <Button variant="ghost" size="icon" className="hidden sm:inline-flex" onClick={() => frameRef.current?.requestFullscreen?.().catch(() => {})} aria-label="Tela cheia"><Maximize2 /></Button>
       </div>
     </div>
   );

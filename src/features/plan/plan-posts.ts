@@ -1,22 +1,13 @@
 /**
- * Posts as the Plano page sees them: when each one went (or goes) out, in
+ * Posts as the Agenda sees them: when each one went (or goes) out, in
  * São Paulo time, and which championship campaign it counts for.
  */
+import type { Post } from '@/features/post/posts';
 import { CAMPAIGNS, DAILY_SLOTS, type PlanCampaign } from './plan-data';
 
 export const TZ = 'America/Sao_Paulo';
-export const PLATFORM_SHORT: Record<string, string> = { tiktok: 'TT', youtube: 'YT', instagram: 'IG' };
 
-export interface PlanPost {
-  id: string;
-  clipId: string | null;
-  projectId: string | null;
-  platform: string;
-  status: string;
-  clipTitle: string | null;
-  scheduledAt: string | null;
-  publishedAt: string | null;
-}
+export type PlanPost = Post;
 
 /** Posts that count toward a day: out, or on their way. */
 export const COUNTED = ['scheduled', 'posting', 'processing', 'published'];
@@ -65,3 +56,9 @@ export function campaignByName(name: string): PlanCampaign | null {
   const n = norm(name);
   return CAMPAIGNS.find((c) => n.includes(norm(c.name)) || n.includes(c.hashtag.slice(1))) ?? null;
 }
+
+/** Campaigns running on a day. */
+export const running = (key: string) => CAMPAIGNS.filter((c) => c.start <= key && c.end >= key);
+export const quotaOn = (key: string) => running(key).reduce((n, c) => n + c.perDay, 0);
+/** One clip goes to every network but counts once against the quota. */
+export const videosIn = (posts: PlanPost[]) => new Set(posts.map((p) => p.clipId ?? p.id)).size;

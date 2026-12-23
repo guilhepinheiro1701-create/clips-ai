@@ -1,35 +1,32 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff } from 'lucide-react';
+import { Labelled } from '@/components/glass';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { api, ApiError } from '@/lib/client/api';
 import { useAsync } from '@/hooks/use-async';
+import { api, ApiError } from '@/lib/client/api';
+
+const WORDS = {
+  login: { title: 'Bom te ver de novo', go: 'Entrar', ask: 'Ainda não tem conta?', other: 'Criar conta', href: '/signup' },
+  signup: { title: 'Crie sua conta', go: 'Criar conta', ask: 'Já tem conta?', other: 'Entrar', href: '/login' },
+} as const;
 
 export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
   const router = useRouter();
-  const [showPassword, setShowPassword] = useState(false);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [shown, setShown] = useState(false);
+  const [wrong, setWrong] = useState<Record<string, string[]>>({});
+  const words = WORDS[mode];
+  const fresh = mode === 'signup';
 
   const { run, pending, error } = useAsync(
-    async (formData: FormData) => {
-      setFieldErrors({});
-      const payload =
-        mode === 'signup'
-          ? {
-              name: String(formData.get('name') ?? ''),
-              email: String(formData.get('email') ?? ''),
-              password: String(formData.get('password') ?? ''),
-            }
-          : {
-              email: String(formData.get('email') ?? ''),
-              password: String(formData.get('password') ?? ''),
-            };
-
-      return api.post(`/api/auth/${mode}`, payload);
+    async (form: FormData) => {
+      setWrong({});
+      const of = (k: string) => String(form.get(k) ?? '');
+      return api.post(`/api/auth/${mode}`, { ...(fresh ? { name: of('name') } : {}), email: of('email'), password: of('password') });
     },
     {
       toastOnError: false,
@@ -39,105 +36,30 @@ export function AuthForm({ mode }: { mode: 'login' | 'signup' }) {
         router.refresh();
       },
       onError: (err) => {
-        if (err instanceof ApiError && err.details && typeof err.details === 'object') {
-          setFieldErrors(err.details as Record<string, string[]>);
-        }
+        if (err instanceof ApiError && err.details && typeof err.details === 'object') setWrong(err.details as Record<string, string[]>);
       },
     },
   );
+  const problem = (k: string) => wrong[k]?.[0] && <span role="alert" className="text-destructive">{wrong[k]![0]}</span>;
 
   return (
-    <form
-      className="mt-8 space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        void run(new FormData(event.currentTarget));
-      }}
-      noValidate
-    >
-      {mode === 'signup' && (
-        <Field label="Name" name="name" error={fieldErrors.name?.[0]}>
-          <Input
-            id="name"
-            name="name"
-            autoComplete="name"
-            placeholder="Alex Rivera"
-            required
-            maxLength={80}
-            aria-invalid={Boolean(fieldErrors.name)}
-          />
-        </Field>
-      )}
-
-      <Field label="Email" name="email" error={fieldErrors.email?.[0]}>
-        <Input
-          id="email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          placeholder="you@example.com"
-          required
-          aria-invalid={Boolean(fieldErrors.email)}
-        />
-      </Field>
-
-      <Field label="Password" name="password" error={fieldErrors.password?.[0]}>
-        <div className="relative">
-          <Input
-            id="password"
-            name="password"
-            type={showPassword ? 'text' : 'password'}
-            autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-            placeholder={mode === 'signup' ? 'At least 8 characters' : '••••••••'}
-            required
-            minLength={mode === 'signup' ? 8 : undefined}
-            className="pr-10"
-            aria-invalid={Boolean(fieldErrors.password)}
-          />
-          <button
-            type="button"
-            onClick={() => setShowPassword((v) => !v)}
-            className="absolute right-0 top-0 grid h-10 w-10 place-items-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            aria-label={showPassword ? 'Hide password' : 'Show password'}
-          >
-            {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-          </button>
-        </div>
-      </Field>
-
-      {error && (
-        <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-
-      <Button type="submit" variant="gradient" className="w-full" size="lg" loading={pending}>
-        {mode === 'signup' ? 'Create account' : 'Sign in'}
-      </Button>
-    </form>
-  );
-}
-
-function Field({
-  label,
-  name,
-  error,
-  children,
-}: {
-  label: string;
-  name: string;
-  error?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={name}>{label}</Label>
-      {children}
-      {error && (
-        <p className="text-xs text-destructive" role="alert">
-          {error}
-        </p>
-      )}
-    </div>
+    <>
+      <h1 className="mt-6 text-center text-[30px] font-semibold leading-9 tracking-[-0.028em]">{words.title}</h1>
+      <form noValidate className="glass mt-8 space-y-4 p-5" onSubmit={(e) => { e.preventDefault(); void run(new FormData(e.currentTarget)); }}>
+        {fresh && <Labelled label="Nome" htmlFor="name" hint={problem('name')}><Input id="name" name="name" autoComplete="name" required maxLength={80} aria-invalid={Boolean(wrong.name)} /></Labelled>}
+        <Labelled label="E-mail" htmlFor="email" hint={problem('email')}><Input id="email" name="email" type="email" autoComplete="email" required aria-invalid={Boolean(wrong.email)} /></Labelled>
+        <Labelled label="Senha" htmlFor="password" hint={problem('password') || (fresh && 'Pelo menos 8 caracteres')}>
+          <div className="relative">
+            <Input id="password" name="password" type={shown ? 'text' : 'password'} autoComplete={fresh ? 'new-password' : 'current-password'} required minLength={fresh ? 8 : undefined} className="pr-12" aria-invalid={Boolean(wrong.password)} />
+            <button type="button" onClick={() => setShown((v) => !v)} aria-label={shown ? 'Esconder a senha' : 'Mostrar a senha'} className="absolute inset-y-0 right-0 grid w-12 place-items-center rounded-full text-muted-foreground hover:text-foreground">
+              {shown ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}
+            </button>
+          </div>
+        </Labelled>
+        {error && <p role="alert" className="px-4 text-[15px] leading-[21px] text-destructive">{error}</p>}
+        <Button type="submit" size="lg" className="w-full" loading={pending}>{words.go}</Button>
+      </form>
+      <p className="mt-6 text-center text-[15px] text-muted-foreground">{words.ask} <Link href={words.href} className="font-medium text-tint hover:underline">{words.other}</Link></p>
+    </>
   );
 }

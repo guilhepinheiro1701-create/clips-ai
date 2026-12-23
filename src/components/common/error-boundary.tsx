@@ -27,9 +27,9 @@ export class ErrorBoundary extends Component<
     if (this.props.fallback) return this.props.fallback;
     return (
       <ErrorState
-        title={`${this.props.label ?? 'This part'} hit an error`}
-        message={this.state.error.message || 'Something unexpected went wrong here.'}
-        action="The rest of the page still works. Try again to redraw this part."
+        title={`${this.props.label ?? 'Esta parte'} parou de funcionar`}
+        message={this.state.error.message || 'Algo inesperado deu errado aqui.'}
+        action="O resto da página continua funcionando."
         onRetry={() => this.setState({ error: null })}
       />
     );

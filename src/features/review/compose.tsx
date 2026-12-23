@@ -9,10 +9,11 @@
  * networks with each creator's @ on that network.
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { BadgeCheck, Hash, AtSign } from 'lucide-react';
+import { AtSign, BadgeCheck, Hash, X } from 'lucide-react';
 import { Input, Textarea } from '@/components/ui/input';
 import { api } from '@/lib/client/api';
 import { cn } from '@/lib/utils';
+import { compact } from '@/lib/words';
 
 export type Platform = 'youtube' | 'tiktok' | 'instagram' | 'facebook';
 type Kind = 'hashtag' | 'mention';
@@ -46,7 +47,6 @@ export interface HandleRow {
 
 type Suggestion = { kind: 'hashtag'; s: HashtagSuggestion } | { kind: 'mention'; s: MentionSuggestion };
 
-const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
 const NETWORK: Record<Platform, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook' };
 
 /** Suggestions for what is being typed, a little after the last key. */
@@ -119,14 +119,14 @@ function SuggestionList({
 }) {
   if (!items.length && !note) return null;
   return (
-    <ul role="listbox" className="absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-auto rounded-md border bg-popover p-1 text-sm shadow-lg">
-      {!items.length && <li className="px-2 py-1.5 text-xs text-muted-foreground">Nenhuma sugestão do {NETWORK[platform]} para isso.</li>}
+    <ul role="listbox" className="glass-float absolute left-0 right-0 top-full z-30 mt-2 max-h-72 overflow-auto rounded-xl p-1.5 text-[15px]">
+      {!items.length && <li className="px-3 py-2 text-[13px] text-muted-foreground">Nenhuma sugestão do {NETWORK[platform]} para isso.</li>}
       {items.map((it, i) => (
         <li
           key={it.kind === 'hashtag' ? `#${it.s.tag}` : `@${it.s.handle}`}
           role="option"
           aria-selected={i === active}
-          className={cn('flex cursor-pointer items-center gap-2 rounded px-2 py-1.5', i === active && 'bg-muted')}
+          className={cn('flex min-h-11 cursor-pointer items-center gap-2.5 rounded-lg px-3 py-1.5', i === active && 'bg-foreground/10')}
           onMouseEnter={() => onHover(i)}
           // mousedown, so the field keeps its focus and caret.
           onMouseDown={(e) => {
@@ -138,7 +138,7 @@ function SuggestionList({
             <>
               <Hash className="size-4 shrink-0 text-muted-foreground" />
               <span className="flex-1 font-medium">#{it.s.tag}</span>
-              <span className="text-xs text-muted-foreground">
+              <span className="text-[13px] text-muted-foreground">
                 {it.s.source === 'history'
                   ? `você usou ${it.s.uses}x no ${NETWORK[platform]}`
                   : it.s.source === 'other'
@@ -157,20 +157,20 @@ function SuggestionList({
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-1 font-medium">
                   <span className="truncate">{it.s.name ?? it.s.handle}</span>
-                  {it.s.verified && <BadgeCheck className="size-3.5 shrink-0 text-sky-500" aria-label="Confirmado na rede" />}
+                  {it.s.verified && <BadgeCheck className="size-3.5 shrink-0 text-tint" aria-label="Confirmado na rede" />}
                 </span>
-                <span className="block truncate text-xs text-muted-foreground">
+                <span className="block truncate text-[13px] text-muted-foreground">
                   @{it.s.handle}
-                  {it.s.followers != null && ` • ${compact.format(it.s.followers)} ${platform === 'youtube' ? 'inscritos' : 'seguidores'}`}
-                  {it.s.source === 'history' && ` • você já marcou ${it.s.uses}x`}
-                  {it.s.source === 'other' && ` • @ no ${NETWORK[it.s.from ?? platform]}, confira se é o mesmo no ${NETWORK[platform]}`}
+                  {it.s.followers != null && ` · ${compact(it.s.followers)} ${platform === 'youtube' ? 'inscritos' : 'seguidores'}`}
+                  {it.s.source === 'history' && ` · você já marcou ${it.s.uses}x`}
+                  {it.s.source === 'other' && ` · @ no ${NETWORK[it.s.from ?? platform]}, confira se é o mesmo no ${NETWORK[platform]}`}
                 </span>
               </span>
             </>
           )}
         </li>
       ))}
-      {note && <li className="border-t px-2 pt-1.5 text-xs text-muted-foreground">{note}</li>}
+      {note && <li className="px-3 py-2 text-[13px] text-muted-foreground">{note}</li>}
     </ul>
   );
 }
@@ -294,12 +294,12 @@ export function HashtagInput({ id, platform, value, onChange }: { id: string; pl
   }, () => setOpen(false));
   return (
     <div className="relative">
-      <div className="flex min-h-9 flex-wrap items-center gap-1 rounded-md border bg-background px-2 py-1 focus-within:ring-1 focus-within:ring-ring">
+      <div className="well flex min-h-12 flex-wrap items-center gap-1.5 px-2 py-1.5 focus-within:ring-2 focus-within:ring-ring/70">
         {value.map((t) => (
-          <span key={t} className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-xs">
+          <span key={t} className="inline-flex items-center rounded-full bg-foreground/10 pl-3 text-[13px]">
             #{t}
-            <button type="button" aria-label={`Tirar #${t}`} className="text-muted-foreground hover:text-foreground" onClick={() => onChange(value.filter((v) => v !== t))}>
-              ×
+            <button type="button" aria-label={`Tirar #${t}`} className="grid size-8 place-items-center rounded-full text-foreground/55 hover:text-foreground" onClick={() => onChange(value.filter((v) => v !== t))}>
+              <X className="size-3.5" />
             </button>
           </span>
         ))}
@@ -307,7 +307,7 @@ export function HashtagInput({ id, platform, value, onChange }: { id: string; pl
           id={id}
           value={draft}
           placeholder={value.length ? '' : 'Digite # para ver sugestões'}
-          className="h-7 min-w-28 flex-1 border-0 px-1 shadow-none focus-visible:ring-0"
+          className="h-9 min-w-28 flex-1 bg-transparent px-2 hover:bg-transparent focus-visible:ring-0"
           onFocus={() => setOpen(true)}
           onBlur={() => {
             setOpen(false);
@@ -410,7 +410,7 @@ export function PostPreview({ platform, draft, account }: { platform: Platform; 
   const { title, body } = finalText(platform, draft);
   const who = account?.handle ? `@${account.handle.replace(/^@/, '')}` : (account?.name ?? 'sua conta');
   return (
-    <div className="rounded-md border bg-black p-3 text-sm text-white">
+    <div className="rounded-xl bg-black p-4 text-[15px] leading-[21px] text-white">
       <div className="mb-2 flex items-center gap-2">
         {account?.avatarUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -419,7 +419,7 @@ export function PostPreview({ platform, draft, account }: { platform: Platform; 
           <span className="size-7 rounded-full bg-white/20" />
         )}
         <span className="font-semibold">{who}</span>
-        <span className="ml-auto text-xs text-white/50">Prévia no {NETWORK[platform]}</span>
+        <span className="ml-auto text-[13px] text-white/50">Prévia no {NETWORK[platform]}</span>
       </div>
       {platform === 'youtube' && <p className="mb-1 font-semibold">{title || 'Sem título'}</p>}
       <p className={cn('whitespace-pre-wrap break-words', platform === 'youtube' ? 'text-white/80' : '')}>
@@ -486,13 +486,13 @@ export function HandleDirectory({ rows, onChanged }: { rows: HandleRow[]; onChan
   };
   const networks: Platform[] = ['youtube', 'tiktok', 'instagram', 'facebook'];
   return (
-    <div className="space-y-2 text-sm">
-      <p className="text-xs text-muted-foreground">
+    <div className="space-y-3 text-[15px]">
+      <p className="text-[13px] leading-[18px] text-muted-foreground">
         O @ de um canal muda de rede para rede. Ao copiar um texto para outra rede, cada @ vira o @ do mesmo canal lá.
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-left">
-          <thead className="text-xs text-muted-foreground">
+          <thead className="text-[13px] text-muted-foreground">
             <tr>
               <th className="py-1 pr-2 font-normal">Canal</th>
               {networks.map((p) => (
@@ -512,7 +512,7 @@ export function HandleDirectory({ rows, onChanged }: { rows: HandleRow[]; onChan
                       key={c.by[p]?.handle ?? ''}
                       defaultValue={c.by[p] ? `@${c.by[p]!.handle}` : ''}
                       placeholder="@"
-                      className="h-8"
+                      className="h-10 min-w-32"
                       onBlur={(e) => void save(p, c.name, e.target.value, c.by[p])}
                     />
                   </td>
@@ -523,8 +523,8 @@ export function HandleDirectory({ rows, onChanged }: { rows: HandleRow[]; onChan
         </table>
       </div>
       <div className="flex gap-2">
-        <Input value={newName} placeholder="Novo canal (nome)" className="h-8" onChange={(e) => setNewName(e.target.value)} />
-        <span className="self-center text-xs text-muted-foreground">depois preencha o @ em cada rede</span>
+        <Input value={newName} placeholder="Novo canal (nome)" className="h-10 min-w-32" onChange={(e) => setNewName(e.target.value)} />
+        <span className="self-center text-[13px] text-muted-foreground">depois preencha o @ em cada rede</span>
       </div>
       {newName.trim() && (
         <div className="flex gap-2">
@@ -532,7 +532,7 @@ export function HandleDirectory({ rows, onChanged }: { rows: HandleRow[]; onChan
             <Input
               key={p}
               placeholder={`@ no ${NETWORK[p]}`}
-              className="h-8"
+              className="h-10 min-w-32"
               onBlur={(e) => {
                 if (!e.target.value.trim()) return;
                 void save(p, newName.trim(), e.target.value).then(() => setNewName(''));

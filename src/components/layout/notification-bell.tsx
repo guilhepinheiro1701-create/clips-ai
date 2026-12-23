@@ -4,12 +4,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { toast } from 'sonner';
-import NotificationBadge from '@/components/smoothui/notification-badge';
-import { AlertTriangle, Bell, CheckCircle2, Info, Trash2, XCircle } from 'lucide-react';
+import { AlertTriangle, Bell, Check, Info, Trash2 } from 'lucide-react';
+import { Gem, Pip } from '@/components/glass';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { api } from '@/lib/client/api';
-import { cn, formatRelativeTime } from '@/lib/utils';
+import { formatRelativeTime } from '@/lib/utils';
 
 interface NotificationRow {
   id: string;
@@ -21,18 +21,11 @@ interface NotificationRow {
   createdAt: string;
 }
 
-const LEVEL_ICON = {
-  INFO: Info,
-  SUCCESS: CheckCircle2,
-  WARNING: AlertTriangle,
-  ERROR: XCircle,
-} as const;
-
-const LEVEL_COLOR = {
-  INFO: 'text-muted-foreground',
-  SUCCESS: 'text-success',
-  WARNING: 'text-warning',
-  ERROR: 'text-destructive',
+const LEVEL = {
+  INFO: { icon: Info, hue: 252 },
+  SUCCESS: { icon: Check, hue: 158 },
+  WARNING: { icon: AlertTriangle, hue: 72 },
+  ERROR: { icon: AlertTriangle, hue: 22 },
 } as const;
 
 /** Poll slowly — this is a badge, not a chat client. */
@@ -73,7 +66,7 @@ export function NotificationBell() {
               description: item.body || undefined,
               // Long enough to read when it lands while the user is busy elsewhere.
               duration: 8000,
-              action: href ? { label: 'Open', onClick: () => router.push(href) } : undefined,
+              action: href ? { label: 'Abrir', onClick: () => router.push(href) } : undefined,
             });
           }
         }
@@ -122,69 +115,54 @@ export function NotificationBell() {
       }}
     >
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`}>
-          <NotificationBadge
-            variant="count"
-            count={unread}
-            max={9}
-            ping={unread > 0}
-            // Pushed out past the icon's corner and a size down, so it marks the bell instead of covering it.
-            className="-right-2.5 -top-2 h-4 min-w-4 px-1 text-[10px]"
-          >
-            <Bell className="size-4" />
-          </NotificationBadge>
+        <Button variant="ghost" size="icon" className="relative" aria-label={`Avisos${unread ? `, ${unread} novos` : ''}`}>
+          <Bell />
+          {unread > 0 && <span className="absolute right-2.5 top-2.5 size-2.5 rounded-full bg-[oklch(0.74_0.15_28)] ring-2 ring-background" aria-hidden />}
         </Button>
       </PopoverTrigger>
 
-      <PopoverContent align="end" className="w-[22rem] p-0">
-        <div className="flex items-center justify-between border-b border-border px-4 py-2.5">
-          <span className="text-sm font-semibold">Notifications</span>
+      <PopoverContent align="end" collisionPadding={12} className="w-[min(24rem,calc(100vw-1.5rem))] p-2">
+        <div className="flex items-center justify-between py-1 pl-3 pr-1">
+          <span className="text-[17px] font-semibold tracking-[-0.015em]">Avisos</span>
           {items.length > 0 && (
-            <Button variant="ghost" size="icon-sm" onClick={() => void clearAll()} aria-label="Clear all notifications">
-              <Trash2 className="size-3.5" />
+            <Button variant="ghost" size="icon-sm" onClick={() => void clearAll()} aria-label="Limpar todos os avisos">
+              <Trash2 className="size-4" />
             </Button>
           )}
         </div>
 
-        <div className="max-h-[24rem] overflow-y-auto">
+        <div className="max-h-[min(28rem,60dvh)] overflow-y-auto">
           {loading ? (
-            <div className="space-y-3 p-4">
+            <div className="space-y-2 p-2">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="skeleton h-12 rounded-lg" />
+                <div key={i} className="skeleton h-14 rounded-xl" />
               ))}
             </div>
           ) : items.length === 0 ? (
-            <div className="px-4 py-10 text-center">
-              <Bell className="mx-auto size-8 text-muted-foreground/40" />
-              <p className="mt-3 text-sm font-medium">You&apos;re all caught up</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Job results and render updates land here.
-              </p>
+            <div className="px-6 pb-8 pt-6 text-center">
+              <Pip size={64} className="mx-auto" />
+              <p className="mt-3 text-[17px] font-semibold">Tudo em dia</p>
+              <p className="mt-1 text-[13px] leading-[18px] text-muted-foreground">Resultados de análises, renders e posts chegam aqui.</p>
             </div>
           ) : (
-            <ul className="divide-y divide-border">
+            <ul className="space-y-0.5">
               {items.map((item) => {
-                const Icon = LEVEL_ICON[item.level];
+                const { icon, hue } = LEVEL[item.level];
                 const content = (
-                  <div className="flex gap-3 px-4 py-3 transition-colors hover:bg-accent/50">
-                    <Icon className={cn('mt-0.5 size-4 shrink-0', LEVEL_COLOR[item.level])} />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium leading-snug">{item.title}</p>
-                      {item.body && (
-                        <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{item.body}</p>
-                      )}
-                      <p className="mt-1 text-[11px] text-muted-foreground/70">
-                        {formatRelativeTime(item.createdAt)}
-                      </p>
-                    </div>
-                    {!item.readAt && <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary" />}
-                  </div>
+                  <span className="flex gap-3 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-foreground/[0.06]">
+                    <Gem icon={icon} hue={hue} size={36} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[15px] font-medium leading-5">{item.title}</span>
+                      {item.body && <span className="mt-0.5 line-clamp-2 text-[13px] leading-[18px] text-muted-foreground">{item.body}</span>}
+                      <span className="mt-0.5 block text-[12px] text-foreground/50">{formatRelativeTime(item.createdAt)}</span>
+                    </span>
+                    {!item.readAt && <span className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" aria-label="Novo" />}
+                  </span>
                 );
-
                 return (
                   <li key={item.id}>
                     {item.href ? (
-                      <Link href={item.href} onClick={() => setOpen(false)} className="block">
+                      <Link href={item.href} onClick={() => setOpen(false)} className="block rounded-xl">
                         {content}
                       </Link>
                     ) : (

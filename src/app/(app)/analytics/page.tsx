@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { AnalyticsView } from '@/features/analytics/analytics-view';
 
-export const metadata: Metadata = { title: 'Analytics' };
+export const metadata: Metadata = { title: 'Métricas' };
 
 export default function AnalyticsPage() {
   return <AnalyticsView />;

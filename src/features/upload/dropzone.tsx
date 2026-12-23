@@ -7,11 +7,10 @@
  * child element, so a naive boolean flickers as the cursor moves over the
  * zone's contents.
  */
-import { motion } from 'motion/react';
-import { DotPattern } from '@/components/magicui/dot-pattern';
-import { BorderBeam } from '@/components/magicui/border-beam';
 import { useCallback, useRef, useState } from 'react';
-import { FileVideo, UploadCloud } from 'lucide-react';
+import { ArrowUp } from 'lucide-react';
+import { motion } from 'motion/react';
+import { Gem } from '@/components/glass';
 import { cn, formatBytes } from '@/lib/utils';
 
 export const ACCEPTED_EXTENSIONS = ['.mp4', '.mov', '.mkv', '.webm', '.avi', '.m4v'];
@@ -37,11 +36,11 @@ export function Dropzone({
     (file: File): string | null => {
       const ext = `.${file.name.split('.').pop()?.toLowerCase() ?? ''}`;
       if (!ACCEPTED_EXTENSIONS.includes(ext)) {
-        return `"${ext}" is not supported. Use ${ACCEPTED_EXTENSIONS.join(', ')}.`;
+        return `Arquivo ${ext} não serve. Use ${ACCEPTED_EXTENSIONS.join(', ')}.`;
       }
-      if (file.size === 0) return 'That file is empty.';
+      if (file.size === 0) return 'Esse arquivo está vazio.';
       if (maxBytes !== null && file.size > maxBytes) {
-        return `That file is ${formatBytes(file.size)} — above the ${formatBytes(maxBytes)} limit set in .env (UPLOAD_LIMIT_BYTES).`;
+        return `Esse arquivo tem ${formatBytes(file.size)}, acima do limite de ${formatBytes(maxBytes)} definido no .env (UPLOAD_LIMIT_BYTES).`;
       }
       return null;
     },
@@ -68,7 +67,7 @@ export function Dropzone({
         role="button"
         tabIndex={disabled ? -1 : 0}
         aria-disabled={disabled}
-        aria-label="Upload a video"
+        aria-label="Enviar um vídeo"
         onClick={() => !disabled && inputRef.current?.click()}
         onKeyDown={(e) => {
           if (disabled) return;
@@ -103,41 +102,15 @@ export function Dropzone({
           handleFile(e.dataTransfer.files?.[0]);
         }}
         className={cn(
-          'group relative flex flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-dashed px-6 py-14 text-center transition-all',
-          disabled
-            ? 'cursor-not-allowed border-border bg-muted/30 opacity-60'
-            : 'cursor-pointer border-border bg-card/40 hover:border-primary/50 hover:bg-accent/30',
-          dragging && 'scale-[1.01] border-primary bg-primary/5 shadow-lg shadow-primary/10',
+          'glass relative flex flex-col items-center justify-center px-6 py-16 text-center outline-none transition-[background-color,box-shadow] focus-visible:ring-2 focus-visible:ring-ring',
+          disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-foreground/[0.04]',
+          dragging && 'bg-primary/10 shadow-[inset_0_0_0_2px_oklch(0.74_0.15_var(--hue))]',
         )}
       >
-        <DotPattern
-          className={cn(
-            'rounded-xl transition-opacity duration-300 [mask-image:radial-gradient(260px_circle_at_center,white,transparent)]',
-            dragging ? 'text-primary/40 opacity-100' : 'text-muted-foreground/25 opacity-70',
-          )}
-        />
-        {dragging && <BorderBeam size={120} duration={3} colorFrom="hsl(var(--foreground))" colorTo="hsl(var(--muted-foreground) / 0.4)" />}
-
-        <motion.span
-          className={cn(
-            'relative grid size-14 place-items-center rounded-2xl shadow-sm transition-colors',
-            dragging ? 'bg-primary text-primary-foreground shadow-primary/30' : 'bg-muted text-muted-foreground group-hover:text-primary',
-          )}
-          animate={dragging ? { y: -6, scale: 1.08 } : { y: 0, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 300, damping: 18 }}
-        >
-          {dragging ? <FileVideo className="size-6" /> : <UploadCloud className="size-6" />}
-        </motion.span>
-
-        <p className="relative mt-4 text-base font-medium">
-          {dragging ? 'Drop to upload' : 'Drag and drop your video'}
-        </p>
-        <p className="relative mt-1 text-sm text-muted-foreground">
-          or <span className="font-medium text-primary">browse your files</span>
-        </p>
-        <p className="relative mt-4 text-xs text-muted-foreground">
-          MP4, MOV, MKV, WebM, AVI{maxBytes !== null ? ` · up to ${formatBytes(maxBytes)}` : ''}
-        </p>
+        <motion.span animate={dragging ? { y: -8, scale: 1.1 } : { y: 0, scale: 1 }} transition={{ type: 'spring', bounce: 0.4, duration: 0.5 }}><Gem icon={ArrowUp} size={72} /></motion.span>
+        <p className="mt-5 text-[22px] font-semibold leading-7">{dragging ? 'Pode soltar' : 'Solte o vídeo aqui'}</p>
+        <p className="mt-1 text-[15px] text-muted-foreground">ou toque para escolher</p>
+        <p className="mt-5 text-[13px] text-foreground/50">MP4, MOV, MKV, WebM, AVI{maxBytes !== null ? `, até ${formatBytes(maxBytes)}` : ''}</p>
 
         <input
           ref={inputRef}
@@ -154,7 +127,7 @@ export function Dropzone({
       </div>
 
       {localError && (
-        <p role="alert" className="mt-3 rounded-lg border border-destructive/25 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+        <p role="alert" className="mt-3 rounded-xl bg-destructive/10 px-4 py-3 text-[15px] text-destructive">
           {localError}
         </p>
       )}

@@ -2,17 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { FolderKanban, Plus, Search, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import AnimatedTabs from '@/components/smoothui/animated-tabs';
-import { BlurFade } from '@/components/magicui/blur-fade';
-import { ProjectCardSkeleton } from '@/components/ui/skeleton';
-import { PageHeader } from '@/components/common/page-header';
+import { FolderKanban, Plus, Search } from 'lucide-react';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
-import { ProjectCard, type ProjectCardData } from './project-card';
+import { PageHeader } from '@/components/common/page-header';
+import { SearchField } from '@/components/common/search-field';
+import { Segments } from '@/components/glass';
+import { Button } from '@/components/ui/button';
+import { ProjectCardSkeleton } from '@/components/ui/skeleton';
 import { api, describeError } from '@/lib/client/api';
+import { count } from '@/lib/words';
+import { ProjectCard, type ProjectCardData } from './project-card';
 
 interface ProjectsResponse {
   items: ProjectCardData[];
@@ -20,27 +20,27 @@ interface ProjectsResponse {
 }
 
 const FILTERS = [
-  { value: 'ALL', label: 'All' },
-  { value: 'PROCESSING', label: 'Processing' },
-  { value: 'READY', label: 'Ready' },
-  { value: 'DRAFT', label: 'Draft' },
-  { value: 'FAILED', label: 'Failed' },
+  { value: 'ALL', label: 'Todos' },
+  { value: 'PROCESSING', label: 'Processando' },
+  { value: 'READY', label: 'Prontos' },
+  { value: 'DRAFT', label: 'Rascunhos' },
+  { value: 'FAILED', label: 'Falharam' },
 ] as const;
 
 export function ProjectsView() {
   const [items, setItems] = useState<ProjectCardData[]>([]);
   const [pagination, setPagination] = useState<ProjectsResponse['pagination'] | null>(null);
-  const [status, setStatus] = useState<string>('ALL');
+  const [status, setStatus] = useState<(typeof FILTERS)[number]['value']>('ALL');
   const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [query, setQuery] = useState('');
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
 
-  // Debounce so typing does not fire a request per keystroke.
+  // Wait for a pause in the typing rather than asking on every key.
   useEffect(() => {
     const timer = setTimeout(() => {
-      setDebouncedSearch(search.trim());
+      setQuery(search.trim());
       setPage(1);
     }, 300);
     return () => clearTimeout(timer);
@@ -49,165 +49,59 @@ export function ProjectsView() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setError(null);
-      const params = new URLSearchParams({
-        page: String(page),
-        pageSize: '12',
-        status,
-        ...(debouncedSearch ? { q: debouncedSearch } : {}),
-      });
+      const params = new URLSearchParams({ page: String(page), pageSize: '18', status, ...(query ? { q: query } : {}) });
       const data = await api.get<ProjectsResponse>(`/api/projects?${params}`);
       setItems(data.items);
       setPagination(data.pagination);
+      setError(null);
     } catch (err) {
       setError(describeError(err));
     } finally {
       setLoading(false);
     }
-  }, [page, status, debouncedSearch]);
+  }, [page, status, query]);
+  useEffect(() => void load(), [load]);
 
+  // Keep the rings moving while something is being worked on.
+  const working = useMemo(() => items.some((i) => i.status === 'PROCESSING'), [items]);
   useEffect(() => {
-    void load();
-  }, [load]);
-
-  // Keep processing cards moving without hammering the API.
-  const hasProcessing = useMemo(() => items.some((i) => i.status === 'PROCESSING'), [items]);
-  useEffect(() => {
-    if (!hasProcessing) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void load();
-    }, 4000);
+    if (!working) return;
+    const timer = setInterval(() => document.visibilityState === 'visible' && void load(), 4000);
     return () => clearInterval(timer);
-  }, [hasProcessing, load]);
+  }, [working, load]);
 
-  const isFiltered = status !== 'ALL' || debouncedSearch.length > 0;
+  const filtered = status !== 'ALL' || query.length > 0;
+  const newProject = <Button asChild><Link href="/projects/new"><Plus /> Novo projeto</Link></Button>;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <PageHeader
-        title="Projects"
-        description="Every video you have uploaded, and the clips generated from it."
-        actions={
-          <Button asChild variant="gradient">
-            <Link href="/projects/new">
-              <Plus className="size-4" />
-              New project
-            </Link>
-          </Button>
-        }
-      />
-
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="w-full overflow-x-auto no-scrollbar sm:w-auto">
-          <AnimatedTabs
-            variant="pill"
-            layoutId="project-status"
-            activeTab={status}
-            onChange={(v) => {
-              setStatus(v);
-              setPage(1);
-            }}
-            tabs={FILTERS.map((f) => ({ id: f.value, label: f.label }))}
-          />
-        </div>
-
-        <div className="relative sm:w-64">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search projects"
-            className="pl-9 pr-9"
-            aria-label="Search projects"
-          />
-          {search && (
-            <button
-              onClick={() => setSearch('')}
-              className="absolute right-0 top-0 grid h-10 w-9 place-items-center text-muted-foreground hover:text-foreground"
-              aria-label="Clear search"
-            >
-              <X className="size-3.5" />
-            </button>
-          )}
-        </div>
+    <div className="space-y-5">
+      <PageHeader title="Projetos" description={pagination ? count(pagination.total, 'projeto') : undefined} actions={newProject} />
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <Segments label="Situação" options={FILTERS} value={status} onChange={(v) => { setStatus(v); setPage(1); }} />
+        <SearchField value={search} onChange={setSearch} placeholder="Buscar projeto" className="lg:w-72" />
       </div>
 
       {error ? (
         <ErrorState title={error.title} message={error.message} onRetry={() => void load()} />
       ) : loading && items.length === 0 ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {Array.from({ length: 8 }, (_, i) => (
-            <ProjectCardSkeleton key={i} />
-          ))}
-        </div>
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }, (_, i) => <ProjectCardSkeleton key={i} />)}</div>
       ) : items.length === 0 ? (
-        isFiltered ? (
-          <EmptyState
-            icon={Search}
-            title="No matching projects"
-            description="Try a different search term or clear the filters."
-            action={
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setSearch('');
-                  setStatus('ALL');
-                }}
-              >
-                Clear filters
-              </Button>
-            }
-          />
+        filtered ? (
+          <EmptyState icon={Search} title="Nenhum projeto assim" description="Tente outra palavra ou limpe os filtros." action={<Button variant="outline" onClick={() => { setSearch(''); setStatus('ALL'); }}>Limpar filtros</Button>} />
         ) : (
-          <EmptyState
-            icon={FolderKanban}
-            title="No projects yet"
-            description="Create your first AI-powered clip from a long-form video."
-            action={
-              <Button asChild variant="gradient">
-                <Link href="/projects/new">
-                  <Plus className="size-4" />
-                  Create project
-                </Link>
-              </Button>
-            }
-          />
+          <EmptyState icon={FolderKanban} title="Nenhum projeto ainda" description="Envie um vídeo longo ou cole um link. Os clipes saem sozinhos." action={newProject} />
         )
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {items.map((project, i) => (
-              <BlurFade key={project.id} delay={Math.min(i, 8) * 0.04}>
-                <ProjectCard
-                  project={project}
-                  onDeleted={(id) => setItems((prev) => prev.filter((p) => p.id !== id))}
-                />
-              </BlurFade>
-            ))}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {items.map((p) => <ProjectCard key={p.id} project={p} onDeleted={(id) => setItems((prev) => prev.filter((x) => x.id !== id))} />)}
           </div>
-
           {pagination && pagination.totalPages > 1 && (
-            <div className="flex items-center justify-between border-t border-border pt-4">
-              <p className="text-sm text-muted-foreground">
-                Page {pagination.page} of {pagination.totalPages} · {pagination.total} projects
-              </p>
+            <div className="flex items-center justify-between gap-3 pt-2">
+              <p className="px-2 text-[13px] text-muted-foreground">Página {pagination.page} de {pagination.totalPages}</p>
               <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1 || loading}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={!pagination.hasMore || loading}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Next
-                </Button>
+                <Button variant="outline" size="sm" disabled={page <= 1 || loading} onClick={() => setPage((p) => p - 1)}>Anterior</Button>
+                <Button variant="outline" size="sm" disabled={!pagination.hasMore || loading} onClick={() => setPage((p) => p + 1)}>Próxima</Button>
               </div>
             </div>
           )}

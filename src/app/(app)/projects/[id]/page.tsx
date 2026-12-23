@@ -11,13 +11,13 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { id } = await params;
   const user = await requireUser().catch(() => null);
-  if (!user) return { title: 'Project' };
+  if (!user) return { title: 'Projeto' };
 
   const project = await prisma.project.findFirst({
     where: { id, userId: user.id },
     select: { name: true },
   });
-  return { title: project?.name ?? 'Project' };
+  return { title: project?.name ?? 'Projeto' };
 }
 
 export default async function ProjectPage({ params }: { params: Promise<{ id: string }> }) {

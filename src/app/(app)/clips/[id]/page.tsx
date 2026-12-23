@@ -11,13 +11,13 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { id } = await params;
   const user = await requireUser().catch(() => null);
-  if (!user) return { title: 'Edit clip' };
+  if (!user) return { title: 'Editar clipe' };
 
   const clip = await prisma.clip.findFirst({
     where: { id, project: { userId: user.id } },
     select: { title: true },
   });
-  return { title: clip ? `Editing ${clip.title}` : 'Edit clip' };
+  return { title: clip ? clip.title : 'Editar clipe' };
 }
 
 export default async function ClipEditorPage({ params }: { params: Promise<{ id: string }> }) {

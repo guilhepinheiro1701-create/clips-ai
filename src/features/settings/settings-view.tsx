@@ -1,545 +1,149 @@
 'use client';
 
 /**
- * Settings.
- *
- * Account details, the defaults used when creating a project, theme, and a
- * capability report that states exactly which providers are live — the same
- * information the demo-mode banner summarises, in full.
+ * Ajustes: the parts in a list on the left, the one chosen on the right. On
+ * a phone the list comes first and opens a part. The part is kept in the
+ * address (#social), so a link can point at one. Changes save as they are made.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import {
-  Check,
-  Cpu,
-  Database,
-  HardDrive,
-  LogOut,
-  Link2,
-  Radio,
-  Mic,
-  Monitor,
-  Moon,
-  Sparkles,
-  Sun,
-  User,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
-import { Switch } from '@/components/ui/switch';
-import { Skeleton } from '@/components/ui/skeleton';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { AudioWaveform, BellRing, ChevronLeft, Cookie, GraduationCap, LogOut, Plug, Send, Server, Trophy, UserRound, WandSparkles } from 'lucide-react';
+import { toast } from 'sonner';
+import { InlineError } from '@/components/common/error-state';
 import { PageHeader } from '@/components/common/page-header';
-import { ErrorState } from '@/components/common/error-state';
-import { useTheme, type Theme } from '@/components/theme-provider';
+import { Gem, Labelled, Panel, Row, Segments } from '@/components/glass';
+import { Choice, Toggle } from '@/components/glass/controls';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Skeleton } from '@/components/ui/skeleton';
 import { api, describeError } from '@/lib/client/api';
-import { useAsync } from '@/hooks/use-async';
 import { cn } from '@/lib/utils';
-import { LearningCard } from './learning-card';
-import { EngineCard } from './engine-card';
-import { CookiesCard } from './cookies-card';
-import { McpCard } from './mcp-card';
-import { SocialCard } from './social-card';
-import { PushCard } from './push-card';
-import type { Capabilities } from '@/types';
+import { LANGUAGE_OPTIONS } from '@/lib/words';
+import { EnginePane, McpPane, TastePane } from './ai';
+import { CookiesPane, PushPane, ServerPane } from './server';
+import { SocialPane } from './social';
+import { useSetting } from './use-setting';
+
+const PARTS = [
+  { id: 'account', name: 'Sua conta', detail: 'Nome e e-mail', icon: UserRound, hue: 285 },
+  { id: 'projects', name: 'Novos projetos', detail: 'O que já vem escolhido', icon: WandSparkles, hue: 165 },
+  { id: 'social', name: 'Redes sociais', detail: 'Contas para postar', icon: Send, hue: 252 },
+  { id: 'ai', name: 'IA', detail: 'Quem escolhe os clipes', icon: AudioWaveform, hue: 345 },
+  { id: 'mcp', name: 'Claude', detail: 'Conectar pelo MCP', icon: Plug, hue: 28 },
+  { id: 'push', name: 'Avisos no celular', detail: 'Posts, falhas e metas', icon: BellRing, hue: 78 },
+  { id: 'taste', name: 'Seu gosto', detail: 'O que as edições ensinaram', icon: GraduationCap, hue: 130 },
+  { id: 'cookies', name: 'Cookies do YouTube', detail: 'Quando o link é recusado', icon: Cookie, hue: 50 },
+  { id: 'server', name: 'Servidor', detail: 'O que está funcionando', icon: Server, hue: 210 },
+] as const;
+type Part = (typeof PARTS)[number]['id'];
 
 interface SettingsData {
-  settings: {
-    theme: string;
-    defaultLanguage: string;
-    defaultAspect: string;
-    defaultClipCount: string;
-    defaultDuration: string;
-    emailNotifications: boolean;
-    autoApplyBrandKit: boolean;
-    autoZoom: boolean;
-  };
-  account: {
-    id: string;
-    name: string;
-    email: string;
-    avatarColor: string;
-    createdAt: string;
-  };
-}
-
-interface CapabilitiesData {
-  capabilities: Capabilities;
-  limits: { maxUploadBytes: number | null; maxVideoDurationSec: number | null };
+  settings: { defaultLanguage: string; defaultAspect: string; defaultClipCount: string; defaultDuration: string; emailNotifications: boolean; autoApplyBrandKit: boolean; autoZoom: boolean };
+  account: { id: string; name: string; email: string; createdAt: string };
 }
 
 export function SettingsView({ canSignOut }: { canSignOut: boolean }) {
-  const router = useRouter();
-  const { theme, setTheme } = useTheme();
-
-  const [data, setData] = useState<SettingsData | null>(null);
-  const [caps, setCaps] = useState<CapabilitiesData | null>(null);
-  const [draft, setDraft] = useState<SettingsData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<{ title: string; message: string } | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setError(null);
-      const [settings, capabilities] = await Promise.all([
-        api.get<SettingsData>('/api/settings'),
-        api.get<CapabilitiesData>('/api/capabilities'),
-      ]);
-      setData(settings);
-      setDraft(settings);
-      setCaps(capabilities);
-    } catch (err) {
-      setError(describeError(err));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
+  const [part, setPart] = useState<Part | null>(null);
   useEffect(() => {
-    void load();
-  }, [load]);
-
-  const save = useAsync(
-    async () => {
-      if (!draft) return;
-      return api.patch<SettingsData>('/api/settings', {
-        name: draft.account.name,
-        defaultLanguage: draft.settings.defaultLanguage,
-        defaultAspect: draft.settings.defaultAspect,
-        defaultClipCount: draft.settings.defaultClipCount,
-        defaultDuration: draft.settings.defaultDuration,
-        emailNotifications: draft.settings.emailNotifications,
-        autoApplyBrandKit: draft.settings.autoApplyBrandKit,
-        autoZoom: draft.settings.autoZoom,
-      });
-    },
-    {
-      successMessage: 'Settings saved.',
-      onSuccess: (result) => {
-        const next = result as SettingsData | undefined;
-        if (next) {
-          setData(next);
-          setDraft(next);
-        }
-        // The shell shows the user's name — refresh the server components.
-        router.refresh();
-      },
-    },
-  );
-
-  const signOut = useAsync(
-    async () => {
-      await api.post('/api/auth/logout');
-    },
-    {
-      onSuccess: () => {
-        router.push('/login');
-        router.refresh();
-      },
-    },
-  );
-
-  if (loading) {
-    return (
-      <div className="mx-auto max-w-3xl space-y-6">
-        <Skeleton className="h-9 w-32" />
-        <Skeleton className="h-64 rounded-xl" />
-        <Skeleton className="h-64 rounded-xl" />
-      </div>
-    );
-  }
-
-  if (error || !draft || !data) {
-    return (
-      <div className="mx-auto max-w-3xl">
-        <ErrorState
-          title={error?.title ?? 'Could not load settings'}
-          message={error?.message ?? 'Try again in a moment.'}
-          onRetry={() => void load()}
-        />
-      </div>
-    );
-  }
-
-  const dirty = JSON.stringify(draft) !== JSON.stringify(data);
-
+    const read = () => setPart(PARTS.find((p) => p.id === window.location.hash.slice(1))?.id ?? null);
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
+  const shown = part ?? 'account';
+  const at = PARTS.find((p) => p.id === shown)!;
+  const go = (id: Part | null) => {
+    window.history.pushState(null, '', id ? `#${id}` : window.location.pathname);
+    setPart(id);
+    window.scrollTo({ top: 0 });
+  };
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      <PageHeader
-        title="Settings"
-        description="Your account, the defaults used for new projects, and what this server can currently do."
-        actions={
-          <Button variant="gradient" loading={save.pending} disabled={!dirty} onClick={() => void save.run()}>
-            <Check className="size-4" />
-            Save changes
-          </Button>
-        }
-      />
-
-      {/* Account */}
-      <Card>
-        <CardHeader className="pb-4">
-          <CardTitle className="flex items-center gap-2">
-            <User className="size-4" />
-            Account
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center gap-4">
-            <span
-              className="grid size-12 shrink-0 place-items-center rounded-full bg-foreground text-sm font-semibold text-background"
-              aria-hidden
-            >
-              {draft.account.name.split(' ').map((p) => p[0]).filter(Boolean).slice(0, 2).join('').toUpperCase()}
-            </span>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{draft.account.email}</p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Member since {new Date(draft.account.createdAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
-              </p>
-            </div>
+    <div className="space-y-6">
+      <div className={cn(part && 'max-lg:hidden')}><PageHeader title="Ajustes" /></div>
+      <div className="grid items-start gap-8 lg:grid-cols-[300px_minmax(0,720px)]">
+        <nav aria-label="Partes dos ajustes" className={cn('glass p-2.5 lg:sticky lg:top-6', part && 'max-lg:hidden')}>
+          {PARTS.map((p) => <Row key={p.id} onClick={() => go(p.id)} className={cn(p.id === shown && 'lg:bg-foreground/10')} lead={<Gem icon={p.icon} hue={p.hue} size={40} />} title={p.name} detail={p.detail} />)}
+          <Row href="/viewx" lead={<Gem icon={Trophy} hue={85} size={40} />} title="Viewx" detail="Conta, intervalo e custos" />
+        </nav>
+        <div className={cn('min-w-0 space-y-6', !part && 'max-lg:hidden')}>
+          <div className="flex items-center gap-2 lg:pl-1.5">
+            <Button size="icon" variant="ghost" className="lg:hidden" onClick={() => go(null)} aria-label="Voltar para os ajustes"><ChevronLeft /></Button>
+            <h2 className="text-[22px] font-semibold leading-7 tracking-[-0.02em]">{at.name}</h2>
           </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="account-name">Display name</Label>
-            <Input
-              id="account-name"
-              value={draft.account.name}
-              onChange={(e) => setDraft({ ...draft, account: { ...draft.account, name: e.target.value } })}
-              maxLength={80}
-            />
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Appearance */}
-      <Card>
-        <CardHeader className="pb-4">
-          <CardTitle>Appearance</CardTitle>
-          <CardDescription>Applies immediately and is remembered on this device.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-3 gap-2">
-            {([
-              { value: 'light', label: 'Light', icon: Sun },
-              { value: 'dark', label: 'Dark', icon: Moon },
-              { value: 'system', label: 'System', icon: Monitor },
-            ] as Array<{ value: Theme; label: string; icon: React.ComponentType<{ className?: string }> }>).map(
-              ({ value, label, icon: Icon }) => (
-                <button
-                  key={value}
-                  onClick={() => setTheme(value)}
-                  className={cn(
-                    'flex flex-col items-center gap-2 rounded-lg border p-3 transition-all',
-                    theme === value
-                      ? 'border-primary bg-primary/5 ring-1 ring-primary/25'
-                      : 'border-border hover:border-primary/40 hover:bg-accent/40',
-                  )}
-                  aria-pressed={theme === value}
-                >
-                  <Icon className="size-4" />
-                  <span className="text-xs font-medium">{label}</span>
-                </button>
-              ),
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Project defaults */}
-      <Card>
-        <CardHeader className="pb-4">
-          <CardTitle>New project defaults</CardTitle>
-          <CardDescription>Pre-filled every time you create a project.</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <SelectField
-              id="default-language"
-              label="Language"
-              value={draft.settings.defaultLanguage}
-              onChange={(v) => setDraft({ ...draft, settings: { ...draft.settings, defaultLanguage: v } })}
-              options={[
-                { value: 'auto', label: 'Detect automatically' },
-                { value: 'en', label: 'English' },
-                { value: 'pt', label: 'Portuguese' },
-                { value: 'es', label: 'Spanish' },
-                { value: 'fr', label: 'French' },
-                { value: 'de', label: 'German' },
-              ]}
-            />
-            <SelectField
-              id="default-aspect"
-              label="Aspect ratio"
-              value={draft.settings.defaultAspect}
-              onChange={(v) => setDraft({ ...draft, settings: { ...draft.settings, defaultAspect: v } })}
-              options={[
-                { value: '9:16', label: '9:16 — Shorts, Reels, TikTok' },
-                { value: '1:1', label: '1:1 — Square' },
-                { value: '16:9', label: '16:9 — Landscape' },
-              ]}
-            />
-            <SelectField
-              id="default-count"
-              label="Number of clips"
-              value={draft.settings.defaultClipCount}
-              onChange={(v) => setDraft({ ...draft, settings: { ...draft.settings, defaultClipCount: v } })}
-              options={[
-                { value: 'auto', label: 'Auto (scales with length)' },
-                { value: '3', label: '3 clips' },
-                { value: '5', label: '5 clips' },
-                { value: '10', label: '10 clips' },
-              ]}
-            />
-            <SelectField
-              id="default-duration"
-              label="Clip duration"
-              value={draft.settings.defaultDuration}
-              onChange={(v) => setDraft({ ...draft, settings: { ...draft.settings, defaultDuration: v } })}
-              options={[
-                { value: '15-30', label: '15–30 seconds' },
-                { value: '30-60', label: '30–60 seconds' },
-                { value: '60-90', label: '60–90 seconds' },
-              ]}
-            />
-          </div>
-
-          <ToggleRow
-            id="auto-brand"
-            label="Apply my brand kit automatically"
-            hint="New projects start with brand colours and watermark enabled."
-            checked={draft.settings.autoApplyBrandKit}
-            onChange={(v) => setDraft({ ...draft, settings: { ...draft.settings, autoApplyBrandKit: v } })}
-          />
-          <ToggleRow
-            id="auto-zoom"
-            label="Automatic zoom"
-            hint="Clips punch in when the speaker gets loud. Off turns it off for every clip, including ones already made; the editor's own zoom still works."
-            checked={draft.settings.autoZoom}
-            onChange={(v) => setDraft({ ...draft, settings: { ...draft.settings, autoZoom: v } })}
-          />
-          <ToggleRow
-            id="email-notify"
-            label="Email me when a job finishes"
-            hint="In-app notifications always appear in the bell menu."
-            checked={draft.settings.emailNotifications}
-            onChange={(v) => setDraft({ ...draft, settings: { ...draft.settings, emailNotifications: v } })}
-          />
-        </CardContent>
-      </Card>
-
-      <EngineCard />
-
-      <CookiesCard />
-
-      <McpCard />
-
-      <SocialCard />
-
-      <PushCard />
-
-      <LearningCard />
-
-      {/* Capabilities */}
-      {caps && (
-        <Card>
-          <CardHeader className="pb-4">
-            <CardTitle>Server capabilities</CardTitle>
-            <CardDescription>
-              What this deployment can actually do right now. Configure providers in{' '}
-              <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">.env</code>.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <CapabilityRow
-              icon={Cpu}
-              label="Media processing"
-              status={caps.capabilities.ffmpeg ? 'ok' : 'missing'}
-              value={caps.capabilities.ffmpegVersion?.replace('ffmpeg version ', '').split(' ')[0] ?? 'Not installed'}
-              detail={
-                caps.capabilities.ffmpeg
-                  ? caps.capabilities.videoEncoder && caps.capabilities.videoEncoder !== 'libx264'
-                    ? `ffmpeg is available. Clips are encoded on the graphics card (${caps.capabilities.videoEncoder}).`
-                    : 'ffmpeg is available. Clips are encoded on the CPU (libx264) — no working GPU encoder was found.'
-                  : 'Install ffmpeg or set FFMPEG_PATH. Without it, videos cannot be processed.'
-              }
-            />
-            <CapabilityRow
-              icon={Link2}
-              label="Link import (yt-dlp)"
-              status={caps.capabilities.ytdlp.version ? 'ok' : 'missing'}
-              value={caps.capabilities.ytdlp.version ?? 'Not found'}
-              detail={
-                caps.capabilities.ytdlp.version
-                  ? `Found via ${caps.capabilities.ytdlp.via}: ${caps.capabilities.ytdlp.command}`
-                  : `Looked in ${caps.capabilities.ytdlp.tried.join(', ')}. Installing it with pip or winget is picked up within seconds. If it lives somewhere else, set YTDLP_PATH in .env to its full path and restart ClipForge.`
-              }
-            />
-            {caps.capabilities.ytdlp.version && (
-              <CapabilityRow
-                icon={Radio}
-                label="Stream VODs"
-                status={caps.capabilities.ytdlp.impersonate === false ? 'demo' : 'ok'}
-                value={
-                  caps.capabilities.ytdlp.impersonate === false
-                    ? 'Twitch only'
-                    : caps.capabilities.ytdlp.impersonate
-                      ? 'Twitch and Kick'
-                      : 'Twitch'
-                }
-                detail={
-                  caps.capabilities.ytdlp.impersonate === false
-                    ? 'Kick turns away clients that do not look like a browser. Install yt-dlp with its curl-cffi extra — pip install -U "yt-dlp[default,curl-cffi]" — or use the standalone yt-dlp.exe, which includes it.'
-                    : 'Past broadcasts are read through yt-dlp: chat replay, a low-quality scan, then only the moments in full quality.'
-                }
-              />
-            )}
-            <CapabilityRow
-              icon={Mic}
-              label="Transcription"
-              status={caps.capabilities.transcriptionConfigured ? 'ok' : 'demo'}
-              value={caps.capabilities.transcriptionProvider}
-              detail={
-                caps.capabilities.transcriptionConfigured
-                  ? 'Real speech-to-text is configured.'
-                  : 'No key set — transcripts come from the audio silence map plus a demo script.'
-              }
-            />
-            <CapabilityRow
-              icon={Sparkles}
-              label="Content analysis"
-              status={caps.capabilities.aiConfigured ? 'ok' : 'demo'}
-              value={caps.capabilities.aiProvider}
-              detail={
-                caps.capabilities.aiConfigured
-                  ? (caps.capabilities.aiHealth ?? 'An LLM refines scoring and writes titles.')
-                  : // Say why: "no key" is wrong when Ollama is named but not running or not pulled.
-                    (caps.capabilities.reasons.find((r) => r.startsWith('Ollama')) ??
-                      'No LLM key set — the built-in deterministic scorer is used. Clips are still real and content-specific.')
-              }
-            />
-            <CapabilityRow
-              icon={HardDrive}
-              label="Storage"
-              status="ok"
-              value={caps.capabilities.storage}
-              detail={
-                caps.capabilities.storage === 'local'
-                  ? 'Files are stored on this server’s disk.'
-                  : 'Files are stored in your S3-compatible bucket.'
-              }
-            />
-            <CapabilityRow icon={Database} label="Database" status="ok" value="PostgreSQL" detail="Connected." />
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Danger zone. With SINGLE_USER there is no session to leave. */}
-      {canSignOut && (
-        <Card className="border-destructive/25">
-          <CardHeader className="pb-4">
-            <CardTitle>Session</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Button variant="outline" loading={signOut.pending} onClick={() => void signOut.run()}>
-              <LogOut className="size-4" />
-              Sign out
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-    </div>
-  );
-}
-
-function SelectField({
-  id,
-  label,
-  value,
-  onChange,
-  options,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  options: Array<{ value: string; label: string }>;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id}>{label}</Label>
-      <Select value={value} onValueChange={onChange}>
-        <SelectTrigger id={id}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
-              {o.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
-function ToggleRow({
-  id,
-  label,
-  hint,
-  checked,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  hint: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 rounded-lg border border-border p-3">
-      <div>
-        <Label htmlFor={id} className="cursor-pointer">
-          {label}
-        </Label>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{hint}</p>
-      </div>
-      <Switch id={id} checked={checked} onCheckedChange={onChange} />
-    </div>
-  );
-}
-
-function CapabilityRow({
-  icon: Icon,
-  label,
-  status,
-  value,
-  detail,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  status: 'ok' | 'demo' | 'missing';
-  value: string;
-  detail: string;
-}) {
-  return (
-    <div className="flex items-start gap-3 rounded-lg border border-border p-3">
-      <Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium">{label}</span>
-          <Badge variant={status === 'ok' ? 'success' : status === 'demo' ? 'warning' : 'destructive'}>
-            {status === 'ok' ? 'Live' : status === 'demo' ? 'Demo' : 'Unavailable'}
-          </Badge>
-          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">{value}</code>
+          {shown === 'account' && <Account canSignOut={canSignOut} />}
+          {shown === 'projects' && <Projects />}
+          {shown === 'social' && <SocialPane />}
+          {shown === 'ai' && <EnginePane />}
+          {shown === 'mcp' && <McpPane />}
+          {shown === 'push' && <PushPane />}
+          {shown === 'taste' && <TastePane />}
+          {shown === 'cookies' && <CookiesPane />}
+          {shown === 'server' && <ServerPane />}
         </div>
-        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{detail}</p>
       </div>
     </div>
+  );
+}
+
+function Account({ canSignOut }: { canSignOut: boolean }) {
+  const router = useRouter();
+  const { data, problem, busy, run } = useSetting<SettingsData>('/api/settings');
+  const [name, setName] = useState('');
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => setName(data?.account.name ?? ''), [data]);
+  if (problem) return <InlineError message={problem} />;
+  if (!data) return <Skeleton className="h-60 rounded-2xl" />;
+  const signOut = async () => {
+    setLeaving(true);
+    try {
+      await api.post('/api/auth/logout');
+      router.push('/login');
+      router.refresh();
+    } catch (err) {
+      toast.error(describeError(err).message);
+      setLeaving(false);
+    }
+  };
+  return (
+    <>
+      <Panel className="space-y-5">
+        <div>
+          <p className="truncate text-[17px] font-medium">{data.account.email}</p>
+          <p className="text-[13px] text-muted-foreground">Desde {new Date(data.account.createdAt).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}</p>
+        </div>
+        <form className="flex items-end gap-2.5" onSubmit={(e) => { e.preventDefault(); void run(() => api.patch<SettingsData>('/api/settings', { name: name.trim() }), 'Nome salvo').then((ok) => ok && router.refresh()); }}>
+          <Labelled label="Seu nome" htmlFor="account-name" className="flex-1"><Input id="account-name" value={name} maxLength={80} onChange={(e) => setName(e.target.value)} /></Labelled>
+          {name.trim() !== data.account.name && <Button type="submit" className="h-12" disabled={busy || !name.trim()}>Salvar</Button>}
+        </form>
+      </Panel>
+      {/* With SINGLE_USER there is no session to leave. */}
+      {canSignOut && <Button variant="outline" loading={leaving} onClick={() => void signOut()}><LogOut /> Sair da conta</Button>}
+    </>
+  );
+}
+
+function Projects() {
+  const { data, setData, problem, run } = useSetting<SettingsData>('/api/settings');
+  if (problem) return <InlineError message={problem} />;
+  if (!data) return <Skeleton className="h-96 rounded-2xl" />;
+  const s = data.settings;
+  const set = (change: Partial<SettingsData['settings']>) => {
+    setData({ ...data, settings: { ...s, ...change } });
+    void run(() => api.patch<SettingsData>('/api/settings', change)).then((ok) => !ok && setData(data));
+  };
+  return (
+    <>
+      <Panel className="space-y-5">
+        <Labelled label="Formato"><Segments small label="Formato" value={s.defaultAspect} onChange={(v) => set({ defaultAspect: v })} options={[{ value: '9:16', label: '9:16 vertical' }, { value: '1:1', label: '1:1' }, { value: '16:9', label: '16:9' }]} /></Labelled>
+        <Labelled label="Clipes por vídeo"><Segments small label="Clipes por vídeo" value={s.defaultClipCount} onChange={(v) => set({ defaultClipCount: v })} options={[{ value: 'auto', label: 'Automático' }, { value: '3', label: '3' }, { value: '5', label: '5' }, { value: '10', label: '10' }]} /></Labelled>
+        <Labelled label="Duração"><Segments small label="Duração" value={s.defaultDuration} onChange={(v) => set({ defaultDuration: v })} options={[{ value: '15-30', label: '15 a 30 s' }, { value: '30-60', label: '30 a 60 s' }, { value: '60-90', label: '60 a 90 s' }]} /></Labelled>
+        <Labelled label="Idioma falado" htmlFor="default-language"><Choice id="default-language" value={s.defaultLanguage} onChange={(v) => set({ defaultLanguage: v })} options={LANGUAGE_OPTIONS} /></Labelled>
+      </Panel>
+      <Panel className="space-y-2">
+        <Toggle title="Usar minha marca" detail="Cores e marca d’água já ligadas nos novos projetos" checked={s.autoApplyBrandKit} onChange={(v) => set({ autoApplyBrandKit: v })} />
+        <Toggle title="Zoom automático" detail="Aproxima quando a voz sobe. Desligar vale para todos os clipes, até os prontos; o zoom do editor continua" checked={s.autoZoom} onChange={(v) => set({ autoZoom: v })} />
+        <Toggle title="E-mail quando terminar" detail="Os avisos no sino aparecem sempre" checked={s.emailNotifications} onChange={(v) => set({ emailNotifications: v })} />
+      </Panel>
+    </>
   );
 }

@@ -18,6 +18,7 @@ import { Progress } from '@/components/ui/progress';
 import { Spinner } from '@/components/ui/spinner';
 import { api, describeError } from '@/lib/client/api';
 import { useJob } from '@/hooks/use-job';
+import { stepWord } from '@/lib/words';
 import { formatStreamTime } from '@/vod/clock';
 import type { VodSection } from '@/vod/types';
 
@@ -50,10 +51,10 @@ export function StreamReach({
     onComplete: (finished) => {
       setJobId(null);
       if (finished.status === 'COMPLETED') {
-        toast.success('Clip extended', { description: 'That part of the stream is now in the editor.' });
+        toast.success('Clipe esticado', { description: 'Essa parte da live já está no editor.' });
         onFetched();
       } else if (finished.status === 'FAILED') {
-        toast.error('Could not fetch that part of the stream', { description: finished.errorMessage ?? undefined });
+        toast.error('Não deu para buscar essa parte da live', { description: finished.errorMessage ?? undefined });
       }
     },
   });
@@ -96,49 +97,24 @@ export function StreamReach({
   // times are already in the timeline's readout above.
   return (
     <div
-      className="flex min-h-9 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-dashed border-border px-2 py-1"
-      title={`On the stream at ${formatStreamTime(clipVodStart)} – ${formatStreamTime(clipVodEnd)}. Drag the handles to trim; these buttons reach past what was downloaded, fetching more of the stream when needed.`}
+      className="well flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1"
+      title={`Na live, de ${formatStreamTime(clipVodStart)} a ${formatStreamTime(clipVodEnd)}. Arraste as pontas para aparar; estes botões passam do que foi baixado e buscam mais da live quando precisa.`}
     >
-      <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Radio className="size-3.5 shrink-0" aria-hidden />
-        <span className="sr-only sm:not-sr-only 2xl:inline">Extend</span>
-      </span>
+      <span className="inline-flex items-center gap-2 text-[13px] text-muted-foreground"><Radio className="size-4 shrink-0" aria-hidden /> <span className="sr-only sm:not-sr-only">Esticar</span></span>
       {running ? (
-        <div className="flex min-w-40 flex-1 items-center gap-2 text-xs text-muted-foreground">
-          <Spinner className="size-3.5" />
-          <span className="shrink-0">{step?.label ?? 'Starting…'}</span>
+        <div className="flex min-w-40 flex-1 items-center gap-2.5 text-[13px] text-muted-foreground">
+          <Spinner className="size-4" />
+          <span className="shrink-0">{step ? stepWord(step) : 'Começando'}</span>
           <Progress value={job?.progress ?? 0} className="h-1 flex-1" />
         </div>
       ) : (
         <div className="flex flex-1 flex-wrap items-center justify-end gap-0.5">
           {STEPS.map((s) => (
-            <Button
-              key={`b${s}`}
-              variant="ghost"
-              size="sm"
-              className="h-7 gap-0.5 px-1 text-xs"
-              disabled={atStreamStart}
-              onClick={() => void extend(s, 0)}
-              aria-label={`Start ${s} seconds earlier`}
-            >
-              <ChevronsLeft className="size-3" />
-              {s}s
-            </Button>
+            <Button key={`b${s}`} variant="ghost" size="sm" className="h-8 gap-0.5 px-1.5" disabled={atStreamStart} onClick={() => void extend(s, 0)} aria-label={`Começar ${s} segundos antes`}><ChevronsLeft /> {s}s</Button>
           ))}
           <span className="mx-0.5 h-4 w-px bg-border" aria-hidden />
           {STEPS.map((s) => (
-            <Button
-              key={`a${s}`}
-              variant="ghost"
-              size="sm"
-              className="h-7 gap-0.5 px-1 text-xs"
-              disabled={atStreamEnd}
-              onClick={() => void extend(0, s)}
-              aria-label={`End ${s} seconds later`}
-            >
-              {s}s
-              <ChevronsRight className="size-3" />
-            </Button>
+            <Button key={`a${s}`} variant="ghost" size="sm" className="h-8 gap-0.5 px-1.5" disabled={atStreamEnd} onClick={() => void extend(0, s)} aria-label={`Terminar ${s} segundos depois`}>{s}s <ChevronsRight /></Button>
           ))}
         </div>
       )}

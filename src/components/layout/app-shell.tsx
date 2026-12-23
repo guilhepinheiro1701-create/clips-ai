@@ -1,38 +1,37 @@
 'use client';
 
 /**
- * The application chrome.
+ * The room every page is in: the wallpaper with its one light, and the way
+ * between places.
  *
- * Desktop gets a persistent sidebar; below `lg` it collapses into a drawer, and
- * the top bar gains the trigger. The drawer closes on navigation, on Escape and
- * on backdrop click, and it locks body scroll while open.
+ * A wide screen keeps a sidebar: search, the places, and the latest projects
+ * as a list of conversations would look. A narrow one gets the phone app's
+ * dock and a sheet with everything else. Inside the phone app ("embedded")
+ * there is only the room: the app brings its own bar and Back.
  */
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { LogOut, Menu, Plus, User as UserIcon } from 'lucide-react';
+import { LogOut, Menu, Plus, Search } from 'lucide-react';
 import { motion } from 'motion/react';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Pip, Poster, Ring } from '@/components/glass';
+import { lit, projectHue, useRouteLight } from '@/components/glass/light';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import { Kbd } from '@/components/ui/kbd';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
-import { AnimatedThemeToggler } from '@/components/magicui/animated-theme-toggler';
-import { Logo } from './logo';
-import { CommandPalette, CommandPaletteTrigger } from './command-palette';
-import { PageCommandsProvider } from './page-commands';
-import { SidebarNav } from './sidebar-nav';
-import { NotificationBell } from './notification-bell';
-import { DemoModeBanner } from './demo-mode-banner';
-import { useTheme } from '@/components/theme-provider';
 import { api } from '@/lib/client/api';
+import { localFileUrl } from '@/lib/client/media';
+import { cn, formatRelativeTime } from '@/lib/utils';
 import type { Capabilities } from '@/types';
+import type { ProjectCardData } from '@/features/projects/project-card';
+import { CommandPalette } from './command-palette';
+import { DemoModeBanner } from './demo-mode-banner';
+import { Logo } from './logo';
+import { Room } from './room';
+import { NAV_ITEMS, activeHref } from './navigation';
+import { NotificationBell } from './notification-bell';
+import { PageCommandsProvider } from './page-commands';
+import { useShellData } from './use-shell-data';
 
 export interface ShellUser {
   id: string;
@@ -52,23 +51,21 @@ export function AppShell({
   capabilities: Capabilities;
   /** False with SINGLE_USER: there is no session to leave. */
   canSignOut: boolean;
-  /** Inside the phone app: no header, sidebar or command palette of our own. */
+  /** Inside the phone app: no navigation of our own. */
   embedded?: boolean;
   children: React.ReactNode;
 }) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const pathname = usePathname();
-  const isEditor = (pathname ?? '').startsWith('/clips/');
+  const pathname = usePathname() ?? '';
   const router = useRouter();
-  const { resolvedTheme, setTheme } = useTheme();
-
+  const [menuOpen, setMenuOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const { projects, waiting } = useShellData(!embedded);
+  const isEditor = pathname.startsWith('/clips/');
+  const current = activeHref(pathname);
+  const docked = NAV_ITEMS.some((i) => i.dock && i.href === pathname);
 
-  // Close the drawer whenever the route changes. Escape, focus trapping and the
-  // scroll lock come with the Sheet.
-  useEffect(() => {
-    setDrawerOpen(false);
-  }, [pathname]);
+  useRouteLight(pathname);
+  useEffect(() => setMenuOpen(false), [pathname]);
 
   const signOut = useCallback(async () => {
     await api.post('/api/auth/logout').catch(() => {});
@@ -76,147 +73,178 @@ export function AppShell({
     router.refresh();
   }, [router]);
 
-  const initials = user.name
-    .split(' ')
-    .map((p) => p[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+  const search = (
+    <button
+      type="button"
+      onClick={() => {
+        setMenuOpen(false);
+        setPaletteOpen(true);
+      }}
+      className="press flex h-11 w-full items-center gap-2.5 rounded-full bg-foreground/[0.06] px-4 text-[15px] text-foreground/55 hover:bg-foreground/10 hover:text-foreground"
+    >
+      <Search className="size-[18px]" />
+      <span className="flex-1 text-left">Buscar</span>
+      <Kbd className="hidden lg:inline-flex">⌘K</Kbd>
+    </button>
+  );
 
-  const sidebar = (
-    <div className="flex h-full flex-col gap-6 p-4">
-      <div className="flex items-center justify-between px-1">
-        <Link href="/dashboard" className="rounded-md focus-visible:ring-2 focus-visible:ring-ring">
-          <Logo />
-        </Link>
+  const places = (
+    <>
+      <nav aria-label="Principal" className="space-y-5">
+        {(['main', 'library', 'tools'] as const).map((section) => (
+          <div key={section} className="space-y-0.5">
+            {NAV_ITEMS.filter((i) => i.section === section).map((item) => {
+              const on = current === item.href;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={on ? 'page' : undefined}
+                  className={cn(
+                    'press relative flex h-10 items-center gap-3 rounded-lg px-3 text-[15px] font-medium',
+                    on ? 'text-tint' : 'text-foreground/70 hover:bg-foreground/[0.06] hover:text-foreground',
+                  )}
+                >
+                  {on && <motion.span layoutId="place" className="absolute inset-0 rounded-lg bg-primary/15" transition={{ type: 'spring', bounce: 0.12, duration: 0.45 }} aria-hidden />}
+                  <item.icon className="relative size-5 shrink-0" />
+                  <span className="relative flex-1 truncate">{item.label}</span>
+                  {item.href === '/review' && waiting > 0 && (
+                    <span className="relative rounded-full bg-primary px-2 text-[12px] font-semibold leading-5 tabular-nums text-primary-foreground" aria-label={`${waiting} para revisar`}>
+                      {waiting}
+                    </span>
+                  )}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+      {projects.length > 0 && (
+        <div className="mt-6">
+          <p className="px-3 pb-1.5 text-[13px] font-medium text-foreground/50">Projetos recentes</p>
+          <ul className="space-y-0.5">
+            {projects.map((p) => (
+              <li key={p.id}>
+                <ProjectLink project={p} active={pathname === `/projects/${p.id}`} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div className="mt-6 flex items-center gap-2 px-3 pb-2 text-[13px] text-foreground/50">
+        <span className="min-w-0 flex-1 truncate" title={user.email}>{user.name}</span>
+        {canSignOut && (
+          <Button variant="ghost" size="sm" onClick={() => void signOut()}>
+            <LogOut className="size-4" /> Sair
+          </Button>
+        )}
       </div>
-
-      <Button
-        onClick={() => {
-          setDrawerOpen(false);
-          router.push('/projects/new');
-        }}
-        className="w-full justify-start"
-      >
-        <Plus className="size-4" />
-        Create new project
-      </Button>
-
-      <div className="-mx-1 flex-1 overflow-y-auto px-1">
-        <SidebarNav onNavigate={() => setDrawerOpen(false)} />
-      </div>
-
-    </div>
+    </>
   );
 
   return (
     <PageCommandsProvider>
-    <div className="min-h-dvh bg-background">
-      {/* Desktop sidebar */}
-      {!embedded && <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-border bg-surface lg:block">
-        {sidebar}
-      </aside>}
+      <Room />
 
-      {/* Mobile drawer */}
-      <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-        <SheetContent side="left" className="w-[17rem] border-r border-border bg-surface p-0 sm:max-w-[17rem]">
-          <SheetTitle className="sr-only">Navigation</SheetTitle>
-          {sidebar}
-        </SheetContent>
-      </Sheet>
-
-      <div className={embedded ? undefined : 'lg:pl-64'}>
-        {!embedded && <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-border bg-background/85 px-4 backdrop-blur-md sm:px-6">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="lg:hidden"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open menu"
-          >
-            <Menu className="size-4" />
-          </Button>
-
-          <Link href="/dashboard" className="lg:hidden">
-            <Logo showWordmark={false} />
-          </Link>
-
-          <div className="flex flex-1 justify-center md:justify-start">
-            <CommandPaletteTrigger onOpen={() => setPaletteOpen(true)} />
+      {!embedded && (
+        <aside className="fixed inset-y-0 left-0 z-30 hidden w-[280px] flex-col bg-black/20 shadow-[inset_-1px_0_0_rgb(255_255_255/0.055)] lg:flex">
+          <div className="flex items-center gap-1 px-4 pb-3 pt-5">
+            <Link href="/dashboard" aria-label="ClipForge, início" className="min-w-0 flex-1 rounded-lg">
+              <Logo />
+            </Link>
+            <NotificationBell />
+            <Button asChild variant="ghost" size="icon" aria-label="Novo projeto">
+              <Link href="/projects/new"><Plus /></Link>
+            </Button>
           </div>
+          <div className="px-3 pb-4">{search}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 [mask-image:linear-gradient(transparent,black_10px,black_calc(100%-28px),transparent)]">{places}</div>
+        </aside>
+      )}
 
-          <AnimatedThemeToggler
-            theme={resolvedTheme}
-            onThemeChange={setTheme}
-            aria-label={`Switch to ${resolvedTheme === 'dark' ? 'light' : 'dark'} theme`}
-            className="grid size-9 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground [&_svg]:size-4"
-          />
+      {!embedded && (
+        <Sheet open={menuOpen} onOpenChange={setMenuOpen}>
+          <SheetContent side="left" className="w-[min(21rem,88vw)] gap-0 overflow-y-auto rounded-r-3xl p-3 pt-5">
+            <SheetTitle className="mb-4 px-1"><Logo /></SheetTitle>
+            <div className="pb-4">{search}</div>
+            {places}
+          </SheetContent>
+        </Sheet>
+      )}
 
-          <NotificationBell />
+      <div className={cn(!embedded && 'lg:pl-[280px]')}>
+        {!embedded && (
+          <header className="flex items-center gap-1 px-4 pt-[calc(env(safe-area-inset-top)+12px)] lg:hidden">
+            <Link href="/dashboard" aria-label="ClipForge, início" className="mr-auto rounded-full">
+              <Pip size={38} />
+            </Link>
+            <Button variant="ghost" size="icon" onClick={() => setPaletteOpen(true)} aria-label="Buscar"><Search /></Button>
+            <NotificationBell />
+            <Button variant="ghost" size="icon" onClick={() => setMenuOpen(true)} aria-label="Abrir o menu"><Menu /></Button>
+          </header>
+        )}
 
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                className="rounded-full ring-offset-background transition-shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                aria-label="Account menu"
-              >
-                <Avatar className="size-8 ring-1 ring-border">
-                  <AvatarFallback className="bg-foreground text-xs font-semibold text-background">
-                    {initials || <UserIcon className="size-4" />}
-                  </AvatarFallback>
-                </Avatar>
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuLabel className="font-normal">
-                <p className="truncate text-sm font-medium text-foreground">{user.name}</p>
-                <p className="truncate text-xs text-muted-foreground">{user.email}</p>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem asChild>
-                <Link href="/settings">
-                  <UserIcon />
-                  Settings
-                </Link>
-              </DropdownMenuItem>
-              {canSignOut && (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem destructive onSelect={() => void signOut()}>
-                    <LogOut />
-                    Sign out
-                  </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </header>}
-
-        <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onSignOut={canSignOut ? () => void signOut() : undefined} />
-
-        {/* One container for every page, so content lines up from screen to
-            screen instead of each page choosing its own width and gutter. */}
-        <main className={embedded ? 'min-h-dvh px-3 py-4' : 'min-h-[calc(100dvh-3.5rem)] px-4 py-6 sm:px-6 lg:px-8'}>
-          <div className="mx-auto w-full max-w-[88rem]">
-            {/* Not in the editor: it is a workspace where every row of pixels
-                is doing something, and a standing advisory pushes the timeline
-                off the bottom of the screen. It is on every other page. */}
-            {!isEditor && <DemoModeBanner capabilities={capabilities} />}
-            {/* A short fade-and-rise between pages, keyed on the route so it
-                plays on navigation and nowhere else. */}
-            <motion.div
-              key={pathname}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-            >
-              {children}
-            </motion.div>
-          </div>
+        <main className={cn('mx-auto w-full', embedded ? 'min-h-dvh px-3 py-4' : 'min-h-dvh max-w-[92rem] px-4 pb-32 pt-4 sm:px-6 lg:px-10 lg:pb-16 lg:pt-8')}>
+          {/* Not in the editor, a workspace where every row of pixels is doing something. */}
+          {!isEditor && <DemoModeBanner capabilities={capabilities} />}
+          <motion.div key={pathname} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', bounce: 0, duration: 0.5 }}>
+            {children}
+          </motion.div>
         </main>
       </div>
-    </div>
+
+      {!embedded && docked && <Dock current={pathname} waiting={waiting} />}
+
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onSignOut={canSignOut ? () => void signOut() : undefined} />
     </PageCommandsProvider>
+  );
+}
+
+function ProjectLink({ project: p, active }: { project: ProjectCardData; active: boolean }) {
+  const busy = p.status === 'PROCESSING' && p.job;
+  return (
+    <Link
+      href={`/projects/${p.id}`}
+      aria-current={active ? 'page' : undefined}
+      style={lit(projectHue(p.id))}
+      className={cn('press flex items-center gap-3 rounded-lg px-2.5 py-2', active ? 'bg-primary/15' : 'hover:bg-foreground/[0.06]')}
+    >
+      {busy ? (
+        <Ring value={p.job!.progress / 100} size={36} width={3.5}><span className="text-[10px]">{Math.round(p.job!.progress)}</span></Ring>
+      ) : (
+        <Poster src={p.video?.posterKey ? localFileUrl(p.video.posterKey) : null} className="size-9 rounded-[10px]" />
+      )}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium leading-5">{p.name}</span>
+        <span className="block truncate text-[12px] leading-4 text-foreground/50">
+          {p.status === 'FAILED' ? 'Falhou' : busy ? 'Processando' : `${p.clipCount} ${p.clipCount === 1 ? 'clipe' : 'clipes'}`} · {formatRelativeTime(p.updatedAt)}
+        </span>
+      </span>
+    </Link>
+  );
+}
+
+function Dock({ current, waiting }: { current: string; waiting: number }) {
+  return (
+    <nav aria-label="Lugares" className="glass-float fixed bottom-[calc(env(safe-area-inset-bottom)+12px)] left-1/2 z-40 flex -translate-x-1/2 gap-0.5 rounded-full p-1.5 lg:hidden">
+      {NAV_ITEMS.filter((i) => i.dock).map((item) => {
+        const on = item.href === current;
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-current={on ? 'page' : undefined}
+            aria-label={item.href === '/review' && waiting > 0 ? `${item.label}, ${waiting} para revisar` : item.label}
+            className={cn('press relative flex h-[54px] min-w-[46px] items-center justify-center rounded-full px-3 transition-colors', on ? 'bg-primary/15 px-4 text-tint' : 'text-foreground/70')}
+          >
+            <span className="relative">
+              <item.icon className="size-[23px]" />
+              {item.href === '/review' && waiting > 0 && <span className="absolute -right-1 -top-0.5 size-2.5 rounded-full bg-primary" aria-hidden />}
+            </span>
+            {on && <span className="ml-2 text-[15px] font-medium">{item.label}</span>}
+          </Link>
+        );
+      })}
+    </nav>
   );
 }

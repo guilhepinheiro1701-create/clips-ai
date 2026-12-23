@@ -46,7 +46,7 @@ were removed on purpose.
 ## Stack
 
 - Next.js 15 (App Router), React 19, TypeScript, Tailwind + shadcn/ui
-  (black and white design).
+  (dark glass over one coloured light; history item 30).
 - Prisma 6 + PostgreSQL. The schema is applied with `prisma db push`, and
   there are no migration files. `update.bat`/`update.sh` push the schema
   when `prisma/` changes, never with `--accept-data-loss`.
@@ -84,7 +84,7 @@ were removed on purpose.
 | Project page (clip grid, sort/filter, montages) | `src/features/projects/*` |
 | Montage, timeline XML | `src/video/montage.ts`, `src/services/montage.ts`, `src/lib/xmeml.ts` |
 | Setup and update scripts (Windows `.bat` + `.mjs`) | `scripts/`, `setup*.bat`, `update.*` |
-| Social posting (YouTube, TikTok, Instagram; Postar page, Settings card, MCP tools) | `src/social/*`, `src/app/api/social/*`, `src/features/post/*`, `src/features/settings/social-card.tsx`, `docs/SOCIAL_POSTING.md` |
+| Social posting (YouTube, TikTok, Instagram; Postar page, Settings card, MCP tools) | `src/social/*`, `src/app/api/social/*`, `src/features/post/*`, `src/features/settings/social.tsx`, `docs/SOCIAL_POSTING.md` |
 | Viewx championships scraper (account, leaderboards, forecasts; Ranking tab, MCP `viewx_*`) | `src/viewx/*`, `src/lib/viewx/*`, `src/app/api/viewx/*`, `src/app/api/settings/viewx`, `android/.../ui/Ranking.kt` |
 | Android app (Kotlin, Compose) | `android/` (its own README) |
 
@@ -828,6 +828,39 @@ measurements; this is what an agent needs on top of it.
       `query_youtube_analytics`. They call `/api/analytics/*`.
     - `next.config.mjs` ignores every module `instrumentation.ts` imports in
       the non-Node bundles; one left out makes `next dev` answer 500.
+
+30. The website rewritten in the phone app's design (server 1.16.0), asked by
+    the owner: "porte esse mesmo estilo de UI/UX do app Mobile para o site da
+    Web". Pages, features, components and CSS were written again; API routes,
+    services, workers, `src/lib`, `src/video` and MCP were kept. Umbrel's
+    Murmur is the visual inspiration only: no code of it and no characters.
+    - **The look:** night `#0B0B0C`, one coloured light from the top, dark
+      only, Portuguese only. Each place has its hue (`src/components/glass/
+      hues.ts`); colours come from `--hue` in OKLCH, so `text-tint`,
+      `bg-primary` and `Gem` follow it. Tokens are in `globals.css` and
+      `tailwind.config.ts`. Panes: `glass`, `glass-float` (what floats),
+      `well` (a pane inside one). Group names stand outside the pane.
+    - **Pieces:** `src/components/glass` (`Panel`, `Segments`, `Chip`, `Row`,
+      `Cell`, `Gem`, `Pip`, `Ring`, `Status`, `Poster`…), `glass/controls`
+      (`Slide`, `Toggle`, `Choice`, `Colour`, `Tile`), `glass/charts`. Use
+      them before writing new markup. `src/components/ui` keeps only the
+      Radix wrappers still in use; magicui and smoothui are gone.
+    - **Words:** `src/lib/words.ts` turns the scorer's, playbook's and
+      steps' English names into Portuguese. Shared code keeps the English.
+    - **Shell:** sidebar from `lg` up, the app's dock and a sheet below it,
+      and nothing at all inside the phone app (user agent `ClipForgeApp/`),
+      which brings its own bar and Back.
+    - **Editor:** stage and timeline on the left, one inspector with seven
+      tabs on the right; from `xl` up the height is the window's and only
+      the inspector scrolls (`--stage-height` sets the preview). All state
+      and logic were kept, and so was the drawing in `caption-overlay.tsx`,
+      `design-stage.tsx` and `clip-preview.tsx` (preview equals export).
+      `.stage-type` undoes the site's type settings around a preview.
+    - Building with `SINGLE_USER=true` in the environment prerenders `/` and
+      `/login` as redirects; run without it, that build loops. The Docker
+      build does not set it. Look at `/` without it too: a server page must
+      import `Gem` from `glass/pip` (the index is a client module and icons
+      cannot be passed into one).
 
 ## Open items (in rough order of value)
 

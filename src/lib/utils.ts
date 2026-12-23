@@ -50,20 +50,20 @@ export function formatRelativeTime(date: Date | string | number): string {
   const hour = 60 * min;
   const day = 24 * hour;
 
-  if (abs < min) return 'just now';
+  if (abs < min) return 'agora';
   if (abs < hour) {
     const v = Math.round(abs / min);
-    return diff > 0 ? `${v}m ago` : `in ${v}m`;
+    return diff > 0 ? `há ${v} min` : `em ${v} min`;
   }
   if (abs < day) {
     const v = Math.round(abs / hour);
-    return diff > 0 ? `${v}h ago` : `in ${v}h`;
+    return diff > 0 ? `há ${v} h` : `em ${v} h`;
   }
   if (abs < 7 * day) {
     const v = Math.round(abs / day);
-    return diff > 0 ? `${v}d ago` : `in ${v}d`;
+    return diff > 0 ? `há ${v} ${v === 1 ? 'dia' : 'dias'}` : `em ${v} ${v === 1 ? 'dia' : 'dias'}`;
   }
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  return d.toLocaleDateString('pt-BR', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 export function formatNumber(n: number): string {

@@ -1,107 +1,40 @@
 'use client';
 
-/**
- * Why this clip was chosen.
- *
- * The same numbers the scorer produced, presented so the user can judge the
- * recommendation rather than take it on faith.
- */
-import { ScoreRing } from '@/features/projects/score-ring';
-import { Badge } from '@/components/ui/badge';
+/** Why this clip was chosen: the scorer's own numbers, to be judged rather than trusted. */
 import { EmptyState } from '@/components/common/empty-state';
-import { SCORE_FACTORS, SCORE_FACTOR_LABELS, STREAM_SCORE_FACTORS, factorLabel, type ScoreBreakdown, type ScoreFactor } from '@/types';
-import { AnimatedNumber } from '@/components/ui/animated-number';
-import { cn } from '@/lib/utils';
+import { Panel } from '@/components/glass';
 import { MomentKindExplainer } from '@/features/projects/moment-guide';
+import { ScoreRing } from '@/features/projects/score-ring';
+import { factorWord, highlightWord } from '@/lib/words';
+import { SCORE_FACTORS, STREAM_SCORE_FACTORS, type ScoreBreakdown } from '@/types';
 
 export function ScorePanel({ score, reason, kind }: { score: ScoreBreakdown | null; reason: string; kind?: string | null }) {
-  if (!score) {
-    return (
-      <EmptyState
-        title="Not scored"
-        description="This clip was created manually, so it has no analysis score."
-        className="py-10"
-      />
-    );
-  }
-
-  const streamFactors = STREAM_SCORE_FACTORS.filter((f) => typeof score.factors[f] === 'number').map((factor) => ({
-    factor: factor as string,
-    label: factorLabel(factor),
-    value: score.factors[factor] ?? 0,
-    weight: 1,
-  }));
+  if (!score) return <Panel><EmptyState title="Sem nota" description="Este clipe foi criado à mão." className="py-10" /></Panel>;
   const factors = [
-    ...streamFactors,
-    ...SCORE_FACTORS.map((factor) => ({
-      factor: factor as string,
-      label: SCORE_FACTOR_LABELS[factor],
-      value: score.factors[factor] ?? 0,
-      weight: score.weights[factor] ?? 1,
-    })),
+    ...STREAM_SCORE_FACTORS.filter((f) => typeof score.factors[f] === 'number').map((f) => ({ key: f as string, value: score.factors[f] ?? 0, weight: 1 })),
+    ...SCORE_FACTORS.map((f) => ({ key: f as string, value: score.factors[f] ?? 0, weight: score.weights[f] ?? 1 })),
   ].sort((a, b) => b.value * b.weight - a.value * a.weight);
-
   return (
-    <div className="space-y-5">
-      <div className="flex items-center gap-4">
-        <ScoreRing score={score.total} size={64} strokeWidth={5} />
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">Virality score</p>
-          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">{reason}</p>
+    <>
+      <Panel title="Nota" className="space-y-4">
+        <div className="flex items-center gap-4">
+          <ScoreRing score={score.total} size={64} strokeWidth={5} />
+          <p className="min-w-0 text-[15px] leading-[21px] text-foreground/85">{reason}</p>
         </div>
-      </div>
-
-      <MomentKindExplainer kind={kind} />
-
-      {score.highlights.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {score.highlights.map((highlight) => (
-            <Badge key={highlight} variant="secondary">
-              {highlight}
-            </Badge>
-          ))}
-        </div>
-      )}
-
-      <div className="space-y-2.5">
-        <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          Signal breakdown
-        </p>
-
-        {factors.map(({ factor, label, value, weight }) => (
-          <FactorBar key={factor} label={label} value={value} weight={weight} />
+        {score.highlights.length > 0 && <div className="flex flex-wrap gap-1.5">{score.highlights.map((h) => <span key={h} className="rounded-full bg-foreground/[0.08] px-3 py-1 text-[13px] leading-[18px]">{highlightWord(h)}</span>)}</div>}
+        <MomentKindExplainer kind={kind} />
+      </Panel>
+      <Panel title="O que contou" className="space-y-4">
+        {factors.map((f) => (
+          <div key={f.key} className="space-y-2">
+            <p className="flex items-baseline justify-between gap-3 text-[15px] leading-[21px]">
+              <span>{factorWord(f.key)}</span>
+              <span className="tabular-nums text-muted-foreground">{f.weight !== 1 && <span className="mr-2 text-[13px] text-foreground/45">peso {f.weight.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}</span>}{Math.round(f.value * 100)}</span>
+            </p>
+            <div className="h-1.5 overflow-hidden rounded-full bg-foreground/10"><div className="h-full rounded-full bg-primary" style={{ width: `${Math.round(f.value * 100)}%`, opacity: 0.45 + 0.55 * f.value }} /></div>
+          </div>
         ))}
-      </div>
-
-      <p className="border-t border-border pt-3 text-[11px] leading-relaxed text-muted-foreground">
-        Each signal is scored 0–1 and combined using the weights set when the project ran. Bar length shows
-        the raw signal; the multiplier shows how much it counted.
-      </p>
-    </div>
-  );
-}
-
-function FactorBar({ label, value, weight }: { label: string; value: number; weight: number }) {
-  const pct = Math.round(value * 100);
-  const tone = value >= 0.7 ? 'bg-success' : value >= 0.45 ? 'bg-primary' : value >= 0.25 ? 'bg-warning' : 'bg-muted-foreground/50';
-
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-muted-foreground">{label}</span>
-        <span className="flex items-center gap-1.5">
-          {weight !== 1 && (
-            <span className="text-[10px] tabular text-muted-foreground/70">×{weight.toFixed(1)}</span>
-          )}
-          <AnimatedNumber value={pct} countUp className="font-medium" />
-        </span>
-      </div>
-      <div className="h-1 overflow-hidden rounded-full bg-muted">
-        <div
-          className={cn('h-full rounded-full transition-[width] duration-500', tone)}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-    </div>
+      </Panel>
+    </>
   );
 }

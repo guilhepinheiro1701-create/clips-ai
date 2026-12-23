@@ -3,15 +3,15 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 const alertVariants = cva(
-  'relative w-full rounded-lg border px-4 py-3 text-sm [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-3.5 [&>svg]:size-4 [&>svg~*]:pl-7',
+  'relative w-full rounded-xl px-4 py-3 text-[15px] leading-[21px] [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-3.5 [&>svg]:size-4 [&>svg~*]:pl-7',
   {
     variants: {
       variant: {
-        default: 'bg-card text-card-foreground border-border [&>svg]:text-muted-foreground',
-        info: 'border-primary/25 bg-primary/[0.06] text-foreground [&>svg]:text-primary',
-        warning: 'border-warning/30 bg-warning/[0.08] text-foreground [&>svg]:text-warning',
+        default: 'bg-card text-card-foreground [&>svg]:text-muted-foreground',
+        info: 'bg-primary/10 text-foreground [&>svg]:text-primary',
+        warning: 'bg-warning/10 text-foreground [&>svg]:text-warning',
         destructive:
-          'border-destructive/30 bg-destructive/[0.08] text-foreground [&>svg]:text-destructive',
+          'bg-destructive/10 text-foreground [&>svg]:text-destructive',
       },
     },
     defaultVariants: { variant: 'default' },

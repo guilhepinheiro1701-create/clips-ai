@@ -8,6 +8,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { api, describeError } from '@/lib/client/api';
 import { useJob } from '@/hooks/use-job';
+import { stepWord } from '@/lib/words';
 
 export function useStreamClip(projectId: string, onMade: (clipId: string | null) => void) {
   const [jobId, setJobId] = useState<string | null>(null);
@@ -18,10 +19,10 @@ export function useStreamClip(projectId: string, onMade: (clipId: string | null)
       setPendingAt(null);
       if (finished.status === 'COMPLETED') {
         const clipId = (finished.result as { clipId?: string } | null)?.clipId ?? null;
-        toast.success('Clip added from the stream');
+        toast.success('Clipe da live adicionado');
         onMade(clipId);
       } else if (finished.status === 'FAILED') {
-        toast.error('Could not make that clip', { description: finished.errorMessage ?? undefined });
+        toast.error('Não deu para fazer esse clipe', { description: finished.errorMessage ?? undefined });
       }
     },
   });
@@ -38,11 +39,12 @@ export function useStreamClip(projectId: string, onMade: (clipId: string | null)
     }
   };
 
+  const running = job?.steps.find((s) => s.status === 'RUNNING');
   return {
     request,
     busy: pendingAt !== null,
     pendingAt,
-    step: job?.steps.find((s) => s.status === 'RUNNING')?.label ?? null,
+    step: running ? stepWord(running) : null,
     progress: job?.progress ?? 0,
   };
 }

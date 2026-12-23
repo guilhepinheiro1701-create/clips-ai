@@ -1,70 +1,43 @@
 'use client';
 
 /**
- * The project page.
- *
- * Three states in one place: a draft waiting to be analysed, a job running, and
- * a finished set of clips. The transition between them is driven by real job
- * state, and the clip grid refreshes itself while anything is rendering.
+ * The project page: a draft waiting to be analysed, a job running, or a set
+ * of clips. It moves between them with the real job, in the project's colour.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  ArrowDownWideNarrow,
-  Clapperboard,
-  Clock,
-  ListOrdered,
-  Trophy,
-  Download,
-  FileText,
-  Play,
-  Sparkles,
-  BookOpenText,
-  Trash2,
-  Users,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { ClipCardSkeleton, Skeleton } from '@/components/ui/skeleton';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { PageHeader } from '@/components/common/page-header';
-import { MediaImage } from '@/components/common/media-image';
+import { ArrowDownWideNarrow, ArrowLeft, BookOpenText, Clapperboard, FileText, ListOrdered, Play, Sparkles, Trash2, Trophy } from 'lucide-react';
+import { toast } from 'sonner';
+import type { ContentBrief } from '@/ai/brief';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
-import { ConfirmDialog } from '@/components/common/confirm-dialog';
-import { ProjectStatusBadge } from './status-badge';
-import { PipelineProgress } from './pipeline-progress';
-import {
-  Breadcrumb,
-  BreadcrumbItem,
-  BreadcrumbLink,
-  BreadcrumbList,
-  BreadcrumbPage,
-  BreadcrumbSeparator,
-} from '@/components/ui/breadcrumb';
-import { BlurFade } from '@/components/magicui/blur-fade';
-import { ClipCard } from './clip-card';
-import { MontagePanel } from './montage-panel';
-import { clipKinds, orderClips, type ClipSort } from '@/lib/clip-order';
-import { PLAYBOOK, isMomentKind } from '@/ai/moment-kinds';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { TranscriptPanel } from './transcript-panel';
-import { VodTimeline, type ClipOnStream } from '@/features/vod/vod-timeline';
-import { BriefPanel } from './brief-panel';
-import { MomentGuideDialog } from './moment-guide';
-import type { ContentBrief } from '@/ai/brief';
-import { formatStreamTime, streamLinkAt, toVodTime } from '@/vod/clock';
-import type { StreamDto } from '@/vod/dto';
-import { toast } from 'sonner';
+import { MediaImage } from '@/components/common/media-image';
+import { Chip, Segments, Tag } from '@/components/glass';
+import { lit, projectHue, useLight } from '@/components/glass/light';
 import { usePageCommands } from '@/components/layout/page-commands';
-import { useJob } from '@/hooks/use-job';
+import { Button } from '@/components/ui/button';
+import { ClipCardSkeleton, Skeleton } from '@/components/ui/skeleton';
+import { CLIP_GRID } from '@/features/favorites/favorites-view';
+import { VodTimeline, type ClipOnStream } from '@/features/vod/vod-timeline';
 import { useAsync } from '@/hooks/use-async';
+import { useJob } from '@/hooks/use-job';
 import { api, describeError } from '@/lib/client/api';
 import { localFileUrl } from '@/lib/client/media';
-import { formatBytes, formatDuration } from '@/lib/utils';
+import { clipKinds, orderClips, type ClipSort } from '@/lib/clip-order';
+import { cn, formatBytes, formatDuration } from '@/lib/utils';
+import { count, kindLabel, whole } from '@/lib/words';
 import type { ClipDto } from '@/services/clips';
+import { formatStreamTime, streamLinkAt, toVodTime } from '@/vod/clock';
+import type { StreamDto } from '@/vod/dto';
+import { BriefPanel } from './brief-panel';
+import { ClipCard } from './clip-card';
+import { MomentGuideDialog } from './moment-guide';
+import { MontagePanel } from './montage-panel';
+import { PipelineProgress } from './pipeline-progress';
+import { DeleteProject } from './project-card';
+import { ProjectStatus } from './status-badge';
+import { TranscriptPanel } from './transcript-panel';
 
 interface ProjectResponse {
   project: {
@@ -111,6 +84,8 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [clipSort, setClipSort] = useState<ClipSort>('rank');
   const [kindFilter, setKindFilter] = useState<string | null>(null);
+  const [view, setView] = useState<'clips' | 'transcript' | 'brief'>('clips');
+  useLight(projectHue(projectId));
 
   const load = useCallback(async () => {
     try {
@@ -143,12 +118,12 @@ export function ProjectView({ projectId }: { projectId: string }) {
     onComplete: (finished) => {
       void load();
       if (finished.status === 'FAILED' && sawRunning.current) {
-        toast.error('Analysis failed', { id: `job:${finished.id}`, description: finished.errorMessage ?? undefined });
+        toast.error('A análise falhou', { id: `job:${finished.id}`, description: finished.errorMessage ?? undefined });
       }
       if (finished.status === 'COMPLETED' && sawRunning.current) {
-        toast.success('Analysis complete', { id: `job:${finished.id}`, description: 'The clips are ready below, best first.' });
+        toast.success('Análise pronta', { id: `job:${finished.id}`, description: 'Os clipes estão aqui embaixo, do melhor para o pior.' });
         void import('canvas-confetti').then(({ default: confetti }) =>
-          confetti({ particleCount: 140, spread: 80, origin: { y: 0.35 }, colors: ['#ffffff', '#d4d4d4', '#737373', '#262626'] }),
+          confetti({ particleCount: 140, spread: 80, origin: { y: 0.35 }, colors: ['#ffffff', '#6BE3A4', '#4FDCF2', '#A79BFF'] }),
         );
       }
     },
@@ -167,13 +142,13 @@ export function ProjectView({ projectId }: { projectId: string }) {
     for (const clip of data.clips) {
       if (before.get(clip.id) !== 'RENDERING' || clip.status === 'RENDERING') continue;
       if (clip.status === 'RENDERED') {
-        toast.success('Render complete', {
+        toast.success('Render pronto', {
           id: `render:${clip.id}`,
-          description: `"${clip.title}" is ready to export.`,
-          action: { label: 'Open', onClick: () => router.push(`/clips/${clip.id}`) },
+          description: `“${clip.title}” já pode ser baixado.`,
+          action: { label: 'Abrir', onClick: () => router.push(`/clips/${clip.id}`) },
         });
       } else if (clip.status === 'FAILED') {
-        toast.error('Render failed', { id: `render:${clip.id}`, description: clip.errorMessage ?? `"${clip.title}"` });
+        toast.error('O render falhou', { id: `render:${clip.id}`, description: clip.errorMessage ?? `“${clip.title}”` });
       }
     }
   }, [data, router]);
@@ -193,11 +168,11 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
   const startAnalysis = useAsync(
     async () => api.post(`/api/projects/${projectId}/process`),
-    { successMessage: 'Analysis queued.', onSuccess: () => void load() },
+    { successMessage: 'Análise na fila', onSuccess: () => void load() },
   );
 
   const removeProject = useAsync(async () => api.delete(`/api/projects/${projectId}`), {
-    successMessage: 'Project deleted.',
+    successMessage: 'Projeto apagado',
     onSuccess: () => {
       setConfirmDelete(false);
       router.push('/projects');
@@ -215,21 +190,21 @@ export function ProjectView({ projectId }: { projectId: string }) {
             ? [
                 {
                   id: 'analyse',
-                  label: hasClips ? 'Re-run analysis' : 'Start analysis',
+                  label: hasClips ? 'Analisar de novo' : 'Começar a análise',
                   icon: Sparkles,
-                  keywords: ['process', 'find clips'],
+                  keywords: ['processar', 'achar clipes'],
                   onSelect: () => void startAnalysis.run(),
                 },
               ]
             : []),
           ...(hasClips
             ? [
-                { id: 'sort-rank', label: 'Sort clips: best first', icon: Trophy, disabled: clipSort === 'rank', onSelect: () => setClipSort('rank') },
-                { id: 'sort-score', label: 'Sort clips: by score', icon: ArrowDownWideNarrow, disabled: clipSort === 'score', onSelect: () => setClipSort('score') },
-                { id: 'sort-time', label: 'Sort clips: in video order', icon: ListOrdered, disabled: clipSort === 'time', onSelect: () => setClipSort('time') },
+                { id: 'sort-rank', label: 'Ordenar: melhores primeiro', icon: Trophy, disabled: clipSort === 'rank', onSelect: () => setClipSort('rank') },
+                { id: 'sort-score', label: 'Ordenar: por score', icon: ArrowDownWideNarrow, disabled: clipSort === 'score', onSelect: () => setClipSort('score') },
+                { id: 'sort-time', label: 'Ordenar: ordem do vídeo', icon: ListOrdered, disabled: clipSort === 'time', onSelect: () => setClipSort('time') },
               ]
             : []),
-          { id: 'delete', label: 'Delete project…', icon: Trash2, keywords: ['remove'], onSelect: () => setConfirmDelete(true) },
+          { id: 'delete', label: 'Apagar projeto…', icon: Trash2, keywords: ['remover', 'excluir'], onSelect: () => setConfirmDelete(true) },
         ]
       : [],
   );
@@ -238,13 +213,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
   if (error || !data) {
     return (
-      <div className="mx-auto max-w-7xl">
-        <ErrorState
-          title={error?.title ?? 'Could not load project'}
-          message={error?.message ?? 'Try again in a moment.'}
-          onRetry={() => void load()}
-        />
-      </div>
+      <ErrorState title={error?.title ?? 'Não deu para abrir o projeto'} message={error?.message ?? 'Tente de novo daqui a pouco.'} onRetry={() => void load()} />
     );
   }
 
@@ -267,350 +236,138 @@ export function ProjectView({ projectId }: { projectId: string }) {
   const jobActive = jobStatus === 'RUNNING' || jobStatus === 'PENDING';
   const canStart = video && video.status !== 'UPLOADING' && !jobActive;
 
+  const start = (
+    <Button variant={clips.length ? 'outline' : 'default'} loading={startAnalysis.pending} onClick={() => void startAnalysis.run()}>
+      {!startAnalysis.pending && <Sparkles />} {clips.length ? 'Analisar de novo' : 'Começar a análise'}
+    </Button>
+  );
+  const kinds = clipKinds(clips);
+  const kind = kindFilter && kinds.some((k) => k.kind === kindFilter) ? kindFilter : null;
+  const facts = video
+    ? [
+        video.durationSec > 0 ? formatDuration(video.durationSec) : 'Ainda não analisado',
+        video.width ? `${video.width} × ${video.height}` : null,
+        formatBytes(video.sizeBytes),
+        transcript ? `${whole(transcript._count.segments)} trechos, ${count(transcript.speakers.length, 'voz', 'vozes')}` : null,
+      ].filter(Boolean)
+    : [];
+
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <Breadcrumb>
-        <BreadcrumbList>
-          <BreadcrumbItem>
-            <BreadcrumbLink asChild>
-              <Link href="/projects">Projects</Link>
-            </BreadcrumbLink>
-          </BreadcrumbItem>
-          <BreadcrumbSeparator />
-          <BreadcrumbItem>
-            <BreadcrumbPage className="max-w-[40ch] truncate">{project.name}</BreadcrumbPage>
-          </BreadcrumbItem>
-        </BreadcrumbList>
-      </Breadcrumb>
-
-      <PageHeader
-        title={
-          <span className="flex flex-wrap items-center gap-3">
-            {project.name}
-            <ProjectStatusBadge status={project.status} />
-            {project.demoMode && <Badge variant="warning">Demo run</Badge>}
-          </span>
-        }
-        description={project.description ?? undefined}
-        actions={
-          <>
-            {canStart && (
-              <Button
-                variant={clips.length ? 'outline' : 'gradient'}
-                loading={startAnalysis.pending}
-                onClick={() => void startAnalysis.run()}
-              >
-                <Sparkles className="size-4" />
-                {clips.length ? 'Re-run analysis' : 'Start analysis'}
-              </Button>
-            )}
-            <Button variant="ghost" size="icon" onClick={() => setConfirmDelete(true)} aria-label="Delete project">
-              <Trash2 className="size-4" />
-            </Button>
-          </>
-        }
-      />
-
-      {/* Source video */}
-      {video && (
-        <Card>
-          <CardContent className="p-0">
-            <div className="grid gap-0 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-              <div className="relative aspect-video overflow-hidden rounded-t-xl bg-black md:rounded-l-xl md:rounded-tr-none">
-                {video.status === 'READY' ? (
-                  <video
-                    controls
-                    preload="metadata"
-                    poster={poster ?? undefined}
-                    className="size-full"
-                    src={`/api/projects/${projectId}/source`}
-                  >
-                    Your browser cannot play this video.
-                  </video>
-                ) : (
-                  <MediaImage
-                    src={poster}
-                    className="size-full object-cover"
-                    fallback={
-                      <div className="grid size-full place-items-center">
-                        <Play className="size-8 text-white/30" />
-                      </div>
-                    }
-                  />
-                )}
-              </div>
-
-              <dl className="grid grid-cols-2 gap-4 p-5 md:grid-cols-1">
-                <Meta icon={FileText} label="File" value={video.originalName} truncate />
-                <Meta
-                  icon={Clock}
-                  label="Duration"
-                  value={video.durationSec > 0 ? formatDuration(video.durationSec) : 'Not analysed yet'}
-                />
-                <Meta
-                  icon={Clapperboard}
-                  label="Resolution"
-                  value={video.width ? `${video.width} × ${video.height}` : '—'}
-                />
-                <Meta icon={Download} label="Size" value={formatBytes(video.sizeBytes)} />
-                {transcript && (
-                  <Meta
-                    icon={Users}
-                    label="Transcript"
-                    value={`${transcript._count.segments} segments · ${transcript.speakers.length} speakers · ${transcript.provider}`}
-                  />
-                )}
-              </dl>
+    <div className="space-y-8" style={lit(projectHue(projectId))}>
+      <header className={cn('grid items-center gap-6', video && 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-9')}>
+        <div className="min-w-0 space-y-4">
+          <Button asChild variant="ghost" size="sm" className="-ml-2 text-muted-foreground"><Link href="/projects"><ArrowLeft /> Projetos</Link></Button>
+          <div className="space-y-2 pl-1.5">
+            <h1 className="text-[30px] font-semibold leading-9 tracking-[-0.028em] [overflow-wrap:anywhere]">{project.name}</h1>
+            {project.description && <p className="max-w-xl text-base text-muted-foreground">{project.description}</p>}
+            {facts.length > 0 && <p className="text-[15px] leading-[21px] text-muted-foreground">{facts.join(' · ')}</p>}
+            {video && <p className="truncate text-[13px] text-foreground/50" title={video.originalName}>{video.originalName}</p>}
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-1">
+              <ProjectStatus status={project.status} />
+              {project.demoMode && <Tag tone="warn">Demonstração</Tag>}
             </div>
-
-            {video.errorMessage && (
-              <p className="border-t border-destructive/25 bg-destructive/10 px-5 py-3 text-sm text-destructive">
-                {video.errorMessage}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {stream && (
-        <VodTimeline projectId={projectId} stream={stream} clips={[...onStream.values()]} onChanged={() => void load()} />
-      )}
-
-      {/* Job */}
-      {job && (job.status !== 'COMPLETED' || clips.length === 0) && (
-        <PipelineProgress job={job} streaming={streaming} onCancel={cancel} onRetry={retry} />
-      )}
-
-      {/* Clips + transcript */}
-      {clips.length > 0 || transcript ? (
-        <Tabs defaultValue="clips">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <TabsList>
-              <TabsTrigger value="clips">
-                <Clapperboard className="size-4" />
-                Clips ({clips.length})
-              </TabsTrigger>
-              <TabsTrigger value="transcript" disabled={!transcript}>
-                <FileText className="size-4" />
-                Transcript
-              </TabsTrigger>
-              {brief && (
-                <TabsTrigger value="brief">
-                  <BookOpenText className="size-4" />
-                  AI brief
-                </TabsTrigger>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {canStart && start}
+            <Button variant="ghost" size="icon" onClick={() => setConfirmDelete(true)} aria-label="Apagar projeto"><Trash2 /></Button>
+          </div>
+        </div>
+        {video && (
+          <div className="glass relative overflow-hidden p-2">
+            <div className="relative aspect-video overflow-hidden rounded-xl bg-black">
+              {video.status === 'READY' ? (
+                <video controls preload="metadata" poster={poster ?? undefined} className="size-full" src={`/api/projects/${projectId}/source`}>Este navegador não toca o vídeo.</video>
+              ) : (
+                <MediaImage src={poster} className="size-full object-cover" fallback={<div className="grid size-full place-items-center"><Play className="size-8 text-white/30" /></div>} />
               )}
-            </TabsList>
+            </div>
+            {video.errorMessage && <p className="px-3 py-2.5 text-[13px] text-destructive">{video.errorMessage}</p>}
+          </div>
+        )}
+      </header>
+
+      {job && (job.status !== 'COMPLETED' || clips.length === 0) && <PipelineProgress job={job} streaming={streaming} onCancel={cancel} onRetry={retry} />}
+      {stream && <VodTimeline projectId={projectId} stream={stream} clips={[...onStream.values()]} onChanged={() => void load()} />}
+
+      {clips.length > 0 || transcript ? (
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <Segments
+              label="O que mostrar"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: 'clips', label: 'Clipes', icon: Clapperboard, count: clips.length },
+                ...(transcript ? [{ value: 'transcript' as const, label: 'Transcrição', icon: FileText }] : []),
+                ...(brief ? [{ value: 'brief' as const, label: 'O que a IA entendeu', icon: BookOpenText }] : []),
+              ]}
+            />
             <MomentGuideDialog />
           </div>
 
-          {brief && (
-            <TabsContent value="brief">
-              <BriefPanel brief={brief} />
-            </TabsContent>
-          )}
-
-          <TabsContent value="clips">
-            {clips.length === 0 ? (
-              <EmptyState
-                icon={Clapperboard}
-                title="No clips yet"
-                description="Run the analysis to find the moments worth clipping."
-                action={
-                  canStart && (
-                    <Button variant="gradient" loading={startAnalysis.pending} onClick={() => void startAnalysis.run()}>
-                      <Sparkles className="size-4" />
-                      Start analysis
-                    </Button>
-                  )
-                }
-              />
-            ) : (
-              <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <ClipToolbar
-                  clips={clips}
-                  sort={clipSort}
-                  onSort={setClipSort}
-                  kind={kindFilter}
-                  onKind={setKindFilter}
-                />
+          {view === 'transcript' ? (
+            <TranscriptPanel projectId={projectId} transcript={transcript} />
+          ) : view === 'brief' && brief ? (
+            <BriefPanel brief={brief} />
+          ) : clips.length === 0 ? (
+            <EmptyState icon={Clapperboard} title="Nenhum clipe ainda" description="A análise acha os momentos que valem um clipe." action={canStart && start} />
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                {clips.length > 1 && (
+                  <Segments small label="Ordem" value={clipSort} onChange={setClipSort} options={[{ value: 'rank', label: 'Melhores' }, { value: 'score', label: 'Nota' }, { value: 'time', label: 'Ordem do vídeo' }]} />
+                )}
                 <MontagePanel projectId={projectId} clips={clips} />
               </div>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {orderClips(clips, clipSort, kindFilter && clips.some((c) => (c.momentKind ?? 'other') === kindFilter) ? kindFilter : null).map((clip, i) => (
-                  <BlurFade key={clip.id} delay={Math.min(i, 8) * 0.05}>
+              {kinds.length > 1 && (
+                <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 py-0.5" role="group" aria-label="Tipo de momento">
+                  <Chip on={kind === null} onClick={() => setKindFilter(null)}>Todos</Chip>
+                  {kinds.map((k) => (
+                    <Chip key={k.kind} on={kind === k.kind} onClick={() => setKindFilter(kind === k.kind ? null : k.kind)}>
+                      {kindLabel(k.kind)} <span className="tabular-nums opacity-60">{k.count}</span>
+                    </Chip>
+                  ))}
+                </div>
+              )}
+              <div className={CLIP_GRID}>
+                {orderClips(clips, clipSort, kind).map((clip) => {
+                  const at = onStream.get(clip.id);
+                  return (
                     <ClipCard
+                      key={clip.id}
                       clip={clip}
-                      streamAt={
-                        stream && onStream.has(clip.id)
-                          ? {
-                              index: onStream.get(clip.id)!.index,
-                              time: formatStreamTime(onStream.get(clip.id)!.vodStart),
-                              href: streamLinkAt(stream.platform, stream.url, onStream.get(clip.id)!.vodStart),
-                            }
-                          : undefined
-                      }
+                      streamAt={stream && at ? { index: at.index, time: formatStreamTime(at.vodStart), href: streamLinkAt(stream.platform, stream.url, at.vodStart) } : undefined}
                       onChanged={() => void load()}
-                      onDeleted={(id) =>
-                        setData((prev) =>
-                          prev ? { ...prev, clips: prev.clips.filter((c) => c.id !== id) } : prev,
-                        )
-                      }
+                      onDeleted={(id) => setData((prev) => (prev ? { ...prev, clips: prev.clips.filter((c) => c.id !== id) } : prev))}
                     />
-                  </BlurFade>
-                ))}
+                  );
+                })}
               </div>
-              </div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="transcript">
-            <TranscriptPanel projectId={projectId} transcript={transcript} />
-          </TabsContent>
-        </Tabs>
+            </>
+          )}
+        </section>
       ) : !jobActive ? (
         <EmptyState
           icon={Sparkles}
-          title={video ? 'Ready to analyse' : 'No video attached'}
-          description={
-            video
-              ? 'Start the analysis to transcribe the video, score every moment and generate clips.'
-              : 'This project has no source video. Create a new project to upload one.'
-          }
-          action={
-            video ? (
-              <Button variant="gradient" loading={startAnalysis.pending} onClick={() => void startAnalysis.run()}>
-                <Sparkles className="size-4" />
-                Start analysis
-              </Button>
-            ) : (
-              <Button asChild variant="gradient">
-                <Link href="/projects/new">New project</Link>
-              </Button>
-            )
-          }
+          title={video ? 'Pronto para analisar' : 'Sem vídeo'}
+          description={video ? 'A análise transcreve o vídeo, dá nota a cada momento e cria os clipes.' : 'Este projeto não tem vídeo. Crie outro para enviar um.'}
+          action={video ? canStart && start : <Button asChild><Link href="/projects/new">Novo projeto</Link></Button>}
         />
       ) : null}
 
-      <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title={`Delete "${project.name}"?`}
-        description="The source video, every clip and all renders are permanently removed. This cannot be undone."
-        confirmLabel="Delete project"
-        destructive
-        loading={removeProject.pending}
-        onConfirm={() => void removeProject.run()}
-      />
-    </div>
-  );
-}
-
-function Meta({
-  icon: Icon,
-  label,
-  value,
-  truncate,
-}: {
-  icon: React.ComponentType<{ className?: string }>;
-  label: string;
-  value: string;
-  truncate?: boolean;
-}) {
-  return (
-    <div className="min-w-0">
-      <dt className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Icon className="size-3.5" />
-        {label}
-      </dt>
-      <dd className={`mt-1 text-sm font-medium ${truncate ? 'truncate' : ''}`} title={truncate ? value : undefined}>
-        {value}
-      </dd>
+      <DeleteProject name={project.name} open={confirmDelete} onOpenChange={setConfirmDelete} loading={removeProject.pending} onConfirm={() => void removeProject.run()} />
     </div>
   );
 }
 
 function ProjectSkeleton() {
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
-      <Skeleton className="h-8 w-32" />
-      <Skeleton className="h-9 w-72" />
-      <Skeleton className="h-64 w-full rounded-xl" />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => (
-          <ClipCardSkeleton key={i} />
-        ))}
+    <div className="space-y-8">
+      <div className="grid gap-9 lg:grid-cols-2">
+        <div className="space-y-4 pt-8"><Skeleton className="h-9 w-72" /><Skeleton className="h-5 w-52" /><Skeleton className="h-11 w-48 rounded-full" /></div>
+        <Skeleton className="aspect-video w-full rounded-2xl" />
       </div>
-    </div>
-  );
-}
-
-/**
- * Sort and narrow the clip grid: the pipeline's ranking, the score, or the
- * order in the video; and one moment kind at a time.
- */
-function ClipToolbar({
-  clips,
-  sort,
-  onSort,
-  kind,
-  onKind,
-}: {
-  clips: ClipDto[];
-  sort: ClipSort;
-  onSort: (sort: ClipSort) => void;
-  kind: string | null;
-  onKind: (kind: string | null) => void;
-}) {
-  const kinds = clipKinds(clips);
-  if (clips.length < 2) return null;
-  const label = (k: string) => (isMomentKind(k) ? PLAYBOOK[k].label : 'Other');
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <ToggleGroup
-        type="single"
-        variant="outline"
-        size="sm"
-        value={sort}
-        onValueChange={(v) => v && onSort(v as ClipSort)}
-        aria-label="Sort clips"
-      >
-        <ToggleGroupItem value="rank" className="px-3 text-xs">
-          Best first
-        </ToggleGroupItem>
-        <ToggleGroupItem value="score" className="px-3 text-xs">
-          Score
-        </ToggleGroupItem>
-        <ToggleGroupItem value="time" className="px-3 text-xs">
-          In video order
-        </ToggleGroupItem>
-      </ToggleGroup>
-      {kinds.length > 1 && (
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Show one kind of moment">
-          <Button
-            type="button"
-            size="sm"
-            variant={kind === null ? 'secondary' : 'ghost'}
-            className="h-7 px-2.5 text-xs"
-            onClick={() => onKind(null)}
-          >
-            All ({clips.length})
-          </Button>
-          {kinds.map((k) => (
-            <Button
-              key={k.kind}
-              type="button"
-              size="sm"
-              variant={kind === k.kind ? 'secondary' : 'ghost'}
-              className="h-7 px-2.5 text-xs"
-              onClick={() => onKind(kind === k.kind ? null : k.kind)}
-            >
-              {label(k.kind)} ({k.count})
-            </Button>
-          ))}
-        </div>
-      )}
+      <div className={CLIP_GRID}>{Array.from({ length: 5 }, (_, i) => <ClipCardSkeleton key={i} />)}</div>
     </div>
   );
 }

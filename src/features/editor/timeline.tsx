@@ -170,253 +170,109 @@ export function Timeline({
     else onTrim(start, round(clamp(end + by, start + minDuration, hi), 3));
   };
 
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="font-mono tabular">
-            {label(start, 1)} → {label(end, 1)}
-          </span>
-          <span className="rounded bg-muted px-1.5 py-0.5 font-medium tabular text-foreground">
-            {clipDuration.toFixed(1)}s
-          </span>
-        </div>
+  const zoomBy = (factor: number) => setZoom((z) => clamp(z * factor, 1, 12));
+  const over = (from: number, to: number) => ({ left: pct(from), width: width(to - from) });
 
-        <div className="flex items-center gap-1">
-          <Hint label="Split the caption at the playhead (S)">
-            <Button variant="outline" size="sm" onClick={onSplitAtPlayhead}>
-              <Scissors className="size-3.5" />
-              Split
-            </Button>
-          </Hint>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => setZoom((z) => clamp(z / 1.5, 1, 12))}
-            disabled={zoom <= 1}
-            aria-label="Zoom out"
-          >
-            <ZoomOut className="size-3.5" />
-          </Button>
-          <span className="w-10 text-center text-xs tabular text-muted-foreground">{zoom.toFixed(1)}×</span>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => setZoom((z) => clamp(z * 1.5, 1, 12))}
-            disabled={zoom >= 12}
-            aria-label="Zoom in"
-          >
-            <ZoomIn className="size-3.5" />
-          </Button>
-        </div>
+  return (
+    <div className="space-y-2">
+      <div className="flex min-h-9 items-center gap-1">
+        <p className="mr-auto flex min-w-0 items-baseline gap-2.5 truncate tabular-nums">
+          <span className="text-[15px] font-semibold">{clipDuration.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s</span>
+          <span className="truncate text-[13px] text-muted-foreground">{label(start, 1)} – {label(end, 1)}</span>
+        </p>
+        <Hint label="Dividir a fala neste ponto (S)"><Button variant="ghost" size="sm" onClick={onSplitAtPlayhead}><Scissors /> Dividir</Button></Hint>
+        <Button variant="ghost" size="icon-sm" onClick={() => zoomBy(1 / 1.5)} disabled={zoom <= 1} aria-label="Ver mais do vídeo"><ZoomOut /></Button>
+        <Button variant="ghost" size="icon-sm" onClick={() => zoomBy(1.5)} disabled={zoom >= 12} aria-label="Ver mais de perto"><ZoomIn /></Button>
       </div>
 
-      {/* Horizontal scroll keeps the timeline usable on a phone. */}
-      <div className="overflow-x-auto pb-2">
+      {/* Scrolls sideways when zoomed. The handles stick out a little, hence the inset. */}
+      <div className="no-scrollbar -mx-2 overflow-x-auto px-2">
         <div style={{ width: `${zoom * 100}%`, minWidth: '100%' }}>
-          {/* Ruler */}
-          <div className="relative h-5 select-none border-b border-border">
+          <div className="relative h-5 select-none">
             {ticks.map((t, i) => (
-              <span
-                key={t}
-                // The first label starts at the edge rather than centring on it, so it is not cut in half.
-                className={cn('absolute top-0 font-mono text-[10px] tabular text-muted-foreground', i === 0 ? '' : '-translate-x-1/2')}
-                style={{ left: pct(t) }}
-              >
-                {label(t, 0)}
-              </span>
+              // The first starts at the edge rather than centred on it, so it is not cut in half.
+              <span key={t} className={cn('absolute top-0 whitespace-nowrap text-[11px] leading-4 tabular-nums text-foreground/45', i > 0 && (t > v1 - span * 0.03 ? '-translate-x-full' : '-translate-x-1/2'))} style={{ left: pct(t) }}>{label(t, 0)}</span>
             ))}
           </div>
 
-          {/* Source track with the trim window */}
           <div
             ref={trackRef}
-            className="relative mt-1 h-14 cursor-pointer rounded-md bg-muted/60"
+            className="relative h-12 cursor-pointer touch-none rounded-lg bg-foreground/[0.07]"
             onPointerDown={(event) => {
               if (event.target !== event.currentTarget) return;
-              const time = timeFromEvent(event.clientX);
-              onSeek(clamp(time - start, 0, clipDuration));
+              onSeek(clamp(timeFromEvent(event.clientX) - start, 0, clipDuration));
               setDrag({ kind: 'playhead', grabOffset: 0 });
             }}
           >
-            {/* Dimmed regions outside the clip */}
-            <div
-              className="pointer-events-none absolute inset-y-0 left-0 rounded-l-md bg-background/70"
-              style={{ width: width(Math.max(0, start - v0)) }}
-            />
-            <div
-              className="pointer-events-none absolute inset-y-0 right-0 rounded-r-md bg-background/70"
-              style={{ left: pct(end) }}
-            />
-
             {/* Other parts of the stream: the clip cannot be trimmed into them. */}
-            {bounds && lo > v0 && (
-              <div
-                title="Another part of the stream"
-                className="pointer-events-none absolute inset-y-0 left-0 bg-[repeating-linear-gradient(135deg,hsl(var(--muted-foreground)/0.25)_0_2px,transparent_2px_8px)]"
-                style={{ width: width(lo - v0) }}
-              />
-            )}
-            {bounds && hi < v1 && (
-              <div
-                title="Another part of the stream"
-                className="pointer-events-none absolute inset-y-0 right-0 bg-[repeating-linear-gradient(135deg,hsl(var(--muted-foreground)/0.25)_0_2px,transparent_2px_8px)]"
-                style={{ left: pct(hi) }}
-              />
-            )}
+            {bounds && lo > v0 && <div title="Outra parte da live" className={cn(HATCH, 'rounded-l-lg')} style={over(v0, lo)} />}
+            {bounds && hi < v1 && <div title="Outra parte da live" className={cn(HATCH, 'rounded-r-lg')} style={over(hi, v1)} />}
 
-            {/* Selected range */}
-            <div
-              className="absolute inset-y-0 border-y-2 border-primary/60 bg-primary/15"
-              style={{ left: pct(start), width: width(end - start) }}
-            />
+            <div className="pointer-events-none absolute inset-y-0 rounded-lg bg-primary/30 shadow-[inset_0_0_0_1.5px_oklch(0.74_0.15_var(--hue))]" style={over(start, end)} />
+            {removedRanges.filter((r) => r.end > start && r.start < end).map((r) => (
+              <div key={`${r.start}-${r.end}`} title={`Pausa cortada, ${(r.end - r.start).toFixed(1)} s`} className={cn(HATCH, 'bg-black/45')} style={over(Math.max(r.start, start), Math.min(r.end, end))} />
+            ))}
 
-            {removedRanges
-              .filter((r) => r.end > start && r.start < end)
-              .map((r) => (
-                <div
-                  key={`${r.start}-${r.end}`}
-                  title={`Pause removed (${(r.end - r.start).toFixed(1)}s)`}
-                  className="pointer-events-none absolute inset-y-0 bg-[repeating-linear-gradient(135deg,hsl(var(--destructive)/0.45)_0_3px,transparent_3px_7px)]"
-                  style={{ left: pct(Math.max(r.start, start)), width: width(Math.min(r.end, end) - Math.max(r.start, start)) }}
-                />
-              ))}
-
-            <TrimHandle
-              side="start"
-              left={pct(start)}
-              active={drag?.kind === 'start'}
-              onPointerDown={() => setDrag({ kind: 'start', grabOffset: 0 })}
-              onKeyDown={(e) => nudge('start', e)}
-              valueText={label(start, 1)}
-            />
-            <TrimHandle
-              side="end"
-              left={pct(end)}
-              active={drag?.kind === 'end'}
-              onPointerDown={() => setDrag({ kind: 'end', grabOffset: 0 })}
-              onKeyDown={(e) => nudge('end', e)}
-              valueText={label(end, 1)}
-            />
-
-            {/* Playhead */}
-            <div
-              className="pointer-events-none absolute inset-y-0 z-10 w-px bg-white shadow-[0_0_6px_rgba(255,255,255,0.8)]"
-              style={{ left: pct(start + currentTime) }}
-            >
-              <span className="absolute -top-1 left-1/2 size-2 -translate-x-1/2 rotate-45 bg-white" />
-            </div>
+            <TrimHandle side="start" left={pct(start)} active={drag?.kind === 'start'} onPointerDown={() => setDrag({ kind: 'start', grabOffset: 0 })} onKeyDown={(e) => nudge('start', e)} value={start} valueText={label(start, 1)} />
+            <TrimHandle side="end" left={pct(end)} active={drag?.kind === 'end'} onPointerDown={() => setDrag({ kind: 'end', grabOffset: 0 })} onKeyDown={(e) => nudge('end', e)} value={end} valueText={label(end, 1)} />
+            <div className="pointer-events-none absolute -inset-y-1 z-30 w-0.5 -translate-x-1/2 rounded-full bg-white shadow-[0_0_8px_rgb(0_0_0/0.6)]" style={{ left: pct(start + currentTime) }} />
           </div>
 
-          {/* Caption track */}
-          <div className="relative mt-2 h-9 rounded-md bg-muted/40">
+          {captions.length > 0 && <div className="relative mt-1.5 h-9 touch-none">
             {captions.map((cue, index) => {
               const cueStart = start + cue.start;
-              const cueEnd = start + cue.end;
               const selected = selectedCueIndex === index;
-
+              const grab = (kind: DragKind, grabOffset: (x: number) => number = () => 0) => (event: React.PointerEvent) => {
+                event.stopPropagation();
+                onSelectCue(index);
+                setDrag({ kind, cueIndex: index, grabOffset: grabOffset(event.clientX) });
+              };
               return (
                 <div
-                  key={`${index}-${cue.start}`}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Caption: ${cue.text}`}
-                  aria-pressed={selected}
-                  onPointerDown={(event) => {
-                    event.stopPropagation();
-                    onSelectCue(index);
-                    setDrag({
-                      kind: 'cue-move',
-                      cueIndex: index,
-                      grabOffset: timeFromEvent(event.clientX) - cueStart,
-                    });
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') onSelectCue(index);
-                  }}
+                  key={`${index}-${cue.start}`} role="button" tabIndex={0} aria-label={`Fala: ${cue.text}`} aria-pressed={selected}
+                  onPointerDown={grab('cue-move', (x) => timeFromEvent(x) - cueStart)}
+                  onKeyDown={(event) => { if (event.key === 'Enter') onSelectCue(index); }}
                   className={cn(
-                    'group absolute inset-y-1 flex cursor-grab items-center overflow-hidden rounded border px-1.5 text-[10px] transition-colors active:cursor-grabbing',
-                    selected
-                      ? 'z-10 border-primary bg-primary/25 text-foreground ring-1 ring-primary'
-                      : 'border-border bg-card text-muted-foreground hover:border-primary/50 hover:bg-accent',
+                    'absolute inset-y-0 flex cursor-grab items-center overflow-hidden rounded-md px-1 text-[11px] active:cursor-grabbing',
+                    selected ? 'z-10 bg-primary text-primary-foreground' : 'bg-foreground/[0.1] text-foreground/70 shadow-[inset_-1px_0_0_rgb(0_0_0/0.4)] hover:bg-foreground/[0.16]',
                   )}
-                  style={{ left: pct(cueStart), width: `max(${width(cueEnd - cueStart)}, 14px)` }}
+                  style={{ left: pct(cueStart), width: `max(${width(cue.end - cue.start)}, 14px)` }}
                 >
-                  <span
-                    onPointerDown={(event) => {
-                      event.stopPropagation();
-                      onSelectCue(index);
-                      setDrag({ kind: 'cue-start', cueIndex: index, grabOffset: 0 });
-                    }}
-                    className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize bg-primary/0 transition-colors group-hover:bg-primary/50"
-                    aria-hidden
-                  />
+                  <span onPointerDown={grab('cue-start')} className="absolute inset-y-0 left-0 w-1.5 cursor-ew-resize hover:bg-white/30" aria-hidden />
                   <span className="truncate px-1">{cue.text}</span>
-                  <span
-                    onPointerDown={(event) => {
-                      event.stopPropagation();
-                      onSelectCue(index);
-                      setDrag({ kind: 'cue-end', cueIndex: index, grabOffset: 0 });
-                    }}
-                    className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize bg-primary/0 transition-colors group-hover:bg-primary/50"
-                    aria-hidden
-                  />
+                  <span onPointerDown={grab('cue-end')} className="absolute inset-y-0 right-0 w-1.5 cursor-ew-resize hover:bg-white/30" aria-hidden />
                 </div>
               );
             })}
-
-            <div
-              className="pointer-events-none absolute inset-y-0 z-20 w-px bg-white/80"
-              style={{ left: pct(start + currentTime) }}
-            />
-          </div>
+          </div>}
         </div>
       </div>
     </div>
   );
 }
 
-function TrimHandle({
-  side,
-  left,
-  active,
-  onPointerDown,
-  onKeyDown,
-  valueText,
-}: {
-  side: 'start' | 'end';
-  left: string;
-  active: boolean;
-  onPointerDown: () => void;
-  onKeyDown: (event: React.KeyboardEvent) => void;
-  valueText: string;
+/** What will not play, or cannot be reached. */
+const HATCH = 'pointer-events-none absolute inset-y-0 bg-[repeating-linear-gradient(135deg,rgb(255_255_255/0.16)_0_2px,transparent_2px_7px)]';
+
+function TrimHandle({ side, left, active, onPointerDown, onKeyDown, value, valueText }: {
+  side: 'start' | 'end'; left: string; active: boolean; onPointerDown: () => void; onKeyDown: (event: React.KeyboardEvent) => void; value: number; valueText: string;
 }) {
   return (
     <div
-      role="slider"
-      tabIndex={0}
-      aria-label={`Clip ${side} — arrow keys move it by 0.1 s, with Shift by 1 s`}
-      aria-valuenow={0}
-      aria-valuetext={valueText}
-      onKeyDown={onKeyDown}
-      onPointerDown={(event) => {
-        event.stopPropagation();
-        onPointerDown();
-      }}
-      className={cn(
-        'absolute inset-y-0 z-20 flex w-3 -translate-x-1/2 cursor-ew-resize items-center justify-center rounded transition-colors',
-        active ? 'bg-primary' : 'bg-primary/70 hover:bg-primary',
-      )}
+      role="slider" tabIndex={0} aria-label={`${side === 'start' ? 'Começo' : 'Fim'} do clipe. As setas movem 0,1 s; com Shift, 1 s`} aria-valuenow={round(value, 1)} aria-valuetext={valueText}
+      onKeyDown={onKeyDown} onPointerDown={(event) => { event.stopPropagation(); onPointerDown(); }}
+      // Wider to touch than it looks.
+      className="group absolute -inset-y-1 z-20 flex w-6 -translate-x-1/2 cursor-ew-resize touch-none items-stretch justify-center rounded-full"
       style={{ left }}
     >
-      <span className="h-5 w-px bg-primary-foreground/80" aria-hidden />
+      <span className={cn('grid w-3.5 place-items-center rounded-full bg-white shadow-md transition-transform group-hover:scale-110', active && 'scale-110')} aria-hidden><span className="h-4 w-0.5 rounded-full bg-black/35" /></span>
     </div>
   );
 }
 
 /** Ruler marks at a human-friendly interval for the current zoom. */
 function buildTicks(duration: number, zoom: number): number[] {
-  const target = 8 * zoom;
+  const target = 6 * zoom;
   const raw = duration / target;
   const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800];
   const step = steps.find((s) => s >= raw) ?? 3600;

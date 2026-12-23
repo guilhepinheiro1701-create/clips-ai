@@ -56,21 +56,21 @@ export const PRESET_PARAM_FIELDS: Array<
   | { key: keyof PresetParams; group: 'shorts' | 'long'; label: string; hint: string; kind: 'boolean' }
   | { key: keyof PresetParams; group: 'shorts' | 'long'; label: string; hint: string; kind: 'choice'; choices: readonly string[] }
 > = [
-  { key: 'clipMinSec', group: 'shorts', label: 'Shortest clip', hint: 'No clip shorter than this.', kind: 'number', min: 8, max: 180, step: 1, unit: 's' },
-  { key: 'clipMaxSec', group: 'shorts', label: 'Longest clip', hint: 'No clip longer than this.', kind: 'number', min: 10, max: 300, step: 1, unit: 's' },
-  { key: 'maxClips', group: 'shorts', label: 'Clips per video', hint: 'At most this many clips from one video.', kind: 'number', min: 1, max: 30, step: 1, unit: '' },
-  { key: 'minScore', group: 'shorts', label: 'Minimum score', hint: 'Clips under this score are dropped (the best one is always kept).', kind: 'number', min: 0, max: 95, step: 1, unit: '' },
-  { key: 'intensity', group: 'shorts', label: 'Selection', hint: 'Strict keeps only sure clips; broad gives more to choose from.', kind: 'choice', choices: ['strict', 'balanced', 'broad'] },
-  { key: 'zoomStrength', group: 'shorts', label: 'Auto-zoom', hint: 'How hard the camera punches in on emphasis.', kind: 'choice', choices: ZOOM_STRENGTHS },
-  { key: 'captions', group: 'shorts', label: 'Captions', hint: 'Burn the captions into the clip.', kind: 'boolean' },
-  { key: 'headline', group: 'shorts', label: 'Hook on screen', hint: "Show the clip's hook over its first seconds.", kind: 'boolean' },
-  { key: 'longMinMin', group: 'long', label: 'Shortest long video', hint: 'Each long video runs at least this long.', kind: 'number', min: 2, max: 120, step: 1, unit: 'min' },
-  { key: 'longMaxMin', group: 'long', label: 'Longest long video', hint: 'Longer stretches are split at their quietest point.', kind: 'number', min: 3, max: 240, step: 1, unit: 'min' },
-  { key: 'longPerActivity', group: 'long', label: 'Videos per activity', hint: 'How many long videos one game or react may give.', kind: 'number', min: 1, max: 4, step: 1, unit: '' },
-  { key: 'minActivityMin', group: 'long', label: 'Shortest activity', hint: 'A game or react shorter than this joins its neighbour.', kind: 'number', min: 3, max: 60, step: 1, unit: 'min' },
-  { key: 'skipOpening', group: 'long', label: 'Skip the opening', hint: '"Starting soon" screen and warm-up chat.', kind: 'boolean' },
-  { key: 'skipClosing', group: 'long', label: 'Skip the goodbye', hint: 'The end of the live, raid and outro.', kind: 'boolean' },
-  { key: 'skipBreaks', group: 'long', label: 'Skip breaks', hint: '"Be right back" screens and silent pauses.', kind: 'boolean' },
+  { key: 'clipMinSec', group: 'shorts', label: 'Clipe mais curto', hint: 'Nenhum clipe menor que isto.', kind: 'number', min: 8, max: 180, step: 1, unit: 's' },
+  { key: 'clipMaxSec', group: 'shorts', label: 'Clipe mais longo', hint: 'Nenhum clipe maior que isto.', kind: 'number', min: 10, max: 300, step: 1, unit: 's' },
+  { key: 'maxClips', group: 'shorts', label: 'Clipes por vídeo', hint: 'No máximo esta quantidade de cada vídeo.', kind: 'number', min: 1, max: 30, step: 1, unit: '' },
+  { key: 'minScore', group: 'shorts', label: 'Nota mínima', hint: 'Clipes abaixo desta nota saem. O melhor sempre fica.', kind: 'number', min: 0, max: 95, step: 1, unit: '' },
+  { key: 'intensity', group: 'shorts', label: 'Seleção', hint: 'Rigorosa fica só com os certeiros; ampla dá mais opções.', kind: 'choice', choices: ['strict', 'balanced', 'broad'] },
+  { key: 'zoomStrength', group: 'shorts', label: 'Zoom automático', hint: 'Força da aproximação nos momentos de ênfase.', kind: 'choice', choices: ZOOM_STRENGTHS },
+  { key: 'captions', group: 'shorts', label: 'Legendas', hint: 'Coloca as legendas no clipe.', kind: 'boolean' },
+  { key: 'headline', group: 'shorts', label: 'Gancho na tela', hint: 'Mostra o gancho nos primeiros segundos.', kind: 'boolean' },
+  { key: 'longMinMin', group: 'long', label: 'Vídeo longo mais curto', hint: 'Cada vídeo longo dura pelo menos isto.', kind: 'number', min: 2, max: 120, step: 1, unit: 'min' },
+  { key: 'longMaxMin', group: 'long', label: 'Vídeo longo mais longo', hint: 'Trechos maiores são divididos no ponto mais calmo.', kind: 'number', min: 3, max: 240, step: 1, unit: 'min' },
+  { key: 'longPerActivity', group: 'long', label: 'Vídeos por atividade', hint: 'Quantos vídeos longos um jogo ou react pode dar.', kind: 'number', min: 1, max: 4, step: 1, unit: '' },
+  { key: 'minActivityMin', group: 'long', label: 'Atividade mais curta', hint: 'Jogo ou react menor que isto se junta ao vizinho.', kind: 'number', min: 3, max: 60, step: 1, unit: 'min' },
+  { key: 'skipOpening', group: 'long', label: 'Pular a abertura', hint: 'A tela de “já começa” e o aquecimento.', kind: 'boolean' },
+  { key: 'skipClosing', group: 'long', label: 'Pular a despedida', hint: 'O fim da live, a raid e o encerramento.', kind: 'boolean' },
+  { key: 'skipBreaks', group: 'long', label: 'Pular intervalos', hint: 'Telas de “já volto” e pausas em silêncio.', kind: 'boolean' },
 ];
 
 /** Read stored parameters, dropping anything out of range rather than failing a run. */
