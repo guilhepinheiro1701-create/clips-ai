@@ -24,12 +24,26 @@ export type ClipLayout =
       /** Share of the output height given to the cam panel. */
       camShare: number;
       camPosition: 'top' | 'bottom';
+    }
+  | {
+      /**
+       * The talk in one panel and illustrating footage in the other
+       * (`design.broll`): the reaction format. Where no footage is laid, the
+       * second panel shows the talk blurred.
+       */
+      kind: 'react';
+      /** Share of the output height given to the speaker. */
+      share: number;
+      position: 'top' | 'bottom';
     };
 
 export const FULL_LAYOUT: ClipLayout = { kind: 'full' };
 
 /** A third-ish for the face, the rest for the game — the usual stream-clip split. */
 export const DEFAULT_CAM_SHARE = 0.36;
+
+/** What the biggest reaction channels use: a little under half for whoever talks. */
+export const DEFAULT_REACT_SHARE = 0.43;
 
 /** Layouts other than full frame only exist for vertical output. */
 export function layoutSupported(aspect: AspectRatio): boolean {
@@ -49,6 +63,15 @@ export function resolveLayout(
   sourceHeight: number,
 ): ClipLayout {
   if (!raw || typeof raw !== 'object') return FULL_LAYOUT;
+  const react = raw as Partial<Extract<ClipLayout, { kind: 'react' }>>;
+  if (react.kind === 'react') {
+    if (!layoutSupported(aspect) || sourceWidth <= 0 || sourceHeight <= 0) return FULL_LAYOUT;
+    return {
+      kind: 'react',
+      share: clamp(Number(react.share) || DEFAULT_REACT_SHARE, 0.25, 0.75),
+      position: react.position === 'bottom' ? 'bottom' : 'top',
+    };
+  }
   const l = raw as Partial<Extract<ClipLayout, { kind: 'split' }>>;
   if (l.kind !== 'split' || !layoutSupported(aspect) || !l.cam) return FULL_LAYOUT;
   if (sourceWidth <= 0 || sourceHeight <= 0) return FULL_LAYOUT;
@@ -82,6 +105,24 @@ export function splitPanels(layout: Extract<ClipLayout, { kind: 'split' }>, aspe
   return { width: target.width, camHeight, gameHeight: target.height - camHeight };
 }
 
+/** The two panels of the react layout, in canvas pixels. */
+export function reactPanels(layout: Extract<ClipLayout, { kind: 'react' }>, aspect: AspectRatio): { speaker: LayoutRect; broll: LayoutRect } {
+  const { width, height } = ASPECT_DIMENSIONS[aspect];
+  const speakerH = even(height * layout.share);
+  const top = layout.position === 'top';
+  return {
+    speaker: { x: 0, y: top ? 0 : height - speakerH, w: width, h: speakerH },
+    broll: { x: 0, y: top ? speakerH : 0, w: width, h: height - speakerH },
+  };
+}
+
+/** Where the two panels of a stacked layout meet, 0-1 of the height; null for a full frame. */
+export function seamAt(layout: ClipLayout): number | null {
+  if (layout.kind === 'react') return layout.position === 'top' ? layout.share : 1 - layout.share;
+  if (layout.kind === 'split') return layout.camPosition === 'top' ? layout.camShare : 1 - layout.camShare;
+  return null;
+}
+
 /**
  * The crop of the source that fills the game panel.
  *
@@ -92,7 +133,7 @@ export function splitPanels(layout: Extract<ClipLayout, { kind: 'split' }>, aspe
 export function gameCrop(
   sourceWidth: number,
   sourceHeight: number,
-  panels: SplitPanels,
+  panels: Pick<SplitPanels, 'width' | 'gameHeight'>,
   centreX: number,
   avoid?: LayoutRect,
 ): LayoutRect {

@@ -612,6 +612,12 @@ export interface RenderSpec {
   sourceHeight?: number;
   /** Output frame rate: 60 for a 60 fps source (RENDER_FPS=auto), else 30. */
   fps?: number;
+  /** Where words are, clip seconds: what the design's sounds dip under. */
+  speech?: Array<{ start: number; end: number }>;
+  /** Layers, b-roll, colour, effects, sounds and speed (src/lib/design). Optional for older specs. */
+  design?: import('@/lib/design/schema').Design | null;
+  /** The library items the design uses, by id. */
+  media?: Record<string, import('@/lib/design/scene').MediaInfo & { key: string }>;
   /** Pauses cut out of the clip. Ranges are in source seconds. */
   pauses?: import('@/lib/pauses').PauseSettings | null;
 }

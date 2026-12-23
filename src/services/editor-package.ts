@@ -102,6 +102,8 @@ export async function buildEditorPackage(clipId: string, signal?: AbortSignal): 
     // The layers above the source, built from the same spec a render uses.
     const spec = await renderingService.buildSpec(clip.id);
     const timeline = removed.length ? outputDuration(clip.end - clip.start, removed) : clip.end - clip.start;
+    const media = await renderingService.localFiles(spec);
+    cleanups.push(media.cleanup);
     const layers: XmemlLayer[] = [];
     const layerFiles: ZipEntry[] = [];
 
@@ -111,7 +113,12 @@ export async function buildEditorPackage(clipId: string, signal?: AbortSignal): 
     await renderClip({
       inputPath: source.path,
       outputPath: framedOut,
-      spec: { ...spec, captions: [], overlays: [], watermark: null, music: null, zoom: 1, autoZoom: null },
+      spec: {
+        ...spec, captions: [], overlays: [], watermark: null, music: null, zoom: 1, autoZoom: null,
+        // Footage and colour are the picture; what is drawn over it, and the speed, the editor does.
+        design: spec.design ? { ...spec.design, layers: [], effects: [], sounds: [], progress: null, speed: 1 } : null,
+      },
+      mediaPaths: media.paths.mediaPaths,
       sourceWidth: spec.sourceWidth,
       sourceHeight: spec.sourceHeight,
       signal,

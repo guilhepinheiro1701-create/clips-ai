@@ -37,7 +37,8 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
 
   const filename = decodeURIComponent(req.headers.get('x-file-name') ?? '').trim();
   const contentType = req.headers.get('x-file-type') ?? req.headers.get('content-type') ?? '';
-  const declaredSize = Number(req.headers.get('x-file-size') ?? req.headers.get('content-length') ?? 0);
+  // A streamed body has no length up front: the limit is then kept as the bytes arrive.
+  const declaredSize = Number(req.headers.get('x-file-size') ?? req.headers.get('content-length') ?? 1);
 
   if (!filename) {
     throw errors.validation('The upload is missing the x-file-name header.');

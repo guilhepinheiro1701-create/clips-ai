@@ -47,8 +47,10 @@ describe('MCP JSON-RPC', () => {
     const r = (await handleRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' })) as { result: { tools: Array<{ name: string; inputSchema: { type: string } }> } };
     expect(r.result.tools.map((t) => t.name)).toEqual(TOOLS.map((t) => t.name));
     expect(r.result.tools.every((t) => t.inputSchema.type === 'object')).toBe(true);
-    expect(r.result.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['create_project_from_link', 'get_transcript', 'create_clip', 'set_neuron']));
+    expect(r.result.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['import_media', 'create_upload_link', 'edit_clip', 'view_clip', 'create_project_from_link', 'get_transcript', 'create_clip', 'set_neuron']));
   });
+
+  it('names every tool once', () => expect(new Set(TOOLS.map((t) => t.name)).size).toBe(TOOLS.length));
 
   it('reports a tool failure as a tool result, and unknown things as errors', async () => {
     const bad = (await handleRpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'create_clip', arguments: { project_id: 'x', start_sec: 10, end_sec: 5 } } })) as {

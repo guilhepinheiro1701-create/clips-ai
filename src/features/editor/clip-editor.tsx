@@ -19,7 +19,6 @@ import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Captions,
-  Crop,
   Download,
   FileArchive,
   Info,
@@ -32,7 +31,6 @@ import {
   Sparkles,
   Type,
   Undo2,
-  Volume2,
 } from 'lucide-react';
 import { AnimatedNumber } from '@/components/ui/animated-number';
 import { usePageCommands } from '@/components/layout/page-commands';
@@ -77,6 +75,10 @@ import {
 } from '@/components/ui/breadcrumb';
 import ButtonCopy from '@/components/smoothui/button-copy';
 import { LayoutPanel } from './layout-panel';
+import { DesignPanel } from './design-panel';
+import { useMediaLibrary } from './use-media-library';
+import { EMPTY_DESIGN, shiftDesign, type Design } from '@/lib/design/schema';
+import { clipDesign } from '@/lib/design/title';
 import { PausePanel } from './pause-panel';
 import { DEFAULT_MIN_PAUSE_SEC, clipRemovals, type PauseSettings } from '@/lib/pauses';
 
@@ -164,6 +166,8 @@ export function ClipEditor({ clipId }: { clipId: string }) {
     thumbnailTime: 0,
     audio: DEFAULT_AUDIO_SETTINGS,
     layout: FULL_LAYOUT,
+    design: EMPTY_DESIGN,
+    designOrigin: 0,
     pauses: NO_PAUSES,
     captionsOn: true,
     autoZoomOn: true,
@@ -178,12 +182,17 @@ export function ClipEditor({ clipId }: { clipId: string }) {
   const musicLibrary = useMusicLibrary();
   const musicTrack = state.audio.music ? musicLibrary.tracks.find((t) => t.id === state.audio.music!.trackId) : undefined;
   const musicSpeech = useMemo(() => speechRanges(state.captions.flatMap((c) => cueWords(c))), [state.captions]);
+  // A sound of the media library can be the music too (an AI sets it so).
+  const mediaLibrary = useMediaLibrary();
+  const mediaTrack = state.audio.music ? mediaLibrary.items.find((m) => m.id === state.audio.music!.trackId && m.url) : undefined;
+  const musicUrl = musicTrack?.url ?? mediaTrack?.url ?? null;
+  const musicLength = musicTrack?.durationSec ?? mediaTrack?.durationSec ?? 0;
   const previewMusic = useMemo(
     () =>
-      state.audio.music && musicTrack
+      state.audio.music && musicUrl
         ? {
-            url: musicTrack.url,
-            trackDurationSec: musicTrack.durationSec,
+            url: musicUrl,
+            trackDurationSec: musicLength,
             volume: state.audio.music.volume,
             duck: state.audio.music.duck,
             duckLevel: state.audio.music.duckLevel,
@@ -191,7 +200,24 @@ export function ClipEditor({ clipId }: { clipId: string }) {
             speech: musicSpeech,
           }
         : null,
-    [state.audio.music, musicTrack, musicSpeech],
+    [state.audio.music, musicUrl, musicLength, musicSpeech],
+  );
+
+  // The design over the clip's present edges. Dragging an edge in and out
+  // again loses nothing: the stored one is only moved when it is edited.
+  const design = useMemo(
+    () => (Math.abs(state.start - state.designOrigin) < 0.0005 ? state.design : shiftDesign(state.design, state.start - state.designOrigin, state.end - state.start)),
+    [state.design, state.designOrigin, state.start, state.end],
+  );
+  const editDesign = useCallback(
+    (update: (design: Design) => Design, tag?: string) =>
+      commit((prev) => {
+        const shift = prev.start - prev.designOrigin;
+        const now = Math.abs(shift) < 0.0005 ? prev.design : shiftDesign(prev.design, shift, prev.end - prev.start);
+        const next = update(now);
+        return next === now ? prev : { ...prev, design: next, designOrigin: prev.start };
+      }, tag && `design-${tag}`),
+    [commit],
   );
 
   // Sound effects: the same plan the render mixes (src/services/rendering.ts).
@@ -250,6 +276,8 @@ export function ClipEditor({ clipId }: { clipId: string }) {
           : null,
       );
 
+      // An old yellow headline becomes today's title, as the render shows it.
+      const drawn = clipDesign(loaded.editorState, loaded.aspectRatio as AspectRatio);
       reset({
         start: loaded.start,
         end: loaded.end,
@@ -262,7 +290,9 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         captions: captionData.cues,
         captionStyle: captionData.style,
         reframe: loaded.reframe,
-        overlays: loaded.editorState.overlays ?? [],
+        overlays: drawn.overlays,
+        design: drawn.design,
+        designOrigin: loaded.start,
         thumbnailTime: loaded.thumbnailTime,
         audio: resolveAudioSettings(loaded.editorState.audio),
         layout: loaded.editorState.layout ?? FULL_LAYOUT,
@@ -344,6 +374,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
           overlays: state.overlays,
           audio: state.audio,
           layout: state.layout,
+          design,
           pauses: state.pauses,
           captionsOff: !state.captionsOn,
           autoZoomOff: !state.autoZoomOn,
@@ -697,20 +728,33 @@ export function ClipEditor({ clipId }: { clipId: string }) {
             <CardContent className="p-4">
               <ErrorBoundary label="The style panel">
               <Tabs defaultValue="captions">
-                <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value="captions">
-                    <Captions className="size-4" />
+                <TabsList className="grid w-full grid-cols-4">
+                  <TabsTrigger value="layers" className="px-1">
+                    Layers
+                  </TabsTrigger>
+                  <TabsTrigger value="captions" className="px-1">
                     Style
                   </TabsTrigger>
-                  <TabsTrigger value="frame">
-                    <Crop className="size-4" />
+                  <TabsTrigger value="frame" className="px-1">
                     Frame
                   </TabsTrigger>
-                  <TabsTrigger value="audio">
-                    <Volume2 className="size-4" />
+                  <TabsTrigger value="audio" className="px-1">
                     Audio
                   </TabsTrigger>
                 </TabsList>
+
+                <TabsContent value="layers">
+                  <DesignPanel
+                    design={design}
+                    onChange={editDesign}
+                    aspectRatio={state.aspectRatio}
+                    layout={state.layout}
+                    time={currentTime}
+                    duration={clipDuration}
+                    onSeek={setCurrentTime}
+                    library={mediaLibrary}
+                  />
+                </TabsContent>
 
                 <TabsContent value="captions">
                   <CaptionStylePanel
@@ -809,6 +853,9 @@ export function ClipEditor({ clipId }: { clipId: string }) {
                 skipRanges={state.pauses.enabled ? clipRemovals(state.pauses.ranges, state.start, state.end) : undefined}
                 music={previewMusic}
                 sfx={previewSfx}
+                design={design}
+                media={mediaLibrary.media}
+                speech={musicSpeech}
                 currentTime={currentTime}
                 onTimeChange={setCurrentTime}
                 playing={playing}

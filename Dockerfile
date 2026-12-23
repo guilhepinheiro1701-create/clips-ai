@@ -51,7 +51,7 @@ RUN apt-get update \
       ffmpeg \
       openssl \
       ca-certificates \
-      fonts-dejavu-core \
+      fonts-dejavu-core fonts-noto-color-emoji \
       fontconfig \
  && rm -rf /var/lib/apt/lists/*
 

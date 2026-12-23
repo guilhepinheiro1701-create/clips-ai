@@ -43,7 +43,8 @@ import {
   type TranscriptWord,
 } from '@/types';
 import { round } from '@/lib/utils';
-import { headlineOverlay } from '@/lib/overlay-text';
+import { EMPTY_DESIGN } from '@/lib/design/schema';
+import { titleLayer } from '@/lib/design/title';
 import { AUTO_MIN_PAUSE_SEC, findPauses, type PauseSettings } from '@/lib/pauses';
 import { formatClock, processingRange, rangeCovers, segmentsInRange, whisperPrompt } from '@/ai/instructions';
 import { toJson } from '@/lib/json';
@@ -553,17 +554,17 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
         section ? { start: section.start, end: section.end } : { start: 0, end: durationSec || candidate.end + 2 },
       );
       if (edges.start !== candidate.start || edges.end !== candidate.end) settled++;
-      // The title on screen over the first seconds, when the project asks for it.
+      // The title on screen for the whole clip, when the project asks for it.
       // The title states what the clip is about; the hook is a quote and often
       // makes no sense out of context.
       const headline = options.headline
-        ? headlineOverlay(candidate.title || candidate.hook, options.aspectRatio, edges.end - edges.start)
+        ? titleLayer(candidate.title || candidate.hook, options.aspectRatio)
         : null;
       // Dead air between words goes, as an editor would cut it; laughs and
       // gunshots in a gap stay (findPauses keeps loud gaps).
       const pauses = options.cutPauses !== false ? autoPauses(near, edges, energy) : null;
       const editorState = {
-        ...(headline ? { overlays: [headline] } : {}),
+        ...(headline ? { design: { ...EMPTY_DESIGN, layers: [headline] } } : {}),
         ...(pauses ? { pauses } : {}),
       };
 

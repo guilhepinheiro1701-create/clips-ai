@@ -12,6 +12,8 @@ import 'server-only';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { DEFAULT_PROCESSING_OPTIONS } from '@/types';
+import { EDITOR_TOOLS } from './mcp-editor';
+import { call, num, obj, str, type RpcContext, type Tool } from './mcp-kit';
 import { isReadProcedure } from '@/viewx/client';
 import { queryViewx, setViewxGoals, simulateViewx, viewxGoals, viewxReport } from '@/viewx/service';
 
@@ -41,25 +43,6 @@ export async function checkMcpToken(header: string | null): Promise<boolean> {
   const a = Buffer.from(hash(token));
   const b = Buffer.from(row.value);
   return a.length === b.length && timingSafeEqual(a, b);
-}
-
-// --- Calling the app's own API ---------------------------------------------
-
-const base = () => `http://127.0.0.1:${process.env.PORT || 3000}`;
-
-async function call<T = unknown>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(base() + path, {
-    method,
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const text = await res.text();
-  const json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  if (!res.ok) {
-    const error = json.error as { message?: string; action?: string } | undefined;
-    throw new Error([error?.message ?? `HTTP ${res.status}`, error?.action].filter(Boolean).join(' '));
-  }
-  return json as T;
 }
 
 /** Segments per get_transcript page (the route's own maximum). */
@@ -119,25 +102,16 @@ How many: 5 to 8 from a long video (2 to 4 under 20 minutes), each on a differen
 
 For each clip:
 - create_clip with start_sec on the hook's first word and end_sec just after the conclusion's last word (the transcript gives word times).
-- title: 3 to 8 words, the hook in a line, no lies.
+- title: 3 to 8 words, the hook in a line, no lies. It stays on screen the whole clip.
 - emphasis_words: 4 to 10 words or short phrases exactly as spoken that carry the point (the number, the name, the word that turns the argument). The captions paint them in the accent colour; numbers are always painted.
 - Read the captions back (get_clip_captions). Fix only what the transcription misheard and the viewer will read: proper names, broken numbers, obvious mistakes (edit_clip_captions). When unsure, leave it.
+- Edit it: get_edit_reference has the recipes. A talking head alone loses people after a few seconds; when the clip talks about something that can be shown (a player, a match, a place, a game), show it.
 - render_clip, then submit_for_review with a title, a one-to-three-sentence description (no hashtags in it) and hashtags per platform.
 
-The render already keeps the picture moving (a punch-in on sentence ends every few seconds, around the face) and loud for phones (-14 LUFS): you do not need to ask for that.`;
+The render already keeps the picture moving (a punch-in on sentence ends every few seconds, around the face) and loud for phones (-14 LUFS): you do not need to ask for that. Look at the clip before rendering (view_clip) and once more after changes: what reads well in a list of layers can cover a face on screen.`;
 
 // --- Tools -----------------------------------------------------------------
 
-interface Tool {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-  run: (args: Record<string, unknown>) => Promise<unknown>;
-}
-
-const str = (description: string) => ({ type: 'string', description });
-const num = (description: string) => ({ type: 'number', description });
-const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties, required });
 const EMPHASIS_SCHEMA = {
   type: 'array',
   items: { type: 'string' },
@@ -156,6 +130,8 @@ type ProjectResponse = { project?: ProjectDto; clips?: Array<Record<string, unkn
 const clipsOf = (r: ProjectResponse) => r.clips ?? r.project?.clips ?? [];
 
 export const TOOLS: Tool[] = [
+  // The editor's own tools (mcp-editor.ts) come first: they are most of the work.
+  ...EDITOR_TOOLS,
   {
     name: 'get_editing_guide',
     description: 'How to pick and edit clips that hold a stranger: the rules to follow before calling create_clip. Read it once per session.',
@@ -260,13 +236,14 @@ export const TOOLS: Tool[] = [
   {
     name: 'create_clip',
     description:
-      'Make a clip of a processed project from start_sec to end_sec, with a title and the words its captions emphasise. Use it after reading the transcript to pick your own cuts (get_editing_guide says how). Captions and framing follow the new times.',
+      'Make a clip of a project from start_sec to end_sec, with a title and the words its captions emphasise. Use it after reading the transcript to pick your own cuts (get_editing_guide says how). Framing, zooms, captions and the title are made for it; then edit it with edit_clip and look at it with view_clip. Works on a project that was only uploaded too (without captions until it is processed).',
     inputSchema: obj(
       {
         project_id: str('Project id.'),
         start_sec: num('Start, in seconds of the source: the first word of the hook.'),
         end_sec: num('End, in seconds of the source: just after the last word of the conclusion.'),
-        title: str('Title for the clip.'),
+        title: str('Title for the clip. It is also drawn on screen for the whole clip, unless on_screen_title says otherwise.'),
+        on_screen_title: { type: ['string', 'null'], description: 'Text on screen when it should differ from the title; *word* highlights a word; null for none.' },
         emphasis_words: EMPHASIS_SCHEMA,
       },
       ['project_id', 'start_sec', 'end_sec'],
@@ -275,22 +252,15 @@ export const TOOLS: Tool[] = [
       const start = Number(a.start_sec);
       const end = Number(a.end_sec);
       if (!(end > start)) throw new Error('end_sec must be after start_sec.');
-      const p = await call<ProjectResponse>('GET', `/api/projects/${a.project_id}`);
-      const template = clipsOf(p)[0];
-      if (!template) throw new Error('The project has no clip yet to start from: process it first (create_project_from_link).');
-      const copy = await call<{ clip: { id: string } }>('POST', `/api/clips/${template.id}/duplicate`, {});
       const emphasis = emphasisOf(a);
-      await call('PATCH', `/api/clips/${copy.clip.id}`, {
+      const r = await call<{ clip: { id: string; start: number; end: number; title: string } }>('POST', `/api/projects/${a.project_id}/clips`, {
         start,
         end,
         ...(a.title ? { title: String(a.title).slice(0, 200) } : {}),
+        ...(a.on_screen_title !== undefined ? { onScreenTitle: a.on_screen_title === null ? null : String(a.on_screen_title).slice(0, 300) } : {}),
         ...(emphasis ? { keywords: emphasis } : {}),
       });
-      // The copy carries the template's crop, planned over the template's
-      // seconds: frame the new range on its own. A failure here is not fatal,
-      // the renderer re-plans a crop that does not cover its clip.
-      await call('POST', `/api/clips/${copy.clip.id}/reframe`, { mode: 'auto' }).catch(() => undefined);
-      return { clip_id: copy.clip.id, start, end };
+      return { clip_id: r.clip.id, start: r.clip.start, end: r.clip.end, title: r.clip.title };
     },
   },
   {
@@ -989,7 +959,7 @@ interface RpcRequest {
 export const PROTOCOL_VERSION = '2025-06-18';
 
 /** Answer one JSON-RPC message; null for a notification (no id). */
-export async function handleRpc(msg: RpcRequest): Promise<Record<string, unknown> | null> {
+export async function handleRpc(msg: RpcRequest, context: RpcContext = {}): Promise<Record<string, unknown> | null> {
   const reply = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id ?? null, result });
   const fail = (code: number, message: string) => ({ jsonrpc: '2.0', id: msg.id ?? null, error: { code, message } });
   if (msg.id === undefined || msg.id === null) return null;
@@ -999,9 +969,9 @@ export async function handleRpc(msg: RpcRequest): Promise<Record<string, unknown
       return reply({
         protocolVersion: typeof msg.params?.protocolVersion === 'string' ? msg.params.protocolVersion : PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: 'clipforge', version: '1.7.0' },
+        serverInfo: { name: 'clipforge', version: '2.0.0' },
         instructions:
-          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_editing_guide and the whole get_transcript, then create_clip for each cut you choose (start on the hook, end on the conclusion, with emphasis_words) and render_clip. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. list_quick_responses shows the fixes the owner asks for most, so avoid them up front. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them); viewx_advice says which campaigns to join or leave, viewx_gains who gained most views lately, viewx_simulate runs "what if" paces and viewx_goals tracks their goals, so you can choose which campaign the next clips should go to. get_metrics and list_top_videos show views per channel and the videos that worked best; get_dashboard, list_posts and list_clips show where everything stands.',
+          'ClipForge turns long videos and stream VODs into short clips on the owner\'s home server. To analyse a video yourself: create_project_from_link, wait with get_job_status until it is COMPLETED, read get_editing_guide and the whole get_transcript, then create_clip for each cut you choose (start on the hook, end on the conclusion, with emphasis_words) and render_clip. ClipForge is also a full video editor for you: import_media brings footage, pictures and sounds by link or data (create_upload_link for files, search_videos to find footage), get_edit_reference explains every edit, get_clip_timeline reads a clip, edit_clip changes layers, b-roll, layout, colour, effects, sounds, captions, cuts and speed in one call, and view_clip shows you frames of the result before you render: always look. Learning presets (Aprendizado) teach the built-in AI what the owner wants. Edited clips go to the owner through submit_for_review (Revisão), with proposed title, description and hashtags per platform; the owner posts from there. list_quick_responses shows the fixes the owner asks for most, so avoid them up front. When the owner asks for fixes, list_review_items shows the notes: fix with update_clip, reframe_clip, edit_clip_captions, render_clip, then resolve_review_notes. Clips the owner approves without posting (list_review_items status "approved") are yours to schedule with schedule_review_item at a good time. Call post_clip only when the owner explicitly tells you to post; each video goes once per platform. The owner clips for Viewx championships (viewx.com.br): viewx_overview, viewx_campaigns, viewx_campaign_ranking, viewx_my_posts and viewx_forecast read their account and leaderboards (viewx_sync refreshes them); viewx_advice says which campaigns to join or leave, viewx_gains who gained most views lately, viewx_simulate runs "what if" paces and viewx_goals tracks their goals, so you can choose which campaign the next clips should go to. get_metrics and list_top_videos show views per channel and the videos that worked best; get_dashboard, list_posts and list_clips show where everything stands.',
       });
     case 'ping':
       return reply({});
@@ -1011,7 +981,14 @@ export async function handleRpc(msg: RpcRequest): Promise<Record<string, unknown
       const tool = TOOLS.find((t) => t.name === msg.params?.name);
       if (!tool) return fail(-32602, `Unknown tool: ${String(msg.params?.name)}`);
       try {
-        const result = await tool.run((msg.params?.arguments as Record<string, unknown>) ?? {});
+        const result = await tool.run((msg.params?.arguments as Record<string, unknown>) ?? {}, context);
+        // Pictures go as pictures, for the model to see, not as text.
+        if (result && typeof result === 'object' && Array.isArray((result as { images?: unknown }).images)) {
+          const { images, ...rest } = result as { images: string[] };
+          return reply({
+            content: [{ type: 'text', text: JSON.stringify(rest, null, 2) }, ...images.map((data) => ({ type: 'image', data, mimeType: 'image/jpeg' }))],
+          });
+        }
         return reply({ content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] });
       } catch (err) {
         return reply({ content: [{ type: 'text', text: (err as Error).message }], isError: true });

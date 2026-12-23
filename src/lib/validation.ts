@@ -5,6 +5,7 @@
  * unvalidated. Kept in one file so the client can import the same types.
  */
 import { z } from 'zod';
+import { designSchema } from '@/lib/design/schema';
 import { ASPECT_RATIOS, DEFAULT_SCORE_WEIGHTS, SCORE_FACTORS } from '@/types';
 
 export const emailSchema = z
@@ -58,6 +59,7 @@ export const layoutSchema = z.discriminatedUnion('kind', [
     camShare: z.number().min(0.2).max(0.55),
     camPosition: z.enum(['top', 'bottom']),
   }),
+  z.object({ kind: z.literal('react'), share: z.number().min(0.25).max(0.75), position: z.enum(['top', 'bottom']) }),
 ]);
 
 export const audioSettingsSchema = z
@@ -273,6 +275,7 @@ export const updateClipSchema = z.object({
       captionsOff: z.boolean().optional(),
       autoZoomOff: z.boolean().optional(),
       sfxOff: z.boolean().optional(),
+      design: designSchema.nullable().optional(),
     })
     .optional(),
 });

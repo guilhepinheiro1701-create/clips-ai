@@ -9,7 +9,7 @@ services:
       APP_PORT: 3000
       # MCP clients (Claude) cannot sign in to Umbrel: /api/mcp skips its
       # login and is guarded by ClipForge's own token (Settings > MCP).
-      PROXY_AUTH_WHITELIST: "/api/mcp"
+      PROXY_AUTH_WHITELIST: "/api/mcp,/api/mcp/*"
 
   web:
     # Built by GitHub Actions (.github/workflows/umbrel-image.yml in clips-ai)

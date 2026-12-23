@@ -122,6 +122,7 @@ model User {
   settings         UserSettings?
   clipFeedback     ClipFeedback[]
   musicTracks      MusicTrack[]
+  media            MediaAsset[]
   montages         Montage[]
   learningProfiles LearningProfile[]
   socialAccounts   SocialAccount[]
@@ -324,6 +325,8 @@ model Clip {
   thumbnailTime    Float         @default(0)
   /// Free-form editor state (zoom, trims, text overlays).
   editorState      Json?
+  /// Earlier edit states, newest last, for undo (services/clip-edit.ts).
+  editHistory      Json?
   selected         Boolean       @default(true)
   /// Set when the owner (or Claude, over MCP) marks the clip a favorite: the Favoritos page lists these, newest first.
   favoritedAt      DateTime?
@@ -618,6 +621,35 @@ model MusicTrack {
   storageKey  String
   durationSec Float    @default(0)
   sizeBytes   Int      @default(0)
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+/// Footage, pictures and sounds to lay on clips (src/services/media.ts),
+/// normalised on the way in so the browser and the render read them alike.
+model MediaAsset {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// video | image | audio; empty until the file was read.
+  kind        String   @default("")
+  /// processing | ready | failed
+  status      String   @default("processing")
+  name        String
+  /// What it shows, for whoever picks footage later.
+  note        String   @default("")
+  tags        String[] @default([])
+  sourceUrl   String?
+  storageKey  String   @default("")
+  width       Int      @default(0)
+  height      Int      @default(0)
+  durationSec Float    @default(0)
+  hasAudio    Boolean  @default(false)
+  sizeBytes   BigInt   @default(0)
+  /// Seconds at which the picture cuts to another shot.
+  shots       Json?
+  error       String?
   createdAt   DateTime @default(now())
 
   @@index([userId, createdAt])

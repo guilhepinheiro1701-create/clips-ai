@@ -79,6 +79,8 @@ were removed on purpose.
 | Render (crop/reframe, zoom, layout, captions, overlays, audio chain, music and sound-effect mix) | `src/video/render.ts`, `src/video/audio-chain.ts` |
 | Shared preview/export rules (client-safe) | `src/lib/captions/*`, `src/lib/overlay-text.ts`, `src/lib/music.ts`, `src/lib/sfx.ts`, `src/lib/zoom-curve.ts`, `src/lib/pauses.ts`, `src/lib/layout.ts` |
 | Editor | `src/features/editor/*` |
+| Design engine: title, layers, b-roll, looks, effects, sounds, speed | `src/lib/design/*` (shared), `src/video/compose.ts` + `layer-art.ts` (export), `src/features/editor/design-stage.tsx` (preview), `design-panel.tsx` |
+| Media library, editor over MCP | `src/services/media.ts`, `clip-edit.ts`, `frames.ts`, `mcp-editor.ts`; `src/app/api/media/*`, `/api/clips/[id]/edit`, `/api/clips/[id]/frames` |
 | Project page (clip grid, sort/filter, montages) | `src/features/projects/*` |
 | Montage, timeline XML | `src/video/montage.ts`, `src/services/montage.ts`, `src/lib/xmeml.ts` |
 | Setup and update scripts (Windows `.bat` + `.mjs`) | `scripts/`, `setup*.bat`, `update.*` |
@@ -98,6 +100,10 @@ were removed on purpose.
    - **Overlays:** Inter at the overlay's weight, (x, y) is the centre, one
      drawtext per line. Uses `y_align=font` on ffmpeg ≥ 6.1, with a fallback.
    - **Zoom:** `zoom-curve.ts`.
+   - **Design:** `buildScene` + `poseAt` say what is where at output time;
+     text and shapes are SVG (`layerArt`), drawn by the browser and by sharp.
+     Text is measured with `font-metrics.json`: after adding a font to
+     `public/fonts/captions`, run `scripts/make-font-metrics.mjs`.
    - **Pauses:** removed ranges in source seconds.
    - **Music:** ducking from the word timings. The same curve is played by
      an `<audio>` in the editor and compiled to an ffmpeg `volume`
@@ -296,7 +302,7 @@ measurements; this is what an agent needs on top of it.
   bearer token from Settings (sha256 in `AppSetting` `mcpTokenHash`). Tools
   call the app's own API on 127.0.0.1, so it needs SINGLE_USER. Umbrel's
   app_proxy lets `/api/mcp` past its login (`PROXY_AUTH_WHITELIST`).
-  `create_clip` duplicates the project's first clip and moves its edges.
+  `create_clip` makes a clean clip (`src/services/new-clip.ts`) since 1.14.
 - **Editor package:** `timeline?format=package` (services/editor-package.ts)
   is a ZIP with the XML, SRT, the clip's stretch of source re-encoded with
   2 s handles (a stream copy would start on a keyframe and shift every time)
@@ -718,12 +724,44 @@ measurements; this is what an agent needs on top of it.
     `list_review_items` once posted, which is why the copy reads the posts.
     `postFromReview` falls back to the Instagram text for Facebook.
 
+26. Design engine and the editor for AIs (server 1.14.0, MCP 2.0.0), asked by
+    the owner after studying a competitor (Rick, @RICK_P10): speaker on top,
+    the player's best plays below, hard cuts, a two-line title on the seam.
+    - **`editorState.design`** (`designSchema`): `layers` (text, image,
+      video, shape, svg), `broll`, `look`, `brollLook`, `effects`, `sounds`,
+      `voice` (volume, mutes), `speed`, `progress`. Times are **clip
+      seconds** (0 = the clip's start in the source, before cuts and speed).
+      A trim shifts them (`shiftDesign`, in `mergeEditorState`), unless the
+      same save carries a `design`: the editor has shifted it already.
+    - **Title:** layer id `headline`, presets in `src/lib/design/text.ts`,
+      default `placa`. `clipDesign()` turns the old yellow overlay into it on
+      reading; stored clips are not rewritten. `*word*` highlights.
+    - **Layout `react`:** speaker panel follows the reframe plan, the other
+      shows `broll`. Where there is none, the talk shows blurred and dark.
+    - **Media library:** `MediaAsset`; by link (yt-dlp, with from/to, or a
+      direct file), file, base64, or a signed upload link that expires in 2 h
+      (`/api/mcp/upload/<token>`, past Umbrel's login through
+      `PROXY_AUTH_WHITELIST` `/api/mcp/*`). Private addresses are refused.
+      Shots of a video are found once, for `auto_broll`.
+    - **MCP:** `get_edit_reference` lists every operation (generated from
+      `OPERATIONS` in `src/lib/design/ops.ts`, so a new one documents
+      itself). `edit_clip` takes a list, all or nothing, keeps the state for
+      `undo_edit`, and returns a contact sheet; `view_clip` returns finished
+      frames through the export's own graph; `view_media` the library's.
+      Tool results can carry images.
+    - Needs sharp and `fonts-noto-color-emoji` in the image.
+    - The preview does not draw sharpening nor the green-screen key. The
+      Premiere package leaves the design out of the baked parts and ships
+      the media.
+    - Not tried for real here (no network): yt-dlp link import into the
+      library and `search_videos`. Watch the first ones on the Umbrel.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.
   A generic kill-feed motion signal would count everyone's kills, so it was
   deliberately not built.
-- **B-roll from a local folder, caption translation.**
+- **Caption translation.**
 - **Animated framing in the timeline XML.** Today it carries only the
   scale; tracking is in the rendered MP4.
 - **Durable montages.** They run in-process. A restart marks them failed;

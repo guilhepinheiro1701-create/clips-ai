@@ -9,8 +9,8 @@ import { ClipStatus, JobStatus, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { AppError, errors } from '@/lib/errors';
 import { getStorage, storageKeys } from '@/storage';
-import { hasFfmpeg, probeMedia } from '@/video/ffmpeg';
-import { renderClip, renderPoster } from '@/video/render';
+import { extractFrame, hasFfmpeg, probeMedia } from '@/video/ffmpeg';
+import { renderClip, renderFrames, renderPoster } from '@/video/render';
 import { isPlanStale } from '@/video/reframe';
 import { resolveAIProvider } from '@/ai/registry';
 import { unloadOllamaModel } from '@/ai/providers/ollama';
@@ -22,6 +22,9 @@ import { autoZoomEnabled } from '@/lib/user-settings';
 import { planSfx } from '@/lib/sfx';
 import { resolveMusic, speechRanges } from '@/lib/music';
 import { cueWords } from '@/lib/captions/build';
+import { designMediaIds } from '@/lib/design/schema';
+import { clipDesign } from '@/lib/design/title';
+import { mediaInfo } from './media';
 import { fromJson, fromJsonOr, toJson } from '@/lib/json';
 import { captionService } from './caption';
 import { autoReframe } from './reframe';
@@ -63,27 +66,28 @@ export class RenderingService {
           }
         : null;
 
-    // Music: the track must still be in this user's library.
+    // Music: the track, or a sound of the media library, must still be there.
     const musicSettings = resolveMusic(editorState.audio?.music);
-    const track = musicSettings
-      ? await prisma.musicTrack.findFirst({ where: { id: musicSettings.trackId, userId: clip.project.userId } })
-      : null;
+    const track = musicSettings ? (await mediaInfo(clip.project.userId, [musicSettings.trackId]))[musicSettings.trackId] : null;
+    // From every cue, shown or not: the music ducks under speech whether or
+    // not the words are on screen.
+    const speech = speechRanges(captions.flatMap((c) => cueWords(c)));
     const music =
-      musicSettings && track?.storageKey
+      musicSettings && track?.hasAudio
         ? {
-            key: track.storageKey,
+            key: track.key,
             volume: musicSettings.volume,
             duck: musicSettings.duck,
             duckLevel: musicSettings.duckLevel,
             offsetSec: musicSettings.offsetSec % Math.max(1, track.durationSec),
-            // From every cue, shown or not: the music ducks under speech
-            // whether or not the words are on screen.
-            speech: speechRanges(captions.flatMap((c) => cueWords(c))),
+            speech,
           }
         : null;
 
+    const { design, overlays } = clipDesign(editorState, aspect);
+
     const autoZoom =
-      editorState.autoZoomOff || !(await autoZoomEnabled(clip.project.userId)) ? null : (editorState.autoZoom ?? null);
+      editorState.autoZoomOff || !(editorState.autoZoom?.manual || (await autoZoomEnabled(clip.project.userId))) ? null : (editorState.autoZoom ?? null);
     const shownCaptions = captionsShown(editorState, options) ? captions : [];
     const sfx = editorState.sfxOff
       ? null
@@ -98,7 +102,10 @@ export class RenderingService {
       reframe: fromJson<ReframePlan>(clip.reframe) ?? null,
       captions: shownCaptions,
       captionStyle,
-      overlays: editorState.overlays ?? [],
+      overlays,
+      design,
+      media: await mediaInfo(clip.project.userId, designMediaIds(design)),
+      speech,
       watermark,
       zoom: editorState.zoom ?? 1,
       autoZoom,
@@ -188,15 +195,10 @@ export class RenderingService {
     const posterPath = path.join(workDir, 'poster.jpg');
 
     const source = await storage.toLocalPath(spec.sourceKey);
-    let watermark: { path: string; cleanup: () => Promise<void> } | null = null;
-    let music: { path: string; cleanup: () => Promise<void> } | null = null;
+    let extras: Awaited<ReturnType<RenderingService['localFiles']>> | null = null;
 
     try {
-      if (spec.watermark) {
-        watermark = await storage.toLocalPath(spec.watermark.key).catch(() => null);
-      }
-      // A track deleted since the render was queued: render without music.
-      if (spec.music) music = await storage.toLocalPath(spec.music.key).catch(() => null);
+      extras = await this.localFiles(spec);
 
       // NVENC needs video memory too, and on a 4 GB card a warm local model
       // leaves it none: the encode then fails over to the CPU. Hand it back
@@ -209,8 +211,7 @@ export class RenderingService {
         inputPath: source.path,
         outputPath,
         spec,
-        watermarkPath: watermark?.path ?? null,
-        musicPath: music?.path ?? null,
+        ...extras.paths,
         sourceWidth: spec.sourceWidth,
         sourceHeight: spec.sourceHeight,
         signal: options.signal,
@@ -224,13 +225,13 @@ export class RenderingService {
 
       let posterKey: string | null = null;
       try {
-        await renderPoster({
-          inputPath: source.path,
-          outputPath: posterPath,
-          spec,
-          timeSec: Math.min(1.5, (spec.end - spec.start) * 0.2),
-          signal: options.signal,
-        });
+        const timeSec = Math.min(1.5, (spec.end - spec.start) * 0.2);
+        const design = spec.design;
+        // A clip with footage or layers is recognised by them: its poster is a
+        // frame of the finished video.
+        if (design && (design.layers.length || design.broll.length)) {
+          await extractFrame(outputPath, posterPath, timeSec, { width: 540, signal: options.signal });
+        } else await renderPoster({ inputPath: source.path, outputPath: posterPath, spec, timeSec, signal: options.signal });
         posterKey = storageKeys.clip(userId, projectId, spec.clipId, `poster-${renderJobId}.jpg`);
         await storage.putFile(posterKey, posterPath, 'image/jpeg');
       } catch {
@@ -254,8 +255,43 @@ export class RenderingService {
     } finally {
       await rm(workDir, { recursive: true, force: true }).catch(() => {});
       await source.cleanup();
-      await watermark?.cleanup();
-      await music?.cleanup();
+      await extras?.cleanup();
+    }
+  }
+
+  /** The files a spec needs besides its source. One deleted meanwhile costs its layer, never the render. */
+  async localFiles(spec: RenderSpec) {
+    const storage = getStorage();
+    const open: Array<{ cleanup: () => Promise<void> }> = [];
+    const get = async (key?: string) => {
+      if (!key) return null;
+      const local = await storage.toLocalPath(key).catch(() => null);
+      if (local) open.push(local);
+      return local?.path ?? null;
+    };
+    const mediaPaths: Record<string, string> = {};
+    for (const [id, item] of Object.entries(spec.media ?? {})) {
+      const file = await get(item.key);
+      if (file) mediaPaths[id] = file;
+    }
+    return {
+      paths: { watermarkPath: await get(spec.watermark?.key), musicPath: await get(spec.music?.key), mediaPaths },
+      cleanup: async () => {
+        for (const local of open) await local.cleanup();
+      },
+    };
+  }
+
+  /** Frames of a clip as it would be exported now, at seconds of the finished video. */
+  async frames(clipId: string, times: number[], width: number, signal?: AbortSignal) {
+    const spec = await this.buildSpec(clipId);
+    const source = await getStorage().toLocalPath(spec.sourceKey);
+    const extras = await this.localFiles(spec);
+    try {
+      return await renderFrames({ inputPath: source.path, spec, ...extras.paths, times, width, signal });
+    } finally {
+      await extras.cleanup();
+      await source.cleanup();
     }
   }
 

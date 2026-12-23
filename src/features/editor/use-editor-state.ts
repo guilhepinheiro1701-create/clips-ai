@@ -11,6 +11,7 @@
  * that, one drag would fill the undo stack with a hundred entries.
  */
 import type { AudioSettings } from '@/lib/audio-settings';
+import type { Design } from '@/lib/design/schema';
 import type { ClipLayout } from '@/lib/layout';
 import type { PauseSettings } from '@/lib/pauses';
 import { useCallback, useMemo, useRef, useState } from 'react';
@@ -32,6 +33,10 @@ export interface EditorState {
   thumbnailTime: number;
   audio: AudioSettings;
   layout: ClipLayout;
+  /** Layers, footage, effects, sounds (src/lib/design), in seconds from `designOrigin`. */
+  design: Design;
+  /** The source second the design's times count from: a trim moves the clip's start, not this. */
+  designOrigin: number;
   pauses: PauseSettings;
   /** Captions on this clip (its own switch, or the project's default). */
   captionsOn: boolean;

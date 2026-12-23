@@ -12,7 +12,9 @@
 import { round } from '@/lib/utils';
 import { toOutputTime } from '@/lib/pauses';
 
-export type SfxSound = 'whoosh' | 'pop';
+/** Every bundled sound. `planSfx` places the first two by itself; the rest are laid by hand (or by an AI). */
+export const SFX_NAMES = ['whoosh', 'pop', 'boom', 'riser', 'click', 'ding', 'camera', 'glitch', 'suspense', 'beep', 'wrong', 'crowd'] as const;
+export type SfxSound = (typeof SFX_NAMES)[number];
 
 export interface SfxEvent {
   /** When the sound file starts, clip seconds (before pauses are cut). */
@@ -26,10 +28,36 @@ export interface SfxEvent {
 export const SFX_FILES: Record<SfxSound, string> = {
   whoosh: '/sfx/whoosh.wav',
   pop: '/sfx/pop.wav',
+  boom: '/sfx/boom.wav',
+  riser: '/sfx/riser.wav',
+  click: '/sfx/click.wav',
+  ding: '/sfx/ding.wav',
+  camera: '/sfx/camera.wav',
+  glitch: '/sfx/glitch.wav',
+  suspense: '/sfx/suspense.wav',
+  beep: '/sfx/beep.wav',
+  wrong: '/sfx/wrong.wav',
+  crowd: '/sfx/crowd.wav',
+};
+
+/** What each one is for, told to the AI and shown in the editor. */
+export const SFX_ABOUT: Record<SfxSound, string> = {
+  whoosh: 'air swoosh, 0.7 s: a transition, a zoom, something sliding in',
+  pop: 'soft blip, 0.16 s: a word or an image appearing',
+  boom: 'deep cinematic hit, 1.6 s: a reveal, a punchline',
+  riser: 'tension building up, 2 s: end it on the reveal',
+  click: 'mouse click, 0.05 s',
+  ding: 'bright bell, 1.2 s: a right answer, an idea',
+  camera: 'camera shutter, 0.25 s: a freeze or a photo appearing',
+  glitch: 'digital stutter, 0.4 s: an abrupt cut',
+  suspense: 'low drone, 4 s: tension under a sentence',
+  beep: 'censor beep, 1 s (loops): over a swear word',
+  wrong: 'buzzer, 0.7 s: a mistake, a fail',
+  crowd: 'stadium murmur, 8 s (loops): ambience under football footage',
 };
 
 /** Seconds from a file's start to its loudest point (scripts/make-sfx.mjs). */
-export const SFX_PEAK: Record<SfxSound, number> = { whoosh: 0.31, pop: 0.01 };
+export const SFX_PEAK: Record<'whoosh' | 'pop', number> = { whoosh: 0.31, pop: 0.01 };
 
 /** Under the voice, not over it. */
 export const WHOOSH_GAIN_DB = -9;

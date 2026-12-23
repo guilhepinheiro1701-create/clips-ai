@@ -15,6 +15,7 @@ import { Slider } from '@/components/ui/slider';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   DEFAULT_CAM_SHARE,
+  DEFAULT_REACT_SHARE,
   FULL_LAYOUT,
   layoutSupported,
   type ClipLayout,
@@ -72,6 +73,7 @@ export function LayoutPanel({ aspectRatio, layout, facecam, source, time, onChan
   }
 
   const split = layout.kind === 'split' ? layout : null;
+  const react = layout.kind === 'react' ? layout : null;
   const cam = split?.cam ?? facecam;
   const toSplit = (patch: Partial<Extract<ClipLayout, { kind: 'split' }>> = {}): ClipLayout => ({
     kind: 'split',
@@ -84,15 +86,15 @@ export function LayoutPanel({ aspectRatio, layout, facecam, source, time, onChan
   return (
     <section className="space-y-3 border-t border-border pt-4">
       <Label>Layout</Label>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-3 gap-2">
         <LayoutOption
           label="Full frame"
-          active={!split}
+          active={!split && !react}
           onClick={() => onChange(FULL_LAYOUT)}
           diagram={<div className="h-full w-full rounded-sm bg-muted-foreground/30" />}
         />
         <LayoutOption
-          label="Gameplay (cam + game)"
+          label="Gameplay"
           active={Boolean(split)}
           onClick={() => (cam ? onChange(toSplit()) : setPicking(true))}
           diagram={
@@ -102,9 +104,51 @@ export function LayoutPanel({ aspectRatio, layout, facecam, source, time, onChan
             </div>
           }
         />
+        <LayoutOption
+          label="Speaker + footage"
+          active={Boolean(react)}
+          onClick={() => react || onChange({ kind: 'react', share: DEFAULT_REACT_SHARE, position: 'top' })}
+          diagram={
+            <div className="flex h-full w-full flex-col gap-0.5">
+              <div className="h-[43%] rounded-sm bg-muted-foreground/30" />
+              <div className="flex-1 rounded-sm bg-primary/50" />
+            </div>
+          }
+        />
       </div>
 
-      {!cam && (
+      {react && (
+        <div className="space-y-2">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            Whoever talks fills one panel; the other shows the footage added under Layers.
+          </p>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={react.position}
+            onValueChange={(v) => v && onChange({ ...react, position: v as 'top' | 'bottom' })}
+            className="w-full"
+            aria-label="Speaker position"
+          >
+            {(['top', 'bottom'] as const).map((pos) => (
+              <ToggleGroupItem key={pos} value={pos} className="flex-1 text-xs">
+                Speaker {pos === 'top' ? 'on top' : 'at the bottom'}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <Label htmlFor="react-share" className="text-sm">Speaker size</Label>
+          <Slider
+            id="react-share"
+            min={0.25}
+            max={0.75}
+            step={0.01}
+            value={[react.share]}
+            onValueChange={([share]) => onChange({ ...react, share }, 'react-share')}
+          />
+        </div>
+      )}
+
+      {!cam && !react && (
         <p className="text-xs leading-relaxed text-muted-foreground">
           No webcam was found automatically. Pick Gameplay to mark it yourself.
         </p>

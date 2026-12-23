@@ -280,7 +280,7 @@ export function explain(err: unknown, url: string): YtDlpError {
  */
 export async function fetchRemoteMetadata(
   url: string,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; args?: string[] } = {},
 ): Promise<Record<string, unknown>> {
   if (!isSupportedPlatform(url)) {
     throw new YtDlpError('That site is not one ClipForge can import from.', 'unsupported');
@@ -291,7 +291,7 @@ export async function fetchRemoteMetadata(
   try {
     ({ stdout } = await runCommand(
       ytdlp.command,
-      [...ytdlp.prefix, ...BASE_ARGS, ...cookieArgs(), ...youtubeProxyArgs(url), ...(await pluginArgs(url)), '--dump-single-json', '--skip-download', url],
+      [...ytdlp.prefix, ...BASE_ARGS, ...cookieArgs(), ...youtubeProxyArgs(url), ...(await pluginArgs(url)), ...(options.args ?? []), '--dump-single-json', '--skip-download', url],
       { signal: options.signal, timeoutMs: 90_000 },
     ));
   } catch (err) {

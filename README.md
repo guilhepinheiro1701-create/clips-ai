@@ -34,8 +34,17 @@ Also, per project and per clip:
 
 - **Timeframe** — only that part of the video is transcribed and clipped,
   which is quicker on a long recording.
-- **Headline** — the clip's hook on screen over its first seconds, as a text
-  overlay you can move, edit or delete. Text overlays are drawn by the same
+- **Title** — the clip's hook on screen, in one of nine styles (tags, stickers,
+  outlined, marker…), with a word highlighted. Edit it under Layers.
+- **Speaker + footage** — whoever talks in one panel, matching footage in the
+  other: import videos, pictures and sounds by link or file, and fill the clip
+  with their shots.
+- **Layers and effects** — text, pictures, picture in picture, shapes, flashes,
+  shakes, sound effects, colour looks, speed and a progress bar. The preview
+  draws them with the same code as the export.
+- **An editor for AI** — over MCP, Claude can do every edit above by itself and
+  look at the finished frames (`edit_clip`, `view_clip`). See Settings → MCP.
+- **Text overlays** — older clips' plain text boxes. They are drawn by the same
   rules in the editor and the export (bundled Inter, centred on their point,
   one box per line).
 - **Speech cleanup** — besides the pauses, the editor can cut hesitations

@@ -22,7 +22,10 @@ import { dbToGain, SFX_FILES, type SfxEvent } from '@/lib/sfx';
 import { outputDuration, toOutputTime } from '@/lib/pauses';
 import { OVERLAY_FONT_BOX, OVERLAY_LINE_PITCH, overlayLines, overlayPadding } from '@/lib/overlay-text';
 import { windowAt } from '@/video/reframe';
-import { gameCrop, splitPanels, type ClipLayout } from '@/lib/layout';
+import { FULL_LAYOUT, gameCrop, reactPanels, splitPanels, type ClipLayout } from '@/lib/layout';
+import { EMPTY_DESIGN, type Design } from '@/lib/design/schema';
+import { buildScene, type MediaInfo } from '@/lib/design/scene';
+import { BrollStage, effectsAt, LayerStage, lookCss, LookFilter, SoundStage, Vignette, type StageClock } from './design-stage';
 import { ASPECT_DIMENSIONS, type AspectRatio, type CaptionCue, type CaptionStyleConfig, type ReframePlan, type TextOverlay } from '@/types';
 import { cn, clamp, formatTimecode } from '@/lib/utils';
 
@@ -54,6 +57,12 @@ export interface ClipPreviewProps {
   skipRanges?: Array<{ start: number; end: number }>;
   /** Music under the clip, played with the same dips the render applies. */
   music?: PreviewMusic | null;
+  /** Layers, footage, colour, effects, sounds and speed (src/lib/design). */
+  design?: Design;
+  /** What the library knows of the design's media, with where to load it. */
+  media?: Record<string, MediaInfo & { url: string }>;
+  /** Where words are, clip seconds: sounds that dip do it there. */
+  speech?: Array<{ start: number; end: number }>;
   /** Sound effects (clip seconds), played as the render mixes them (src/lib/sfx.ts). */
   sfx?: SfxEvent[] | null;
   /** Clip-relative seconds, controlled by the timeline. */
@@ -63,6 +72,9 @@ export interface ClipPreviewProps {
   onPlayingChange: (playing: boolean) => void;
   className?: string;
 }
+
+const NO_MEDIA: Record<string, MediaInfo & { url: string }> = {};
+const NO_RANGES: Array<{ start: number; end: number }> = [];
 
 /** Height budget for the preview box. Width is derived from it. */
 // Leaves room for the toolbar above and the timeline below, so the whole
@@ -87,6 +99,9 @@ export function ClipPreview({
   skipRanges,
   music,
   sfx,
+  design = EMPTY_DESIGN,
+  media = NO_MEDIA,
+  speech = NO_RANGES,
   currentTime,
   onTimeChange,
   playing,
@@ -186,10 +201,25 @@ export function ClipPreview({
   useEffect(() => {
     const video = videoRef.current;
     if (video) {
-      video.volume = volume;
+      const silenced = design.voice.mutes.some((m) => currentTime >= m.start && currentTime < m.end);
+      video.volume = silenced ? 0 : clamp(volume * design.voice.volume, 0, 1);
       video.muted = muted;
+      video.playbackRate = design.speed;
     }
-  }, [volume, muted]);
+  }, [volume, muted, design.voice, design.speed, currentTime, ready]);
+
+  // --- The design, worked out by the function the export uses -------------
+  const removed = skipRanges ?? NO_RANGES;
+  const scene = useMemo(
+    () => buildScene({ design, aspectRatio, layout: layout ?? FULL_LAYOUT, duration, removed, media }),
+    [design, aspectRatio, layout, duration, removed, media],
+  );
+  const outSpeech = useMemo(() => musicSpeechRanges(speech, removed), [speech, removed]);
+  const urls = useMemo(() => Object.fromEntries(Object.entries(media).map(([id, m]) => [id, m.url])), [media]);
+  const outTime = toOutputTime(clamp(currentTime, 0, duration), removed);
+  const clock: StageClock = { time: outTime, playing, speed: design.speed, volume: muted ? 0 : volume };
+  const stageScale = frameSize.height / canvas.height;
+  const effects = effectsAt(scene, outTime, stageScale);
 
   // --- Music: a second element, slaved to the video's clock ---------------
   // It follows the output timeline (pauses cut), loops over the track, and
@@ -205,13 +235,15 @@ export function ClipPreview({
     if (!el || !music) return;
     const tOut = toOutputTime(clamp(currentTime, 0, duration), skipRanges ?? []);
     const length = el.duration > 0 && Number.isFinite(el.duration) ? el.duration : music.trackDurationSec;
-    const want = length > 0 ? (music.offsetSec + tOut) % length : music.offsetSec + tOut;
+    // The music keeps its own pace when the clip is sped up.
+    const played = music.offsetSec + tOut / design.speed;
+    const want = length > 0 ? played % length : played;
     if (Math.abs(el.currentTime - want) > 0.25) el.currentTime = want;
     el.volume = clamp(musicGain(tOut, music, musicRanges, outDuration) * volume, 0, 1);
     el.muted = muted;
     if (playing && el.paused) void el.play().catch(() => {});
     if (!playing && !el.paused) el.pause();
-  }, [music, currentTime, duration, skipRanges, musicRanges, outDuration, volume, muted, playing]);
+  }, [music, currentTime, duration, skipRanges, musicRanges, outDuration, volume, muted, playing, design.speed]);
 
   // --- Sound effects: fired as the playhead passes them -------------------
   // Only during playback and only on a small step forward, so a seek or a
@@ -242,22 +274,30 @@ export function ClipPreview({
   // Split layout: the same panel sizes and game crop the renderer computes, so
   // the preview is the render rather than an approximation of it.
   const split = layout?.kind === 'split' && sourceWidth > 0 && sourceHeight > 0 ? layout : null;
-  const panels = split ? splitPanels(split, aspectRatio) : null;
+  const react = layout?.kind === 'react' && sourceWidth > 0 && sourceHeight > 0 ? layout : null;
+  const reactRects = react ? reactPanels(react, aspectRatio) : null;
+  // In the react layout the talk is the panel that follows the crop, and the
+  // footage has the one the webcam has in the split.
+  const panels = split
+    ? splitPanels(split, aspectRatio)
+    : reactRects
+      ? { width: canvas.width, camHeight: reactRects.broll.h, gameHeight: reactRects.speaker.h }
+      : null;
   const camFraction = panels ? panels.camHeight / canvas.height : 0;
   const gameBox = { width: frameSize.width, height: frameSize.height * (1 - camFraction) };
-  const camOnTop = split?.camPosition !== 'bottom';
+  const camOnTop = react ? react.position === 'bottom' : split?.camPosition !== 'bottom';
 
   // Compute the crop transform: scale the source so the crop window fills the
   // preview, then translate so the window's top-left lands at the origin.
   const reframeWindow = reframe ? windowAt(reframe, start + currentTime) : null;
   const crop =
-    split && panels
+    panels
       ? gameCrop(
           sourceWidth,
           sourceHeight,
           panels,
           reframeWindow ? reframeWindow.x + reframeWindow.w / 2 : sourceWidth / 2,
-          split.cam,
+          split?.cam,
         )
       : reframeWindow;
   const cropWidth = crop?.w ?? sourceWidth;
@@ -274,7 +314,7 @@ export function ClipPreview({
   // frame. A second <video> would have to be kept in sync with the first
   // through every seek, stall and trim; a canvas copy cannot drift.
   useEffect(() => {
-    if (!split) return;
+    if (!split && !react) return;
     let id = 0;
     const draw = () => {
       const video = videoRef.current;
@@ -283,7 +323,8 @@ export function ClipPreview({
         const ctx = target.getContext('2d');
         if (ctx) {
           // Cover-fit, centred: what ffmpeg's `increase` scale plus centre crop does.
-          const { cam } = split;
+          // Under the footage the talk is blurred and dark: what shows where no footage is laid.
+          const cam = split?.cam ?? { x: 0, y: 0, w: sourceWidth, h: sourceHeight };
           const panelAspect = target.width / target.height;
           let sw = cam.w;
           let sh = cam.h;
@@ -303,7 +344,7 @@ export function ClipPreview({
     };
     id = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(id);
-  }, [split, sourceWidth, sourceHeight]);
+  }, [split, react, sourceWidth, sourceHeight]);
   // The zoom the render uses at this instant: an animated plan replaces the
   // fixed zoom (render.ts does the same), eased by the same curve (zoomAt).
   const animated =
@@ -344,22 +385,26 @@ export function ClipPreview({
           width: `min(100%, calc(${PREVIEW_MAX_HEIGHT} * ${canvas.width / canvas.height}))`,
         }}
       >
-        {split && (
+        <LookFilter id="clip-look" look={design.look} />
+        <div className="absolute inset-0" style={{ filter: effects.filter, transform: effects.transform }}>
+        <div className="absolute inset-0" style={{ filter: lookCss('clip-look', design.look) }}>
+        {panels && (
           <canvas
             ref={camRef}
-            aria-label="Webcam panel"
+            aria-label={split ? 'Webcam panel' : 'Footage panel'}
             className="absolute inset-x-0 block w-full bg-black"
             width={Math.round(frameSize.width * (typeof window !== 'undefined' ? window.devicePixelRatio : 1))}
             height={Math.round(frameSize.height * camFraction * (typeof window !== 'undefined' ? window.devicePixelRatio : 1))}
             style={{
               height: frameSize.height * camFraction,
               top: camOnTop ? 0 : gameBox.height,
+              filter: react ? `blur(${40 * stageScale}px) brightness(0.6)` : undefined,
             }}
           />
         )}
         <div
           className="absolute inset-x-0 overflow-hidden"
-          style={split ? { top: camOnTop ? frameSize.height * camFraction : 0, height: gameBox.height } : { top: 0, bottom: 0 }}
+          style={panels ? { top: camOnTop ? frameSize.height * camFraction : 0, height: gameBox.height } : { top: 0, bottom: 0 }}
         >
         {music && <audio ref={musicRef} src={music.url} preload="auto" loop className="hidden" />}
         <video
@@ -384,6 +429,21 @@ export function ClipPreview({
           }
         />
         </div>
+        </div>
+        <Vignette look={design.look} width={canvas.width} height={canvas.height} />
+        {frameSize.height > 0 && <BrollStage scene={scene} urls={urls} clock={clock} look={design.brollLook} scale={stageScale} />}
+        {reactRects && (
+          <div
+            className="absolute inset-x-0 bg-black"
+            style={{ top: (Math.min(reactRects.speaker.y + reactRects.speaker.h, reactRects.broll.y + reactRects.broll.h) - 3) * stageScale, height: 6 * stageScale }}
+          />
+        )}
+        </div>
+        {effects.sheets.map((s, i) => (
+          <div key={i} aria-hidden className="pointer-events-none absolute inset-0" style={{ backgroundColor: s.color, opacity: s.opacity }} />
+        ))}
+        <SoundStage scene={scene} urls={urls} clock={clock} speech={outSpeech} />
+        {frameSize.height > 0 && <LayerStage scene={scene} over={false} urls={urls} clock={clock} scale={stageScale} />}
 
         {frameSize.height > 0 && (
           <CaptionOverlay
@@ -440,6 +500,20 @@ export function ClipPreview({
               </div>
             );
           })}
+
+        {frameSize.height > 0 && <LayerStage scene={scene} over urls={urls} clock={clock} scale={stageScale} />}
+        {design.progress && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute left-0"
+            style={{
+              backgroundColor: design.progress.color,
+              height: design.progress.height * stageScale,
+              width: `${(100 * outTime) / Math.max(0.1, scene.duration)}%`,
+              ...(design.progress.position === 'top' ? { top: 0 } : { bottom: 0 }),
+            }}
+          />
+        )}
 
         {(buffering || !ready) && !error && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/30">

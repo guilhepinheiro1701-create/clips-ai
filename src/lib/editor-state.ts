@@ -12,16 +12,19 @@ import type { AudioSettings } from '@/lib/audio-settings';
 import { rebaseZoomPlan, type ZoomCurveKeyframe as ZoomKeyframe } from '@/lib/zoom-curve';
 import type { ClipLayout, LayoutRect } from '@/lib/layout';
 import type { PauseSettings } from '@/lib/pauses';
+import { resolveDesign, shiftDesign, type Design } from '@/lib/design/schema';
 
 export interface EditorState {
   zoom?: number;
   overlays?: TextOverlay[];
-  autoZoom?: { keyframes: ZoomKeyframe[]; punches?: number[] } | null;
+  autoZoom?: { keyframes: ZoomKeyframe[]; punches?: number[]; /** Placed by hand: kept when the automatic zoom is off in Settings. */ manual?: boolean } | null;
   audio?: Partial<AudioSettings> | null;
   layout?: ClipLayout | null;
   /** The webcam overlay the pipeline found, kept so the split can be switched back on. */
   facecam?: LayoutRect | null;
   pauses?: PauseSettings | null;
+  /** Layers, b-roll, colour, effects, sounds and speed (src/lib/design). */
+  design?: Design | null;
   /** This clip renders without captions (overrides the project's choice). */
   captionsOff?: boolean;
   /** This clip renders without its auto zoom; the plan is kept, to switch back on. */
@@ -41,7 +44,7 @@ export function captionsShown(state: EditorState, projectOptions?: { captions?: 
   return projectOptions?.captions !== false;
 }
 
-export type EditorStatePatch = Pick<EditorState, 'zoom' | 'overlays' | 'audio' | 'layout' | 'pauses' | 'captionsOff' | 'autoZoomOff' | 'sfxOff'> & {
+export type EditorStatePatch = Pick<EditorState, 'zoom' | 'overlays' | 'audio' | 'layout' | 'pauses' | 'captionsOff' | 'autoZoomOff' | 'sfxOff' | 'design'> & {
   /** The editor may clear the auto-zoom, never write one. */
   autoZoom?: null;
 };
@@ -64,6 +67,7 @@ export function mergeEditorState(
     if (patch.captionsOff !== undefined) next.captionsOff = patch.captionsOff;
     if (patch.autoZoomOff !== undefined) next.autoZoomOff = patch.autoZoomOff;
     if (patch.sfxOff !== undefined) next.sfxOff = patch.sfxOff;
+    if (patch.design !== undefined) next.design = patch.design;
     if (patch.autoZoom === null) next.autoZoom = null;
   }
 
@@ -74,6 +78,12 @@ export function mergeEditorState(
     if (Math.abs(shift) > 0.0005 || next.autoZoom.keyframes.some((k) => k.t > duration)) {
       next.autoZoom = rebaseZoomPlan(next.autoZoom, shift, duration);
     }
+  }
+
+  // So do the layers and the rest of the design.
+  // One sent along with the trim was laid out over the new edges already.
+  if (timing && patch?.design === undefined && next.design && Math.abs(timing.newStart - timing.oldStart) > 0.0005) {
+    next.design = shiftDesign(resolveDesign(next.design), timing.newStart - timing.oldStart, timing.newEnd - timing.newStart);
   }
 
   return next;

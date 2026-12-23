@@ -90,6 +90,16 @@ export function musicGain(t: number, music: Pick<MusicSettings, 'volume' | 'duck
   return music.volume * duck * Math.min(fadeIn, fadeOut);
 }
 
+/** 1 in the clear, `level` under speech, over output time `t`: the dip alone. */
+export function duckExpression(level: number, ranges: TimeRange[]): string {
+  const n = (v: number) => round(v, 3);
+  if (!ranges.length) return '1';
+  const amount = ranges
+    .map((r) => `min(clip((t-${n(r.start - DUCK_ATTACK)})/${DUCK_ATTACK},0,1),clip((${n(r.end + DUCK_RELEASE)}-t)/${DUCK_RELEASE},0,1))`)
+    .reduce((acc, term) => `max(${acc},${term})`);
+  return `(1-${n(1 - level)}*${amount})`;
+}
+
 /**
  * The same curve as an ffmpeg expression over `t`, for
  * `volume=eval=frame:volume='…'`. Ranges are merged first, so a clip of
@@ -101,14 +111,7 @@ export function musicGainExpression(
   duration: number,
 ): string {
   const n = (v: number) => round(v, 3);
-  const terms = music.duck
-    ? ranges.map(
-        (r) =>
-          `min(clip((t-${n(r.start - DUCK_ATTACK)})/${DUCK_ATTACK},0,1),clip((${n(r.end + DUCK_RELEASE)}-t)/${DUCK_RELEASE},0,1))`,
-      )
-    : [];
-  const amount = terms.length ? terms.reduce((acc, term) => `max(${acc},${term})`) : '0';
-  const duck = music.duck ? `(1-${n(1 - music.duckLevel)}*${amount})` : '1';
+  const duck = music.duck ? duckExpression(music.duckLevel, ranges) : '1';
   const fades = `min(clip(t/${MUSIC_FADE_IN},0,1),clip((${n(duration)}-t)/${MUSIC_FADE_OUT},0,1))`;
   return `${n(music.volume)}*${duck}*${fades}`;
 }

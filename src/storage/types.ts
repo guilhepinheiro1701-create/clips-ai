@@ -153,6 +153,10 @@ export const storageKeys = {
     `users/${sanitizeSegment(userId)}/projects/${sanitizeSegment(projectId)}/thumbnails/${sanitizeSegment(filename)}`,
   brandAsset: (userId: string, filename: string) =>
     `users/${sanitizeSegment(userId)}/brand/${sanitizeSegment(filename)}`,
+  /** The library's footage, pictures and sounds (services/media.ts). */
+  media: (userId: string, mediaId: string, filename: string) =>
+    `users/${sanitizeSegment(userId)}/media/${sanitizeSegment(mediaId)}/${sanitizeSegment(filename)}`,
+  mediaPrefix: (userId: string, mediaId: string) => `users/${sanitizeSegment(userId)}/media/${sanitizeSegment(mediaId)}/`,
   music: (userId: string, filename: string) =>
     `users/${sanitizeSegment(userId)}/music/${sanitizeSegment(filename)}`,
 };
