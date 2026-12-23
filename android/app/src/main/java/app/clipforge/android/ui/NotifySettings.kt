@@ -7,7 +7,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -67,10 +66,13 @@ fun NotifySettingsScreen() = Lit(Accent(28f)) {
     val context = LocalContext.current
     var p by remember { mutableStateOf(Notifier.prefs(context)) }
     var allowed by remember { mutableStateOf(Notifier.allowed(context)) }
-    val power = remember { context.getSystemService(PowerManager::class.java) }
-    var unrestricted by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
+    var unrestricted by remember { mutableStateOf(Notifier.unrestricted(context)) }
     // Coming back from a system page.
-    WhileVisible(Unit, 2_000) { allowed = Notifier.allowed(context); unrestricted = power.isIgnoringBatteryOptimizations(context.packageName) }
+    WhileVisible(Unit, 2_000) {
+        allowed = Notifier.allowed(context)
+        val free = Notifier.unrestricted(context)
+        if (free != unrestricted) { unrestricted = free; Notifier.apply(context) }
+    }
     fun set(new: NotePrefs) { p = new; Notifier.setPrefs(context, new) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         allowed = ok
@@ -86,16 +88,14 @@ fun NotifySettingsScreen() = Lit(Accent(28f)) {
             Toggle("Receber notificações", p.on && allowed, "Vêm direto do seu servidor, sem outro app no meio") { turn(it) }
             if (p.on && !allowed) Text("O Android está bloqueando. Toque na chave para liberar.", style = Type.Footnote, color = Ink.Warn)
             if (p.on && allowed) {
-                Segments(listOf(true to "Na hora", false to "A cada 15 min"), p.instant) { set(p.copy(instant = it)) }
                 Text(
-                    if (p.instant) "Mantém uma conexão aberta com o ClipForge. O Android exige um aviso fixo, que você pode esconder em \"Sons e canais\"."
-                    else "Gasta menos bateria. O Android pode atrasar com a tela apagada.",
+                    if (unrestricted) "Chegam em até 3 minutos, sem aviso fixo na barra. Com o app aberto, na hora."
+                    else "Chegam em até 15 minutos, ou mais com o celular parado. Para chegarem mais rápido, libere o ClipForge em segundo plano.",
                     style = Type.Footnote, color = Ink.Tertiary,
                 )
                 if (!unrestricted) GlassButton("Liberar em segundo plano", Modifier.fillMaxWidth(), icon = Icons.Alert) {
                     runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
                 }
-                if (!unrestricted) Text("Sem isso o Android pode pausar as notificações com o celular parado.", style = Type.Footnote, color = Ink.Tertiary)
                 GlassButton("Mandar um exemplo", Modifier.fillMaxWidth(), icon = Icons.Bell) { Notifier.example(context, api, picture) }
                 Text("Fora de casa, chegam com o Tailscale ligado. O que saiu nesse meio tempo chega quando reconectar.", style = Type.Footnote, color = Ink.Tertiary)
             }

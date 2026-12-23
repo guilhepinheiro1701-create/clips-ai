@@ -46,8 +46,6 @@ enum class Kind(val server: Set<String>, val label: String, val hint: String, va
 
 @Serializable data class NotePrefs(
     val on: Boolean = false,
-    /** Hear at once (a small permanent notification keeps the line open), or check every 15 minutes. */
-    val instant: Boolean = true,
     val kinds: Map<String, Boolean> = emptyMap(),
     /** Networks whose posts are left out. */
     val muted: Set<String> = emptySet(),

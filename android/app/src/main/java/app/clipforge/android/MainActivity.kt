@@ -60,8 +60,8 @@ class MainActivity : ComponentActivity() {
         take(intent)
     }
 
-    override fun onStart() { super.onStart(); Notifier.open = true }
-    override fun onStop() { super.onStop(); Notifier.open = false }
+    override fun onStart() { super.onStart(); Notifier.opened(this) }
+    override fun onStop() { super.onStop(); Notifier.closed(this) }
 
     /** Opened by one of our notifications, or by another app sharing a video or a link. */
     private fun take(intent: Intent) {

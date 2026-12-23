@@ -1,6 +1,8 @@
 /**
  * Notifications from the owner's own server, with no company in between: the phone asks ClipForge for news.
- * Either a foreground service holds a request open and hears at once, or a job asks every 15 minutes.
+ * No permanent notification keeps it alive. While the app is open it holds a request open and hears at once.
+ * Closed, with the battery left unrestricted, an alarm asks every few minutes; otherwise a job, every 15.
+ * (Holding the line in jobs is no way around: Android gives an app about four hours of them a day.)
  */
 package app.clipforge.android.data
 
@@ -15,12 +17,12 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
-import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -37,13 +39,27 @@ import java.time.ZoneId
 
 object Notifier {
     private const val SILENT = "silent"
-    private const val LINE = "line"
     private const val JOB = 7
     const val ROUTE = "route"
 
     private val lock = Mutex()
-    /** Is a screen of the app in front? */
+    /** Is a screen of the app in front? Then news is listened for in the app itself. */
     @Volatile var open = false
+        private set
+    private var listening: kotlinx.coroutines.Job? = null
+
+    fun opened(c: Context) {
+        open = true
+        val app = c.applicationContext
+        listening?.cancel()
+        listening = work.launch { listen(app) }
+    }
+
+    fun closed(c: Context) {
+        open = false
+        listening?.cancel()
+        wake(c.applicationContext)
+    }
 
     private fun store(c: Context) = c.applicationContext.getSharedPreferences("notes", 0)
     fun prefs(c: Context): NotePrefs = store(c).getString("prefs", null)?.let { runCatching { json.decodeFromString<NotePrefs>(it) }.getOrNull() } ?: NotePrefs()
@@ -55,7 +71,7 @@ object Notifier {
         store(c).edit { putString("prefs", json.encodeToString(NotePrefs.serializer(), p)) }
         // Turned on: from here on, not everything that happened while it was off.
         if (p.on && !before.on) scopeless { lock.withLock { save(c, NoteState()) } }
-        if (p.on != before.on || p.instant != before.instant) apply(c)
+        if (p.on != before.on) { apply(c); if (open) opened(c) }
     }
 
     /** Forget the server's news (another server, or signed out). */
@@ -79,19 +95,52 @@ object Notifier {
             JobInfo.Builder(JOB, ComponentName(app, NewsJob::class.java)).setPeriodic(15 * 60_000L)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build(),
         ) else jobs.cancel(JOB)
-        val line = Intent(app, NewsService::class.java)
-        // Android may refuse to start it from the background; the job above still runs then.
-        if (on && p.instant) runCatching { app.startForegroundService(line) } else app.stopService(line)
+        wake(app)
+    }
+
+    /** Out of battery saving, by the owner's choice. Only then are exact alarms allowed without another permission, and kept on time. */
+    fun unrestricted(c: Context) = c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
+
+    /** Set the next look at the server, or none when the settings or the battery say so. */
+    fun wake(app: Context) {
+        val alarms = app.getSystemService(AlarmManager::class.java)
+        val look = PendingIntent.getBroadcast(app, 0, Intent(app, WakeReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
+        if (!prefs(app).on || api(app) == null || !unrestricted(app)) return alarms.cancel(look)
+        val minutes = if (app.getSystemService(PowerManager::class.java).isInteractive) 1L else 3L
+        runCatching { alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + minutes * 60_000, look) }
+    }
+
+    /** Hold a request open with the server, one after another, until cancelled. */
+    suspend fun listen(app: Context) {
+        var rest = 5_000L
+        while (currentCoroutineContext().isActive) {
+            val api = api(app)
+            if (api == null || !prefs(app).on) return
+            val began = System.nanoTime()
+            try {
+                check(app, api, wait = 50)
+                rest = 5_000
+                // An older server answers at once instead of holding the line.
+                if (System.nanoTime() - began < 1_000_000_000L) delay(15_000)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Away from home, or the server is restarting: ask less and less often.
+                delay(rest)
+                rest = (rest * 2).coerceAtMost(5 * 60_000)
+            }
+        }
     }
 
     fun channels(c: Context) {
         val m = c.getSystemService(NotificationManager::class.java)
+        // Until 1.9.0 a permanent notification kept the line open.
+        m.deleteNotificationChannel("line")
         m.createNotificationChannels(
             Kind.entries.map { k ->
                 NotificationChannel(k.name, k.label, if (k == Kind.Daily || k == Kind.Render) NotificationManager.IMPORTANCE_DEFAULT else NotificationManager.IMPORTANCE_HIGH)
                     .apply { description = k.hint }
-            } + NotificationChannel(SILENT, "Horário de silêncio", NotificationManager.IMPORTANCE_LOW).apply { description = "O que chega no horário de silêncio, sem som" }
-                + NotificationChannel(LINE, "Conexão com o ClipForge", NotificationManager.IMPORTANCE_MIN).apply { description = "O aviso fixo que mantém as notificações na hora. Pode ser escondido." },
+            } + NotificationChannel(SILENT, "Horário de silêncio", NotificationManager.IMPORTANCE_LOW).apply { description = "O que chega no horário de silêncio, sem som" },
         )
     }
 
@@ -186,50 +235,8 @@ object Notifier {
         scopeless { notes.forEach { show(c.applicationContext, api, it.copy(route = "home"), p) } }
     }
 
-    fun line(c: Context): Notification {
-        channels(c)
-        return Notification.Builder(c, LINE).setSmallIcon(R.drawable.ic_note).setContentTitle("ClipForge").setContentText("Notificações na hora ligadas")
-            .setContentIntent(tap(c, "line", "notify-settings")).setOngoing(true).build()
-    }
-
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private fun scopeless(block: suspend () -> Unit) { work.launch { runCatching { block() } } }
-}
-
-/** Holds a request open with the server, so news arrives the second it happens. */
-class NewsService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var listening: kotlinx.coroutines.Job? = null
-
-    override fun onBind(intent: Intent?): IBinder? = null
-
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val note = Notifier.line(this)
-        if (Build.VERSION.SDK_INT >= 34) startForeground(2, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) else startForeground(2, note)
-        if (listening?.isActive != true) listening = scope.launch {
-            var rest = 5_000L
-            while (isActive) {
-                val api = Notifier.api(this@NewsService)
-                if (api == null || !Notifier.prefs(this@NewsService).on) { stopSelf(); break }
-                val began = System.nanoTime()
-                try {
-                    Notifier.check(this@NewsService, api, wait = 50)
-                    rest = 5_000
-                    // An older server answers at once instead of holding the line.
-                    if (System.nanoTime() - began < 1_000_000_000L) delay(15_000)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Away from home, or the server is restarting: ask less and less often.
-                    delay(rest)
-                    rest = (rest * 2).coerceAtMost(5 * 60_000)
-                }
-            }
-        }
-        return START_STICKY
-    }
-
-    override fun onDestroy() { scope.cancel() }
 }
 
 class NewsJob : JobService() {
@@ -238,14 +245,30 @@ class NewsJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val api = Notifier.api(this) ?: return false
         job = CoroutineScope(Dispatchers.Default).launch {
-            runCatching { Notifier.check(this@NewsJob, api) }
-            if (Notifier.prefs(this@NewsJob).instant) runCatching { startForegroundService(Intent(this@NewsJob, NewsService::class.java)) }
+            // The app listens for itself while it is in front.
+            if (!Notifier.open) runCatching { Notifier.check(this@NewsJob, api) }
+            Notifier.wake(applicationContext)
             jobFinished(params, false)
         }
         return true
     }
 
     override fun onStopJob(params: JobParameters): Boolean { job?.cancel(); return true }
+}
+
+class WakeReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val app = context.applicationContext
+        // First, so one bad answer never breaks the chain.
+        Notifier.wake(app)
+        val api = Notifier.api(app)
+        if (Notifier.open || api == null) return
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.Default).launch {
+            // Android gives a receiver ten seconds.
+            try { withTimeoutOrNull(9_000) { runCatching { Notifier.check(app, api) } } } finally { pending.finish() }
+        }
+    }
 }
 
 /** After a restart of the phone or an update of the app. */

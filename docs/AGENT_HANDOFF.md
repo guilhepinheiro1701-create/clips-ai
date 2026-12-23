@@ -775,8 +775,12 @@ measurements; this is what an agent needs on top of it.
       the app's screen, or to the studio.
     - **Notifications** have no FCM (the server is private). `Notification`
       has `kind` and `data`; `GET /api/notifications?after=&seen=&wait=`
-      long-polls. `data/Notifier.kt`: "Na hora" is a foreground service
-      (Android demands its fixed notice), "A cada 15 min" a JobScheduler job.
+      long-polls. `data/Notifier.kt`: no foreground
+      service, because the owner rejected its permanent notice (APK 1.9.1).
+      The open app long-polls; closed, an exact alarm (`WakeReceiver`) asks
+      every 1 min with the screen on, 3 min off, but only when the app is out of
+      battery saving; else a JobScheduler job every 15 min. Do not hold the
+      line in jobs: Android's quota is about 4 h a day.
       They arrive only while the phone reaches the server (home or
       Tailscale); what was missed comes on reconnecting. All grouping rules
       are pure, in `data/Notes.kt` (`NotesTest`). `data.waiting` names the
@@ -796,7 +800,7 @@ measurements; this is what an agent needs on top of it.
     - Tests: `PagesTest` draws whole pages both ways, `DeckTest` drags the
       cards (both with `-Pscreens`), `ServerTest` runs the app's calls
       against a live ClipForge (`-Pscreens -Pserver=http://127.0.0.1:3000`).
-      Not tried on a real phone: the foreground service over days, and the
+      Not tried on a real phone: the alarms over days, and the
       WebView studio behind Umbrel's login.
     - CI builds with `tools/mirror.init.gradle` (Google's Maven Central
       mirror) and a Gradle cache, after 429s failed four attempts.
