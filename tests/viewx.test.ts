@@ -7,6 +7,7 @@
  * names Viewx's web app reads.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bestSplit, clipper, clippers, moneyOf } from "@/lib/viewx/clippers";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 
@@ -758,6 +759,47 @@ describe("the Ranking forecast", () => {
     const short = simulate(data, [], { viewsPerDay: 5000, days: 3 });
     expect(short.earnings).toBe(0);
     expect(short.later).toBe(2000);
+  });
+
+  // --- People, money and the best split (lib/viewx/clippers.ts) ---
+
+  it("adds each clipper up over every campaign and keeps who the owner follows", () => {
+    const two = { ...lumo, id: "cmp_two", slug: "two", name: "Campeonato de Cortes - Two" };
+    const both: ViewxData = { ...data, campaigns: [lumo, two], boards: { ...data.boards, cmp_two: { ...data.boards.cmp_lumo!, campaignId: "cmp_two" } } };
+    const g = gains(both, [], 1);
+    const all = clippers(both, g, ["c"], 1);
+    expect(all.map((c) => c.username)).toEqual(["b", "eu", "c"]);
+    expect(all[0]!.places.map((p) => p.campaignId)).toEqual(["cmp_lumo", "cmp_two"]);
+    expect(all[0]!.gained).toBe(2 * g.campaigns[0]!.rows[0]!.gained);
+    expect(all.find((c) => c.username === "c")).toMatchObject({ followed: true, mine: false });
+  });
+
+  it("puts one clipper against the owner, with both curves", () => {
+    const r = clipper(data, [weekAgo], gains(data, [weekAgo], 7), "@A")!;
+    expect(r.curve).toEqual([{ at: weekAgo.takenAt, them: 90_000, me: 40_000 }, { at: data.takenAt, them: 100_000, me: 50_000 }]);
+    // Both gained 10,000: the owner never closes the gap at this pace.
+    expect(r.shared).toEqual([{ campaignId: "cmp_lumo", gap: 50_000, daysToPass: null }]);
+    expect(clipper(data, [weekAgo], gains(data, [weekAgo], 7), "nobody")).toBeNull();
+  });
+
+  it("counts money by campaign and month, without cancelled earnings", () => {
+    const earning = (id: string, amount: number, status: string, createdAt: string) => ({ id, amount, status, campaign: lumo.name, createdAt, paidAt: null });
+    const m = moneyOf({ ...data, account: { ...data.account!, earnings: [earning("1", 100, "paid", "2026-11-02T12:00:00Z"), earning("2", 50, "approved", "2026-12-02T12:00:00Z"), earning("3", 900, "cancelled", "2026-12-03T12:00:00Z")] } });
+    expect(m.total).toBe(150);
+    expect(m.byCampaign).toEqual([{ name: lumo.name, image: lumo.image, amount: 150, count: 2 }]);
+    expect(m.byMonth).toHaveLength(6);
+    expect(m.byMonth.slice(-2)).toEqual([{ month: "2026-11", amount: 100 }, { month: "2026-12", amount: 50 }]);
+  });
+
+  it("puts the views where they pay the most, never less than spreading them evenly", () => {
+    const easy = { ...lumo, id: "cmp_easy", slug: "easy", name: "Campeonato de Cortes - Easy", joined: true, prizes: [{ position: 1, amount: 9000 }] };
+    const lone: ViewxData = { ...data, campaigns: [lumo, easy], boards: { ...data.boards, cmp_easy: { campaignId: "cmp_easy", periodId: "p", me: null, rows: [{ position: 1, userId: "x", username: "x", avatar: null, totalViews: 30_000, viewsGained: 0, posts: 3, positionChange: 0, projectedPrize: null }] } } };
+    const s = bestSplit(lone, [], 5000);
+    expect(s.earnings).toBeGreaterThan(s.even);
+    expect(s.parts[0]).toMatchObject({ campaignId: "cmp_easy", position: 1, prize: 9000 });
+    expect(s.parts.reduce((n, p) => n + p.share, 0)).toBeLessThanOrEqual(1);
+    expect(s.parts.reduce((n, p) => n + p.viewsPerDay, 0)).toBeLessThanOrEqual(5000);
+    expect(bestSplit(lone, [], 0).viewsPerDay).toBe(0);
   });
 
   it("tracks goals and the pace they still need", () => {

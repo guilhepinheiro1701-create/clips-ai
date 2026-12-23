@@ -2,7 +2,7 @@
 
 /** A conversation with Lumi: the same on its own page and in the sheet over any other page. */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Check, Copy, Lightbulb, Square, X } from 'lucide-react';
+import { GraduationCap, ArrowDown, ArrowUp, Check, Copy, Lightbulb, Square, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Chip } from '@/components/glass';
 import { copyText } from '@/lib/client/clipboard';
@@ -53,7 +53,7 @@ export function LumiChat({ state, chatId, onChat, page, inSheet = false }: { sta
           <Welcome state={state} onAsk={(q) => void go(q)} small={inSheet} />
         ) : (
           <div className={cn('mx-auto max-w-[46rem] space-y-7 pb-6', inSheet ? 'pt-2' : 'pt-4')} aria-live="polite" aria-busy={busy}>
-            {messages.map((m) => <Message key={m.id} m={m} onTap={(card, action, item) => tap(m, card, action, item)} />)}
+            {messages.map((m) => <Message key={m.id} m={m} onTap={(card, action, item) => tap(m, card, action, item)} onFix={() => { setText((t) => t || 'Na verdade, '); field.current?.focus(); }} />)}
           </div>
         )}
       </div>
@@ -119,7 +119,7 @@ function Welcome({ state, onAsk, small }: { state: LumiState | null; onAsk: (q: 
 /** Steps where it reads: its study, or a lesson from the owner. */
 const LEARNING = new Set(['consultar_estudo', 'lembrar', 'aprender']);
 
-function Message({ m, onTap }: { m: AgentMessageDto; onTap: (card: number, action: 'yes' | 'no' | 'check', item?: number) => Promise<void> }) {
+function Message({ m, onTap, onFix }: { m: AgentMessageDto; onFix: () => void; onTap: (card: number, action: 'yes' | 'no' | 'check', item?: number) => Promise<void> }) {
   const [copied, setCopied] = useState(false);
   if (m.role === 'user') {
     return <div className="flex justify-end"><p className="max-w-[85%] whitespace-pre-line rounded-[22px] rounded-br-lg bg-primary/20 px-4 py-2.5 text-[15px] leading-[22px] [overflow-wrap:anywhere]">{m.text}</p></div>;
@@ -141,9 +141,12 @@ function Message({ m, onTap }: { m: AgentMessageDto; onTap: (card: number, actio
         {m.note && <p className={cn('text-[13px] leading-[18px]', m.status === 'failed' ? 'text-destructive' : 'text-warning')}>{m.note}</p>}
         {m.status === 'stopped' && !m.note && <p className="text-[13px] text-foreground/50">Parei aqui.</p>}
         {!running && m.text && (
+          <div className="flex gap-1">
           <button type="button" onClick={() => void copyText(m.text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }, () => toast.error('Não consegui copiar.'))} className="press -ml-2 inline-flex h-9 items-center gap-1.5 rounded-full px-2 text-[13px] text-foreground/45 hover:text-foreground">
             {copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? 'Copiado' : 'Copiar'}
           </button>
+          {m.role === 'assistant' && <button type="button" onClick={onFix} title="Diga o que está errado e o Lumi aprende" className="press inline-flex h-9 items-center gap-1.5 rounded-full px-2 text-[13px] text-foreground/45 hover:text-foreground"><GraduationCap className="size-3.5" /> Corrigir</button>}
+          </div>
         )}
       </div>
     </article>

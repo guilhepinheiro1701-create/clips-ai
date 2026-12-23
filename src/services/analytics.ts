@@ -10,7 +10,7 @@ import 'server-only';
 import { Prisma, type SocialAccount } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { errors } from '@/lib/errors';
-import { engagement, median, patterns, type AnalysedVideo, type Pattern } from '@/lib/analytics';
+import { engagement, median, heat, patterns, type AnalysedVideo, type Pattern } from '@/lib/analytics';
 import { linkKey } from '@/lib/metrics';
 import { request } from '@/social/http';
 import { appConfig, CONNECTORS, INSIGHTS, tokensFor } from '@/social/service';
@@ -314,9 +314,18 @@ export async function videoComments(userId: string, ref: string, limit: number) 
 }
 
 export async function videoPatterns(userId: string, o: { by: Pattern; metric: string; days: number; platform?: Platform }) {
-  const { rows } = await videoTable(userId, o);
-  const list: AnalysedVideo[] = rows.map((r) => ({ platform: r.platform, publishedAt: r.published_at, durationSec: r.duration_sec, hashtags: r.hashtags, project: r.clip?.project ?? null, momentKind: r.clip?.kind ?? null, hook: r.clip?.hook ?? null, score: r.clip?.ai_score ?? null, metrics: r.metrics }));
+  const list = await analysed(userId, o);
   return { by: o.by, metric: o.metric, days: o.days, videos: list.filter((v) => typeof v.metrics[o.metric] === 'number').length, groups: patterns(list, o.by, o.metric) };
+}
+
+/** Which weekday and time of day did best. */
+export async function postingHeat(userId: string, o: { metric: string; days: number; platform?: Platform }) {
+  return { metric: o.metric, days: o.days, ...heat(await analysed(userId, o), o.metric) };
+}
+
+async function analysed(userId: string, o: { days: number; platform?: Platform }): Promise<AnalysedVideo[]> {
+  const { rows } = await videoTable(userId, o);
+  return rows.map((r) => ({ platform: r.platform, publishedAt: r.published_at, durationSec: r.duration_sec, hashtags: r.hashtags, project: r.clip?.project ?? null, momentKind: r.clip?.kind ?? null, hook: r.clip?.hook ?? null, score: r.clip?.ai_score ?? null, metrics: r.metrics }));
 }
 
 export async function youtubeQuery(userId: string, q: YoutubeQuery) {

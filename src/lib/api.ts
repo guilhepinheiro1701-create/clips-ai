@@ -6,6 +6,7 @@ import 'server-only';
 import { NextResponse, type NextRequest } from 'next/server';
 import { z } from 'zod';
 import { AppError, toAppError, errors } from './errors';
+import { inPortuguese } from './errors-pt';
 import { requireUser, type SessionUser } from './auth';
 import { checkRateLimit, type RateLimitKind } from './rate-limit';
 import { serializeBigInt } from './db';
@@ -28,7 +29,10 @@ export function errorResponse(err: unknown): NextResponse {
     if (details?.retryAfterSec) headers['retry-after'] = String(details.retryAfterSec);
   }
 
-  return NextResponse.json(appError.toJSON(), { status: appError.status, headers });
+  const body = appError.toJSON();
+  body.error.message = inPortuguese(appError.message);
+  body.error.action = inPortuguese(appError.action) ?? undefined;
+  return NextResponse.json(body, { status: appError.status, headers });
 }
 
 export interface HandlerContext<TParams = Record<string, string>> {

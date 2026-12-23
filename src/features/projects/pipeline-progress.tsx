@@ -5,6 +5,7 @@
  * job, so if the worker stops, this stops: no progress is shown that is not
  * happening.
  */
+import { inPortuguese } from '@/lib/errors-pt';
 import { useState } from 'react';
 import { AlertCircle, Ban, Check, ChevronDown, Loader2, RotateCcw, Terminal } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -52,7 +53,7 @@ export function PipelineProgress({ job, streaming, onCancel, onRetry }: { job: J
 
       {job.errorMessage && (
         <div className="rounded-xl bg-destructive/10 p-4">
-          <p className="text-[15px] font-medium text-destructive">{job.errorMessage}</p>
+          <p className="text-[15px] font-medium text-destructive">{inPortuguese(job.errorMessage)}</p>
           {job.errorCode && <p className="mt-1 font-mono text-[12px] text-muted-foreground">{job.errorCode}</p>}
         </div>
       )}

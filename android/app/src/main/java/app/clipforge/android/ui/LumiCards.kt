@@ -37,7 +37,7 @@ import app.clipforge.android.data.lumiNumber
 import app.clipforge.android.data.routeFor
 import java.time.LocalDate
 
-private val Known = setOf("figures", "line", "bars", "table", "list", "progress", "plan", "confirm", "claude")
+private val Known = setOf("figures", "line", "bars", "table", "list", "progress", "plan", "confirm", "claude", "gallery", "people", "share", "versus", "heat", "calendar", "texts", "verdict", "lesson")
 
 @Composable
 fun LumiCardView(card: LumiCard, onTap: (action: String, item: Int?) -> Unit) {
@@ -83,6 +83,15 @@ fun LumiCardView(card: LumiCard, onTap: (action: String, item: Int?) -> Unit) {
                     i.note?.let { Text(it, style = Type.Footnote, color = Ink.Secondary) }
                 }
             }
+            "gallery" -> LumiGallery(card)
+            "people" -> LumiPeople(card)
+            "share" -> LumiShare(card)
+            "versus" -> LumiVersus(card)
+            "heat" -> LumiHeat(card)
+            "calendar" -> LumiWeek(card)
+            "texts" -> LumiTexts(card)
+            "verdict" -> LumiVerdict(card)
+            "lesson" -> LumiLesson(card) { onTap("no", null) }
             "plan" -> Column { card.items.forEachIndexed { n, i -> Task(i) { onTap("check", n) } } }
             "confirm" -> Confirm(card, onTap)
             "claude" -> Request(card, onTap)
@@ -102,6 +111,7 @@ private fun Item(i: LumiItem) {
         Modifier.fillMaxWidth().then(i.href?.let { Modifier.pressable(label = i.title, sink = 0.985f) { go(it) } } ?: Modifier).heightIn(min = 44.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
     ) {
+        i.image?.let { LumiPicture(it, Modifier.size(42.dp, 52.dp)) }
         Column(Modifier.weight(1f)) {
             Text(i.title, style = Type.Subhead, maxLines = 2, overflow = TextOverflow.Ellipsis)
             i.detail?.let { Text(it, style = Type.Footnote, color = Ink.Secondary) }

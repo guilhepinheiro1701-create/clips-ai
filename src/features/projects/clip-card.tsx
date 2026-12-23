@@ -1,6 +1,7 @@
 'use client';
 
 /** A clip in a grid: its picture first, what it is, and the next thing to do with it. */
+import { inPortuguese } from '@/lib/errors-pt';
 import Link from 'next/link';
 import { useState } from 'react';
 import { Captions, Copy, Download, ExternalLink, FileArchive, FileCode2, MoreHorizontal, Pencil, Send, Sparkles, Star, Trash2 } from 'lucide-react';
@@ -109,7 +110,7 @@ export function ClipCard({
             </a>
           )}
           {why && !clip.errorMessage && <p className="mt-0.5 line-clamp-1 text-[13px] leading-[18px] text-foreground/55">{why}</p>}
-          {clip.errorMessage && <p className="mt-1 line-clamp-2 text-[13px] leading-[18px] text-destructive">{clip.errorMessage}</p>}
+          {clip.errorMessage && <p className="mt-1 line-clamp-2 text-[13px] leading-[18px] text-destructive">{inPortuguese(clip.errorMessage)}</p>}
 
           <div className="mt-auto flex items-center gap-1.5 pt-3">
             {rendered ? (

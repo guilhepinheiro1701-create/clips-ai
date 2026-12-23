@@ -111,6 +111,21 @@ class PagesTest {
         androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(16.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(22.dp)) { talk.forEach { Message(it) { _, _, _ -> } } }
     }
     @Test @Config(qualifiers = "w360dp-h2900dp-xhdpi") fun lumiTalk() = shoot("lumi-talk") { Talk() }
+    @Test @Config(qualifiers = "w360dp-h3900dp-xhdpi") fun lumiCards() = shoot("lumi-cards") {
+        Lit(LumiAccent) {
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(16.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+                json.decodeFromString<List<LumiCard>>("""[{"type":"lesson","title":"Aprendi com você","text":"Nunca mais use emoji nas respostas.","status":"kept"},
+{"type":"heat","title":"Quando os posts rendem mais (1 é o normal)","columns":["0h às 6h","6h às 9h","9h às 12h","12h às 15h","15h às 18h","18h às 21h","21h às 24h"],"items":[{"name":"segunda","values":[null,0.6,0.8,1.2,1.0,1.6,1.1]},{"name":"terça","values":[null,null,0.7,1.1,0.9,1.4,null]}],"note":"31 vídeos medidos."},
+{"type":"gallery","title":"Mais vistos","items":[{"title":"Yamal é o melhor do mundo?","detail":"Instagram · 21/12","value":"1,6x"},{"title":"Segundo clipe","value":"1,5x"},{"title":"O lance que calou o Maracanã","value":"1,4x"}]},
+{"type":"people","title":"Ranking: Lumo","items":[{"place":1,"name":"rick","value":"60 mil","note":"12 posts"},{"place":2,"name":"Você","value":"50 mil","mine":true}]},
+{"type":"texts","title":"Ganchos para copiar","items":[{"text":"Ele perdeu [número] milhões em uma noite e ainda agradeceu","note":"Contraste logo no começo"},{"text":"Ninguém acreditou quando ele falou isso ao vivo"}]},
+{"type":"versus","title":"TikTok e Instagram","sides":["TikTok","Instagram"],"items":[{"label":"Views por post","a":"12 mil","b":"8,1 mil","better":"a"},{"label":"Engajamento","a":"4,2%","b":"6,8%","better":"b"},{"label":"Posts no mês","a":"41","b":"39"}]},
+{"type":"verdict","title":"Entrar na campanha Lumo?","good":["Paga os 20 primeiros e você ficaria em 11º","Faltam 12 dias"],"bad":["O líder ganha 200 mil views por dia"]},
+{"type":"share","title":"Views por rede","unit":"whole","items":[{"name":"YouTube","value":120000},{"name":"TikTok","value":340000},{"name":"Instagram","value":88000},{"name":"Facebook","value":21000}]},
+{"type":"calendar","title":"Agendados","items":[{"date":"2026-12-25","posts":[{"time":"12:30","title":"Havana e o Banco Master","platform":"instagram,facebook"},{"time":"20:00","title":"Aquarela","platform":"instagram"}]},{"date":"2026-12-26","posts":[{"time":"10:00","title":"Banco Master","platform":"tiktok"}]}]}]""").forEach { LumiCardView(it) { _, _ -> } }
+            }
+        }
+    }
     @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun lumiMoods() = shoot("lumi-moods") {
         Lit(LumiAccent) {
             androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(16.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp)) {
@@ -135,6 +150,17 @@ class PagesTest {
     @Test @Config(qualifiers = LAND) fun projectsWide() = shoot("projects-wide") { ProjectsScreen(o) }
     @Test @Config(qualifiers = LAND) fun toolsWide() = shoot("tools-wide") { ToolsScreen() }
     private val modes = ModeState(ModeSettings("free", PLATFORMS, listOf("12:00", "18:00", "21:00")), PLATFORMS, 0, listOf(ModePost("c", "O lance que calou o Maracanã inteiro", "youtube", "2026-12-24T15:00:00Z"), ModePost("c", "Yamal é o melhor do mundo?", "instagram", "2026-12-24T21:00:00Z")))
+    private fun viewx(name: String, part: @Composable androidx.compose.foundation.layout.ColumnScope.(VxReport, VxCompare) -> Unit) {
+        val demo = json.parseToJsonElement(javaClass.getResource("/viewx-demo.json")!!.readText()) as kotlinx.serialization.json.JsonObject
+        val report = json.decodeFromJsonElement(VxReport.serializer(), demo["report"]!!)
+        val clipper = json.decodeFromJsonElement(VxCompare.serializer(), demo["clipper"]!!)
+        shoot(name) { Lit(Accent(85f)) { androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(16.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) { ViewxTabs(name) {}; part(report, clipper) } } }
+    }
+    @Test @Config(qualifiers = TALL) fun viewxRankings() = viewx("rankings") { r, _ -> RankingsPart(r.data!!, r.insights, 7, "", {}) {} }
+    @Test @Config(qualifiers = TALL) fun viewxPosts() = viewx("posts") { r, _ -> PostsPart(r.data!!) }
+    @Test @Config(qualifiers = TALL) fun viewxMoney() = viewx("money") { r, _ -> MoneyPart(r.data!!, r.insights!!.money) }
+    @Test @Config(qualifiers = TALL) fun viewxPeople() = viewx("people") { r, c -> SplitCard(r.insights!!.split, r.data!!); Following(r.insights!!.clippers, 7, {}) {}; ClipperBody(c, 7, r.data!!) }
+
     @Test fun modes() { ModeMemory.state = modes; shoot("modes") { ModesScreen() } }
     @Test @Config(qualifiers = LAND) fun modesWide() { ModeMemory.state = modes; shoot("modes-wide") { ModesScreen() } }
     @Test fun tools() = shoot("tools") { ToolsScreen() }
@@ -158,5 +184,5 @@ class PagesTest {
     }
     @Test @Config(qualifiers = LAND) fun swipeWide() = swiping("swipe-wide")
 
-    private companion object { const val LAND = "w800dp-h360dp-land-xhdpi" }
+    private companion object { const val LAND = "w800dp-h360dp-land-xhdpi"; const val TALL = "w360dp-h1700dp-xhdpi" }
 }

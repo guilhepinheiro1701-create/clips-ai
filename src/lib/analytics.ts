@@ -83,3 +83,29 @@ export function engagement(v: { views: number | null; likes: number | null; comm
   const parts = [v.likes, v.comments, v.shares, v.saves].filter((n): n is number => n !== null);
   return v.views && parts.length ? Math.round((parts.reduce((s, n) => s + n, 0) / v.views) * 10000) / 100 : null;
 }
+
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const SLOTS: Array<[from: number, to: number]> = [[0, 6], [6, 9], [9, 12], [12, 15], [15, 18], [18, 21], [21, 24]];
+
+/** Median of videos against the usual of their network, for each weekday and time of day they went out (Brasília). */
+export function heat(list: AnalysedVideo[], metric: string) {
+  const measured = list.filter((v) => v.publishedAt && typeof v.metrics[metric] === 'number');
+  const usual = new Map([...new Set(measured.map((v) => v.platform))].map((p) => [p, median(measured.filter((v) => v.platform === p).map((v) => v.metrics[metric]!))]));
+  const cells = DAYS.map(() => SLOTS.map((): number[] => []));
+  for (const v of measured) {
+    const base = usual.get(v.platform);
+    if (!base) continue;
+    const at = new Date(v.publishedAt!);
+    const hour = Number(hourOf.format(at));
+    cells[DAYS.indexOf(weekdayOf.format(at))]![SLOTS.findIndex(([, to]) => hour < to)]!.push(v.metrics[metric]! / base);
+  }
+  const round = (n: number | null) => (n === null ? null : Math.round(n * 100) / 100);
+  const slots = SLOTS.map(([from, to]) => `${from}h-${to}h`);
+  const grid = cells.map((row, i) => ({ weekday: DAYS[i]!, values: row.map((c) => round(median(c))), videos: row.map((c) => c.length) }));
+  const best = grid
+    .flatMap((r) => r.values.map((v, i) => ({ weekday: r.weekday, slot: slots[i]!, against_usual: v, videos: r.videos[i]!, weak: r.videos[i]! < 5 })))
+    .filter((c): c is typeof c & { against_usual: number } => c.against_usual !== null)
+    .sort((a, b) => Number(a.weak) - Number(b.weak) || b.against_usual - a.against_usual)
+    .slice(0, 5);
+  return { slots, grid, best, videos: measured.length };
+}

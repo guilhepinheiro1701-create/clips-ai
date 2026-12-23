@@ -51,7 +51,7 @@ export function DemoModeBanner({ capabilities }: { capabilities: Capabilities })
             </span>
             <button
               onClick={() => setExpanded((v) => !v)}
-              className="inline-flex items-center gap-1 text-sm font-medium text-tint hover:underline"
+              className="-my-2 inline-flex min-h-9 items-center gap-1 text-sm font-medium text-tint hover:underline"
               aria-expanded={expanded}
             >
               {expanded ? 'Fechar' : 'Detalhes'}

@@ -7,6 +7,7 @@
  * be converted per clip. The work runs in the background, one at a time: this
  * is a home server that is also rendering.
  */
+import { inPortuguese } from '@/lib/errors-pt';
 import 'server-only';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -246,7 +247,7 @@ export async function mediaDto(row: MediaAsset) {
     hasAudio: row.hasAudio,
     sizeBytes: Number(row.sizeBytes),
     shots: (row.shots as number[] | null) ?? [],
-    error: row.error,
+    error: inPortuguese(row.error),
     createdAt: row.createdAt,
     url,
   };

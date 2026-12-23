@@ -29,7 +29,7 @@ function Picture({ url, name, className }: { url: string | null | undefined; nam
   );
 }
 export const CampaignPicture = ({ url, name, className }: { url: string | null | undefined; name: string; className?: string }) => <Picture url={url} name={name} className={cn('size-12 rounded-xl text-[17px]', className)} />;
-export const Avatar = ({ url, name }: { url: string | null | undefined; name: string }) => <Picture url={url} name={name} className="size-9 rounded-full text-[13px]" />;
+export const Avatar = ({ url, name, className }: { url: string | null | undefined; name: string; className?: string }) => <Picture url={url} name={name} className={cn('size-9 rounded-full text-[13px]', className)} />;
 
 export function CampaignHead({ image, name, detail, children }: { image: string | null | undefined; name: string; detail?: React.ReactNode; children?: React.ReactNode }) {
   return (
@@ -79,18 +79,20 @@ export function Small({ label, value, hint, good }: { label: string; value: Reac
 }
 
 /** One clipper in a ranking. */
-export function RankRow({ rank, row, mine, detail, trail }: { rank: number; row: { username: string; avatar: string | null }; mine: boolean; detail: React.ReactNode; trail?: React.ReactNode }) {
-  return (
-    <li className={cn('flex items-center gap-3 rounded-xl px-3 py-2', mine && 'bg-primary/15')}>
+export function RankRow({ rank, row, mine, followed, detail, trail, onOpen }: { rank: number; row: { username: string; avatar: string | null }; mine: boolean; followed?: boolean; detail: React.ReactNode; trail?: React.ReactNode; onOpen?: () => void }) {
+  const inner = (
+    <>
       <span className={cn('w-7 shrink-0 text-center text-[15px] tabular-nums', mine ? 'text-tint' : 'text-muted-foreground')}>{rank}</span>
-      <Avatar url={row.avatar} name={row.username} />
+      <Avatar url={row.avatar} name={row.username} className="size-10" />
       <span className="min-w-0 flex-1">
-        <span className={cn('block truncate text-[15px] font-medium leading-[21px]', mine && 'text-tint')}>@{row.username}{mine && ', você'}</span>
+        <span className={cn('flex items-center gap-1.5 text-[15px] font-medium leading-[21px]', mine && 'text-tint')}><span className="truncate">@{row.username}{mine && ', você'}</span>{followed && <Star className="size-3.5 shrink-0 fill-current text-tint" aria-label="Você acompanha" />}</span>
         <span className="block truncate text-[13px] leading-[18px] text-foreground/55">{detail}</span>
       </span>
       {trail}
-    </li>
+    </>
   );
+  const look = cn('flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left', mine && 'bg-primary/15');
+  return <li>{onOpen ? <button type="button" onClick={onOpen} className={cn(look, 'transition-colors hover:bg-foreground/[0.05]')}>{inner}</button> : <div className={look}>{inner}</div>}</li>;
 }
 
 const PACE: Record<CampaignOutlook['paceSource'], string> = {
@@ -101,8 +103,8 @@ const PACE: Record<CampaignOutlook['paceSource'], string> = {
 };
 
 /** Everything about one campaign: advice, rules, its ranking, and where to go from it. */
-export function CampaignDialog({ campaign: c, advice: a, outlook, board, onClose, onSimulate, onGoal }: {
-  campaign: ViewxCampaign; advice?: Advice; outlook?: CampaignOutlook; board?: ViewxBoard; onClose: () => void; onSimulate: () => void; onGoal: () => void;
+export function CampaignDialog({ campaign: c, advice: a, outlook, board, onClose, onSimulate, onGoal, onClipper }: {
+  campaign: ViewxCampaign; advice?: Advice; outlook?: CampaignOutlook; board?: ViewxBoard; onClose: () => void; onSimulate: () => void; onGoal: () => void; onClipper: (username: string) => void;
 }) {
   const me = board?.me;
   const isMe = (r: ViewxRankRow) => Boolean(me?.userId && r.userId === me.userId);
@@ -115,7 +117,7 @@ export function CampaignDialog({ campaign: c, advice: a, outlook, board, onClose
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-xl">
-        <DialogHeader><DialogTitle>{shortName(c.name)}</DialogTitle><DialogDescription>{c.model === 'CPM' ? 'Pago por view' : `Ranking com ${c.prizes.length} posições pagas`}</DialogDescription></DialogHeader>
+        <DialogHeader><div className="flex items-center gap-4"><CampaignPicture url={c.image} name={shortName(c.name)} className="size-16 text-[22px]" /><div className="min-w-0 text-left"><DialogTitle>{shortName(c.name)}</DialogTitle><DialogDescription>{[c.model === 'CPM' ? 'Pago por view' : `Ranking com ${c.prizes.length} posições pagas`, people(c.participantCount)].filter(Boolean).join(' · ')}</DialogDescription></div></div></DialogHeader>
         <div className="-mx-1 max-h-[62dvh] space-y-5 overflow-y-auto px-1">
           {a && (
             <div className="space-y-2">
@@ -127,7 +129,7 @@ export function CampaignDialog({ campaign: c, advice: a, outlook, board, onClose
           {(c.hashtags.length > 0 || c.mentions.length > 0) && <p className="text-[15px] leading-[21px] text-tint">{[...c.hashtags.map((h) => `#${h.replace(/^#/, '')}`), ...c.mentions.map((m) => `@${m.replace(/^@/, '')}`)].join(' ')}</p>}
           {c.budget && <p className="text-[15px] text-muted-foreground">Restam {brl(c.budget.remaining)} de {brl(c.budget.value)} do orçamento.</p>}
           <ol className="well p-1.5">
-            {rows.map((r) => <RankRow key={`${r.position}-${r.username}`} rank={r.position} row={r} mine={isMe(r)} detail={line(r)} trail={prize(r)} />)}
+            {rows.map((r) => <RankRow key={`${r.position}-${r.username}`} rank={r.position} row={r} mine={isMe(r)} detail={line(r)} trail={prize(r)} onOpen={() => onClipper(r.username)} />)}
             {me && !rows.some(isMe) && <RankRow rank={me.position} row={me} mine detail={line(me)} trail={prize(me)} />}
             {!rows.length && !me && <li className="py-8 text-center text-[15px] text-muted-foreground">Nenhum ranking lido ainda.</li>}
           </ol>

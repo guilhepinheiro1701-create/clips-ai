@@ -173,15 +173,21 @@ fun <T> Segments(options: List<Pair<T, String>>, selected: T, modifier: Modifier
 }
 
 @Composable
-fun Chip(label: String, on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+fun Chip(label: String, on: Boolean, modifier: Modifier = Modifier, enabled: Boolean = true, icon: ImageVector? = null, lead: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val accent = LocalAccent.current
     Box(
         modifier.pressable(enabled, role = Role.Checkbox, onClick = onClick).semantics { selected = on }
             .graphicsLayer { alpha = if (enabled) 1f else 0.5f }
             .well(Shapes.Pill).then(if (on) Modifier.background(accent.soft).border(1.5.dp, accent.color, Shapes.Pill) else Modifier)
-            .heightIn(min = 44.dp).padding(horizontal = 18.dp),
+            .heightIn(min = 44.dp).padding(start = if (lead != null) 7.dp else if (icon != null) 14.dp else 18.dp, end = 18.dp),
         Alignment.Center,
-    ) { Text(label, style = Type.Subhead, color = if (on) accent.light else Ink.Primary, maxLines = 1) }
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            lead?.invoke()
+            icon?.let { Icon(it, null, Modifier.size(18.dp), if (on) accent.light else Ink.Secondary) }
+            Text(label, style = Type.Subhead, color = if (on) accent.light else Ink.Primary, maxLines = 1)
+        }
+    }
 }
 
 @Composable

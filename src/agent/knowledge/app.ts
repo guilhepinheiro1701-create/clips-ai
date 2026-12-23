@@ -25,5 +25,13 @@ O Claude é melhor para produzir em quantidade e editar a fundo: escolher cortes
 Se o link pede para provar que não é robô, salve os cookies em Ajustes > Cookies do YouTube. Se for vídeo privado, com idade restrita ou só para membros, não baixa.
 ## Render ou processamento lento | lento demora travado render processando placa gpu | app
 O servidor faz uma coisa por vez e a placa é pequena (4 GB), dividida entre transcrição, render e IA. Enquanto ela trabalha num vídeo, o Lumi responde mais devagar.
+## Modos de postagem | modo postagem regrado sem leis manual automatico sozinho aprovado | app
+Ficam em Ajustes > Modos. Manual: nada sai sozinho. Regrado: o clipe aprovado na Revisão ganha o próximo horário livre em cada rede. Sem leis: todo clipe pronto entra na fila, aprovado ou não; só fica de fora o que o dono mandou corrigir, arquivou ou cancelou. Dá para escolher horários, redes e, no Sem leis, uma nota mínima. O aviso chega antes, e voltar ao Manual tira da fila o que o modo agendou.
+## Mapa de horários | mapa horario calor melhor hora dia semana heatmap | app
+Mostra dia da semana por faixa de horário, comparando cada vídeo com o normal da própria rede: 1 é normal, 2 é o dobro. Célula com menos de 5 vídeos é pista. É melhor que tabela da internet porque usa os seus vídeos.
+## Como o Lumi aprende | lumi aprender corrigir licao ensinar errado memoria esquecer | app
+Quando o dono corrige ou diz como prefere ("nunca use emoji", "tá errado, é assim"), a regra vira uma lição, entra em todas as conversas e aparece em O que o Lumi sabe, onde pode ser apagada. Uma vez por dia ele também estuda os números do canal e atualiza as próprias lições.
+## Cartões do Lumi | cartao grafico desenhar canvas tabela galeria pizza comparar copiar | app
+O Lumi pode mostrar números, linha, barras, pizza, tabela, lista, galeria de vídeos, ranking com fotos, mapa de horários, calendário, plano com tarefas, comparação de dois lados, prós e contras, textos prontos para copiar, metas, confirmação e pedido ao Claude.
 `;
 export default notes;

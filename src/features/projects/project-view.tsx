@@ -4,6 +4,7 @@
  * The project page: a draft waiting to be analysed, a job running, or a set
  * of clips. It moves between them with the real job, in the project's colour.
  */
+import { inPortuguese } from '@/lib/errors-pt';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -281,7 +282,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
                 <MediaImage src={poster} className="size-full object-cover" fallback={<div className="grid size-full place-items-center"><Play className="size-8 text-white/30" /></div>} />
               )}
             </div>
-            {video.errorMessage && <p className="px-3 py-2.5 text-[13px] text-destructive">{video.errorMessage}</p>}
+            {video.errorMessage && <p className="px-3 py-2.5 text-[13px] text-destructive">{inPortuguese(video.errorMessage)}</p>}
           </div>
         )}
       </header>

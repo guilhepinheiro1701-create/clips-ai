@@ -1,8 +1,9 @@
 /**
- * The Viewx tab: the championships, organised in five parts with a search over campaigns and clippers.
+ * The Viewx tab: the championships, organised in seven parts with a search over campaigns and clippers.
  * - Overview: balance, profit forecast, charts, what to do next and the goals at a glance;
  * - Campaigns: every running campaign by category, with join / stay / leave advice (ViewxParts.kt);
  * - Rankings: leaderboards by views gained over a chosen number of days, or by total;
+ * - Posts and Earnings: what was sent to Viewx and every real earned (ViewxPeople.kt);
  * - Simulate: "if I post N clips a day at M views", where each campaign ends and what it pays;
  * - Goals: earnings a month, views a day, target positions, with progress and the pace still needed.
  * Every number comes from the server (src/lib/viewx), so the phone, the website and Claude's tools agree.
@@ -119,16 +120,17 @@ fun RankingScreen() {
         }
         val f = r.forecast
         val i = r.insights
-        Segments(
-            listOf("overview" to "Resumo", "campaigns" to "Campanhas", "rankings" to "Rankings", "simulate" to "Simular", "goals" to "Metas"), part,
-        ) { part = it; prefs.edit { putString("part", it) } }
+        ViewxTabs(part) { part = it; prefs.edit { putString("part", it) } }
+        fun person(name: String) = sheets.show("@$name") { ClipperSheet(name, gainDays, r.data) { app.act { load() } } }
         if (part == "campaigns" || part == "rankings") Field(
             search, if (part == "campaigns") "Buscar campanhas" else "Buscar clipadores ou campanhas", hint = "Nome, @usuário ou #hashtag",
         ) { search = it }
 
         when (part) {
             "campaigns" -> CampaignsPart(r.data, f, i, search) { goTo -> part = goTo; prefs.edit { putString("part", goTo) } }
-            "rankings" -> RankingsPart(r.data, i, gainDays, search) { gainDays = it; prefs.edit { putInt("gainDays", it) } }
+            "rankings" -> RankingsPart(r.data, i, gainDays, search, ::person) { gainDays = it; prefs.edit { putInt("gainDays", it) } }
+            "posts" -> PostsPart(r.data)
+            "money" -> MoneyPart(r.data, i?.money ?: VxMoney())
             "simulate" -> SimulatePart(r.data, i, days)
             "goals" -> GoalsPart(r.data, i) { app.act { load() } }
             else -> {
@@ -142,6 +144,8 @@ fun RankingScreen() {
                         SectionTitle("Metas")
                         goals.forEach { GoalCard(it) }
                     } }
+                    i?.split?.takeIf { it.parts.isNotEmpty() && it.viewsPerDay > 0 }?.let { s -> Group { SectionTitle("Onde pôr suas views"); SplitCard(s, r.data) } }
+                    if (i != null) Group { SectionTitle("Quem você acompanha"); Following(i.clippers, gainDays, ::person) { part = "rankings"; prefs.edit { putString("part", "rankings") } } }
                     if (f.campaigns.isNotEmpty()) SectionTitle("Suas campanhas", Modifier.full())
                     f.campaigns.forEach { o ->
                         val campaign = r.data.campaigns.find { it.id == o.campaignId }

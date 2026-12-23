@@ -1,9 +1,9 @@
 /** Lumi's parts that need no model: what it reads first, which orders it hears, what it may do alone, and what it refuses to draw. */
 import { describe, expect, it } from 'vitest';
-import { asksToo, daysIn, orderIn, readAhead } from '@/agent/ahead';
+import { asksToo, daysIn, orderIn, claimsData, lessonFrom, readAhead, rulesIn } from '@/agent/ahead';
 import { ownCard, toNumber } from '@/agent/draw';
 import { fold, NOTES, search } from '@/agent/knowledge';
-import { unsupported, unsupportedShares } from '@/agent/present';
+import { cardsFor, unsupported, unsupportedShares, withoutIds } from '@/agent/present';
 import { findTools, known, needsYes, pickTools } from '@/agent/tools';
 import { TOOLS } from '@/services/mcp';
 
@@ -65,6 +65,26 @@ describe('orders', () => {
   });
 });
 
+describe('learning from the owner', () => {
+  it.each(['Nunca mais use emoji', 'Prefiro respostas curtas', 'Da próxima vez me mostra a tabela', 'Não fale em alcance, fale em views', 'Aprende: segunda eu não posto'])('%s is a lesson', (q) => expect(orderIn(q)?.tool).toBe('aprender'));
+  it.each(['Tá errado, o TikTok vai como rascunho', 'Não, são 3 posts por dia', 'Na verdade eu posto às 18h', 'Você errou o nome da campanha'])('%s corrects an answer', (q) => {
+    expect(orderIn(q, true)?.tool).toBe('aprender');
+    expect(orderIn(q, false)).toBeNull();
+  });
+  it('leaves questions, plain orders and things to remember alone', () => {
+    expect(orderIn('Por que meu vídeo deu errado?', true)).toBeNull();
+    expect(orderIn('O que deu errado no post?', true)).toBeNull();
+    expect(orderIn('Não, agenda para sexta', true)?.tool).toBe('schedule_review_item');
+    expect(orderIn('Lembra que eu nunca posto domingo', true)?.tool).toBe('lembrar');
+  });
+  it('keeps a plain rule word for word', () => {
+    expect(rulesIn('Lumi, nunca mais use emoji!')).toEqual(['Nunca mais use emoji.']);
+    expect(rulesIn('Aprende que segunda eu não posto')).toEqual(['Segunda eu não posto.']);
+    expect(rulesIn('Prefiro respostas curtas. E quantas views eu tive?')).toBeNull();
+    expect(rulesIn('Tá errado, são 3')).toBeNull();
+  });
+});
+
 describe('what it may do', () => {
   it('asks before anything that changes something', () => {
     const free = TOOLS.filter((t) => !needsYes(t.name, {})).map((t) => t.name);
@@ -98,5 +118,42 @@ describe('numbers', () => {
     expect(ownCard(args, '812.000 e 301.000')).toMatchObject({ type: 'bars', items: [{ name: 'TikTok', value: 812000 }, { name: 'Instagram', value: 301000 }] });
     expect(() => ownCard(args, 'nada')).toThrow();
   });
+  it('draws texts to copy, two sides and pros and cons', () => {
+    expect(ownCard({ tipo: 'textos', titulo: 'Ganchos', itens: ['1. Ele sumiu', '- Ninguém viu'] }, '')).toMatchObject({ type: 'texts', items: [{ text: 'Ele sumiu' }, { text: 'Ninguém viu' }] });
+    expect(ownCard({ tipo: 'comparar', titulo: 'x', itens: [['', 'A', 'B'], ['Views', '10', '20', 'b']] }, '')).toMatchObject({ type: 'versus', sides: ['A', 'B'], items: [{ label: 'Views', a: '10', b: '20', better: 'b' }] });
+    expect(ownCard({ tipo: 'pros_contras', titulo: 'x', itens: [['pro', 'paga bem'], ['contra', 'dura pouco']] }, '')).toMatchObject({ good: ['paga bem'], bad: ['dura pouco'] });
+  });
+  it('puts scheduled posts on their days, one line for a clip on several networks', () => {
+    const at = '2026-12-25T15:30:00.000Z';
+    expect(cardsFor('list_posts', [{ scheduled_at: at, title: 'A', platform: 'tiktok' }, { scheduled_at: at, title: 'A', platform: 'instagram' }], { status: 'scheduled' })).toEqual([{ type: 'calendar', title: 'Agendados', items: [{ date: '2026-12-25', posts: [{ time: '12:30', title: 'A', platform: 'tiktok,instagram' }] }] }]);
+  });
   it('draws a plan with open tasks', () => expect(ownCard({ tipo: 'plano', titulo: 'Semana', itens: [['Postar', 'sexta, 18h']] }, '')).toMatchObject({ type: 'plan', items: [{ text: 'Postar', when: 'sexta, 18h', done: false }] }));
+});
+
+describe('answers that must rest on real numbers', () => {
+  it('reads the videos though the question never says they are the owner\'s', () => {
+    expect(readAhead('melhores vídeos do mês, o que eles têm em comum?')[0]).toEqual({ tool: 'list_video_analytics', args: { sort: 'against_usual', days: 30, limit: 6 } });
+    expect(readAhead('melhores vídeos do mês', '', true)[0]!.args.sort).toBe('avg_watch_pct');
+    expect(readAhead('quais os piores posts?')[0]!.tool).toBe('list_video_analytics');
+    expect(readAhead('como estão as views esta semana')[0]!.tool).toBe('get_metrics');
+    expect(readAhead('o que é retenção?')).toEqual([]);
+  });
+
+  it('notices an answer about the owner\'s numbers', () => {
+    expect(claimsData('Aqui está o que as ferramentas mostram')).toBe(true);
+    expect(claimsData('Os melhores vídeos do mês têm em comum o horário')).toBe(true);
+    expect(claimsData('Um gancho bom começa pela tensão.')).toBe(false);
+  });
+
+  it('keeps a correction as a rule, without the scolding', () => {
+    expect(lessonFrom('Tá errado, o que importa pra mim é retenção, não views')).toBe('O dono quer: o que importa pra mim é retenção, não views.');
+    expect(lessonFrom('Não, você errou. Posto às 18h', 'qual horário?')).toBe('Quando a pergunta for como "qual horário?", o dono quer: posto às 18h.');
+    expect(lessonFrom('errado')).toBe('O dono quer: errado.');
+  });
+
+  it('never shows an id', () => {
+    const id = 'cmy0eejmf000a7d8n69kxd5bx';
+    expect(withoutIds(`O que têm em comum:\n- **Mesmo clip_id**: ${id}\n- Postados às 18h`)).toBe('O que têm em comum:\n- Postados às 18h');
+    expect(withoutIds(`O clipe "Gol" (${id}) foi bem.`)).toBe('O clipe "Gol" foi bem.');
+  });
 });

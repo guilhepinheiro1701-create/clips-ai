@@ -1,15 +1,17 @@
 'use client';
 
 /**
- * Viewx: the championships in five parts. Resumo has the money, what to do
+ * Viewx: the championships in seven parts. Resumo has the money, what to do
  * next and where each campaign is heading; Campanhas every one running, with
- * advice; Rankings, Simular and Metas are in tools.tsx.
+ * advice; Rankings, Simular and Metas are in tools.tsx; Posts and Ganhos in
+ * account.tsx; one clipper, who the owner follows and the best split of their
+ * views in people.tsx.
  *
  * Every number comes from the server (src/lib/viewx), so this page, the
  * phone and Claude's tools always agree.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowRight, RefreshCw, Search, Settings, Trophy } from 'lucide-react';
+import { ArrowRight, Calculator, CircleCheck, CircleX, Clapperboard, Clock, Coins, Film, LayoutDashboard, LayoutGrid, Medal, RefreshCw, Search, Settings, Star, Target, Trophy, UserCheck, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
@@ -29,10 +31,16 @@ import type { ViewxCampaign } from '@/lib/viewx/types';
 import { brl, compact } from '@/lib/words';
 import type { SyncOutcome, ViewxReport } from '@/viewx/service';
 import { AdviceCard, Balance, CampaignDialog, CampaignPicture, GoalCard, OutlookCard, VERDICT, shortName } from './parts';
+import { Money, Posts } from './account';
+import { ClipperDialog, Following, SplitCard } from './people';
 import { ViewxAccount } from './settings';
 import { Goals, Rankings, Simulator } from './tools';
 
-type Part = 'overview' | 'campaigns' | 'rankings' | 'simulate' | 'goals';
+type Part = 'overview' | 'campaigns' | 'rankings' | 'posts' | 'money' | 'simulate' | 'goals';
+const PARTS: Array<{ value: Part; label: string; icon: typeof Star }> = [
+  { value: 'overview', label: 'Resumo', icon: LayoutDashboard }, { value: 'campaigns', label: 'Campanhas', icon: Clapperboard }, { value: 'rankings', label: 'Rankings', icon: Trophy },
+  { value: 'posts', label: 'Posts', icon: Film }, { value: 'money', label: 'Ganhos', icon: Wallet }, { value: 'simulate', label: 'Simular', icon: Calculator }, { value: 'goals', label: 'Metas', icon: Target },
+];
 const WINDOWS = [7, 15, 30, 60, 90];
 
 /** The owner's choices, kept in this browser. */
@@ -59,6 +67,7 @@ export function ViewxView() {
   const [syncing, setSyncing] = useState(false);
   const [settings, setSettings] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
+  const [person, setPerson] = useState<string | null>(null);
   /** What a campaign's dialog hands on to the simulator or the goals. */
   const [picked, setPicked] = useState<string | null>(null);
 
@@ -130,11 +139,13 @@ export function ViewxView() {
         <>
           <Segments
             label="Parte da Viewx" value={part} onChange={(p) => go(p)}
-            options={[{ value: 'overview', label: 'Resumo' }, { value: 'campaigns', label: 'Campanhas' }, { value: 'rankings', label: 'Rankings' }, { value: 'simulate', label: 'Simular' }, { value: 'goals', label: 'Metas' }]}
+            options={PARTS}
           />
-          {part === 'overview' && <Overview report={report} days={days} onDays={setDays} onOpen={setOpen} onPart={go} onConnect={() => setSettings(true)} />}
+          {part === 'overview' && <Overview report={report} days={days} onDays={setDays} gain={gain} onOpen={setOpen} onClipper={setPerson} onPart={go} onConnect={() => setSettings(true)} />}
           {part === 'campaigns' && <Campaigns report={report} onOpen={setOpen} />}
-          {part === 'rankings' && <Rankings data={data} insights={i} days={gain} onDays={setGain} />}
+          {part === 'rankings' && <Rankings data={data} insights={i} days={gain} onDays={setGain} onClipper={setPerson} />}
+          {part === 'posts' && <Posts data={data} />}
+          {part === 'money' && i && <Money data={data} money={i.money} />}
           {part === 'simulate' && <Simulator data={data} insights={i} start={picked ? [picked] : null} />}
           {part === 'goals' && <Goals data={data} insights={i} start={picked} onSaved={load} />}
         </>
@@ -142,9 +153,10 @@ export function ViewxView() {
       {campaign && data && (
         <CampaignDialog
           campaign={campaign} advice={i?.advice.find((a) => a.campaignId === campaign.id)} outlook={f?.campaigns.find((c) => c.campaignId === campaign.id)} board={data.boards[campaign.id]}
-          onClose={() => setOpen(null)} onSimulate={() => go('simulate', campaign.id)} onGoal={() => go('goals', campaign.id)}
+          onClose={() => setOpen(null)} onSimulate={() => go('simulate', campaign.id)} onGoal={() => go('goals', campaign.id)} onClipper={(name) => { setOpen(null); setPerson(name); }}
         />
       )}
+      {person && data && <ClipperDialog key={person} username={person} days={gain} data={data} onClose={() => setPerson(null)} onCampaign={(id) => { setPerson(null); setOpen(id); }} onChanged={load} />}
       {report && (
         <Dialog open={settings} onOpenChange={setSettings}>
           <DialogContent className="max-w-md">
@@ -167,7 +179,7 @@ function Costs({ value, onChange }: { value: number; onChange: (n: number) => vo
   );
 }
 
-function Overview({ report, days, onDays, onOpen, onPart, onConnect }: { report: ViewxReport; days: number; onDays: (d: number) => void; onOpen: (id: string) => void; onPart: (p: Part) => void; onConnect: () => void }) {
+function Overview({ report, days, onDays, gain, onOpen, onClipper, onPart, onConnect }: { report: ViewxReport; days: number; onDays: (d: number) => void; gain: number; onOpen: (id: string) => void; onClipper: (username: string) => void; onPart: (p: Part) => void; onConnect: () => void }) {
   const { data, forecast: f, insights: i } = report;
   if (!data) return null;
   const moves = i?.advice.filter((a) => a.verdict === 'join' || a.verdict === 'leave').slice(0, 4) ?? [];
@@ -212,6 +224,7 @@ function Overview({ report, days, onDays, onOpen, onPart, onConnect }: { report:
           {Boolean(i?.progress.length) && <Panel title="Metas" bare className="space-y-4">{i!.progress.slice(0, 3).map((g) => <GoalCard key={`${g.kind}-${g.campaignId ?? ''}`} goal={g} />)}</Panel>}
         </div>
       )}
+      {i && <div className="grid items-start gap-6 lg:grid-cols-2"><SplitCard split={i.split} data={data} onOpen={onOpen} /><Following clippers={i.clippers} days={gain} onOpen={onClipper} onFind={() => onPart('rankings')} /></div>}
       {f && f.campaigns.length > 0 && (
         <Panel title="Suas campanhas" bare className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {f.campaigns.map((o) => <OutlookCard key={o.campaignId} outlook={o} campaign={find(o.campaignId)} onOpen={() => onOpen(o.campaignId)} />)}
@@ -238,13 +251,16 @@ function Overview({ report, days, onDays, onOpen, onPart, onConnect }: { report:
   );
 }
 
-const CATEGORIES = [['all', 'Todas'], ['mine', 'Minhas'], ['join', 'Vale entrar'], ['leave', 'Vale sair'], ['ending', 'Terminando'], ['leaderboard', 'Ranking'], ['cpm', 'Por view']] as const;
+const CATEGORIES = [['all', 'Todas', LayoutGrid], ['mine', 'Minhas', UserCheck], ['join', 'Vale entrar', CircleCheck], ['leave', 'Vale sair', CircleX], ['ending', 'Terminando', Clock], ['leaderboard', 'Ranking', Medal], ['cpm', 'Por view', Coins]] as const;
+const SORTS = [['advice', 'Recomendadas'], ['prize', 'Maior prêmio'], ['ending', 'Acaba antes'], ['people', 'Menos gente']] as const;
+type Sort = (typeof SORTS)[number][0];
 type Category = (typeof CATEGORIES)[number][0];
 const ORDER = ['join', 'leave', 'stay', 'skip'];
 
 function Campaigns({ report, onOpen }: { report: ViewxReport; onOpen: (id: string) => void }) {
   const [category, setCategory] = useState<Category>('all');
   const [q, setQ] = useState('');
+  const [sort, setSort] = useState<Sort>('advice');
   const advice = useMemo(() => new Map(report.insights?.advice.map((a) => [a.campaignId, a])), [report.insights]);
   const word = q.trim().replace(/^#/, '').toLowerCase();
   const live = (report.data?.campaigns ?? []).filter((c) => (advice.has(c.id) || c.status === 'active') && `${c.name} ${c.slug} ${c.hashtags.join(' ')}`.toLowerCase().includes(word));
@@ -257,16 +273,24 @@ function Campaigns({ report, onOpen }: { report: ViewxReport; onOpen: (id: strin
     return true;
   };
   const place = (c: ViewxCampaign) => ORDER.indexOf(advice.get(c.id)?.verdict ?? 'skip');
-  const shown = live.filter((c) => isIn(c, category)).sort((a, b) => place(a) - place(b) || (advice.get(b.id)?.score ?? 0) - (advice.get(a.id)?.score ?? 0));
+  const recommended = (a: ViewxCampaign, b: ViewxCampaign) => place(a) - place(b) || (advice.get(b.id)?.score ?? 0) - (advice.get(a.id)?.score ?? 0);
+  const order: Record<Sort, (a: ViewxCampaign, b: ViewxCampaign) => number> = {
+    advice: recommended,
+    prize: (a, b) => (b.prizes[0]?.amount ?? 0) - (a.prizes[0]?.amount ?? 0) || recommended(a, b),
+    ending: (a, b) => (advice.get(a.id)?.daysLeft ?? 999) - (advice.get(b.id)?.daysLeft ?? 999) || recommended(a, b),
+    people: (a, b) => (a.participantCount ?? Infinity) - (b.participantCount ?? Infinity) || recommended(a, b),
+  };
+  const shown = live.filter((c) => isIn(c, category)).sort(order[sort]);
   return (
     <div className="space-y-5">
       <SearchField value={q} onChange={setQ} placeholder="Nome ou #hashtag" className="max-w-xl" />
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0">
-        {CATEGORIES.map(([k, label]) => {
+        {CATEGORIES.map(([k, label, Icon]) => {
           const n = live.filter((c) => isIn(c, k)).length;
-          return <Chip key={k} on={k === category} onClick={() => setCategory(k)}>{label}{n > 0 && <span className="text-[13px] tabular-nums opacity-60">{n}</span>}</Chip>;
+          return <Chip key={k} on={k === category} onClick={() => setCategory(k)}><Icon /> {label}{n > 0 && <span className="text-[13px] tabular-nums opacity-60">{n}</span>}</Chip>;
         })}
       </div>
+      <Segments small label="Ordem das campanhas" value={sort} onChange={setSort} options={SORTS.map(([value, label]) => ({ value, label }))} />
       {shown.length ? <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">{shown.map((c) => <AdviceCard key={c.id} campaign={c} advice={advice.get(c.id)} onOpen={() => onOpen(c.id)} />)}</div>
         : <EmptyState icon={Search} title="Nenhuma campanha aqui" description={q ? 'Nada combina com a busca.' : 'Tente outra categoria.'} />}
     </div>

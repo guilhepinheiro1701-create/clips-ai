@@ -1,5 +1,6 @@
 'use client';
 
+import { inPortuguese } from '@/lib/errors-pt';
 import Link from 'next/link';
 import { useState } from 'react';
 import { MoreHorizontal, Trash2 } from 'lucide-react';
@@ -52,7 +53,7 @@ export function ProjectCard({ project, onDeleted }: { project: ProjectCardData; 
             <div className="min-w-0 flex-1">
               <h3 className="line-clamp-2 text-[17px] font-medium leading-[23px]" title={project.name}>{project.name}</h3>
               {project.status === 'FAILED' && project.errorMessage ? (
-                <p className="mt-1 line-clamp-2 text-[13px] leading-[18px] text-destructive">{project.errorMessage}</p>
+                <p className="mt-1 line-clamp-2 text-[13px] leading-[18px] text-destructive">{inPortuguese(project.errorMessage)}</p>
               ) : working ? (
                 <p className="mt-1 text-[13px] text-muted-foreground">{stageWord(project.job!.stage)}</p>
               ) : (

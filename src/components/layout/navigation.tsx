@@ -30,7 +30,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/projects', label: 'Projetos', icon: FolderKanban, prefix: true, section: 'library' },
   { href: '/library', label: 'Biblioteca', icon: Library, section: 'library' },
   { href: '/favorites', label: 'Favoritos', icon: Star, section: 'library' },
-  { href: '/templates', label: 'Estilos de legenda', icon: LayoutTemplate, section: 'tools' },
+  { href: '/templates', label: 'Legendas', icon: LayoutTemplate, section: 'tools' },
   { href: '/thumbnails', label: 'Capas', icon: ImageIcon, section: 'tools' },
   { href: '/brand-kit', label: 'Brand Kit', icon: Palette, section: 'tools' },
   { href: '/learning', label: 'Aprendizado', icon: Brain, section: 'tools' },

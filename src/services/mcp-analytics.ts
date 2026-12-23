@@ -49,7 +49,7 @@ A FULL ANALYSIS, IN ORDER
 1. get_analytics_access: which numbers can be read. If something is off, tell the owner which permission opens it.
 2. list_video_analytics {days: 90, sort: "against_usual"}: the winners and the losers.
 3. get_video_analytics on the best 3 and the worst 3: retention, sources, and the clip's transcript and hook side by side. What did the winners do in the first 3 seconds that the losers did not?
-4. compare_video_groups by duration, hour, weekday, hashtag, moment_kind, project: what repeats.
+4. compare_video_groups by duration, hashtag, moment_kind, project: what repeats. get_posting_heatmap: which weekday and time of day.
 5. get_channel_analytics: is the account growing, who watches, when they are online.
 6. get_video_comments on the winners: what people argue about is the next clip's subject.
 7. Tell the owner 3 to 5 findings, each with its number and how many videos it rests on, and what to do next. Put lasting lessons to work in the clips you make (hook, length, subject, posting time).
@@ -121,6 +121,17 @@ export const ANALYTICS_TOOLS: Tool[] = [
       platform: { ...PLATFORM, description: 'One platform only. Default all.' },
     }, ['by']),
     run: (a) => call('GET', `/api/analytics/patterns${query({ by: a.by, metric: a.metric, days: a.days, platform: a.platform })}`),
+  },
+  {
+    name: 'get_posting_heatmap',
+    description:
+      'When posts do best: weekday by time of day (Brasília), each cell the median of its videos against the usual of their own network (1 = usual), with how many videos it rests on. "best" lists the strongest cells first; weak: true means fewer than 5 videos.',
+    inputSchema: obj({
+      metric: { type: 'string', enum: METRICS, description: 'The number to compare. Default views.' },
+      days: num('Posted in the last N days; 0 = any time. Default 90.'),
+      platform: { ...PLATFORM, description: 'One platform only. Default all.' },
+    }),
+    run: (a) => call('GET', `/api/analytics/heat${query({ metric: a.metric, days: a.days, platform: a.platform })}`),
   },
   {
     name: 'get_video_comments',

@@ -282,6 +282,15 @@ private fun ColumnScope.Knows(api: Api) {
     Field(text, "Algo para lembrar", hint = "Ex.: não gosto de legenda amarela") { text = it.take(300) }
     GlassButton("Lembrar", Modifier.fillMaxWidth(), enabled = text.trim().length >= 3) { app.act { known = api.lumiLearn(text.trim()); text = "" } }
     Spacer(Modifier.height(6.dp))
+    Text("O que você me corrigiu", style = Type.Headline)
+    if (k.taught.isEmpty()) Text("Nada ainda. Quando eu errar, diga o certo na conversa: eu guardo aqui e não repito.", style = Type.Subhead, color = Ink.Secondary)
+    k.taught.forEach { f ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(f.text, Modifier.weight(1f), style = Type.Subhead)
+            RoundButton(Icons.Trash, "Esquecer: ${f.text}", size = 40.dp, tint = Ink.Secondary) { app.act { known = api.lumiUnlearn(f.id) } }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
     Text("Lições do seu canal", style = Type.Headline)
     if (k.lessons.isEmpty()) Text("Ainda faltam vídeos com métricas para eu tirar lições.", style = Type.Subhead, color = Ink.Secondary)
     k.lessons.forEach { Text(it.text, style = Type.Subhead, color = Ink.Secondary) }

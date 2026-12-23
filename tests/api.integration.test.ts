@@ -143,7 +143,7 @@ describe.runIf(up)('API integration', () => {
       expect((await first.post('/api/auth/signup', { name: 'A', email, password: 'password one two' })).status).toBe(201);
       const res = await second.post('/api/auth/signup', { name: 'B', email, password: 'password one two' });
       expect(res.status).toBe(409);
-      expect(res.body.error.message).toMatch(/already exists/i);
+      expect(res.body.error.message).toMatch(/Já existe/);
     });
 
     it('does not reveal whether an email exists', async () => {
@@ -153,7 +153,7 @@ describe.runIf(up)('API integration', () => {
         password: 'whatever password',
       });
       expect(unknown.status).toBe(401);
-      expect(unknown.body.error.message).toBe('That email and password do not match.');
+      expect(unknown.body.error.message).toBe('E-mail ou senha não conferem.');
     });
 
     it('requires a session for protected endpoints', async () => {
@@ -193,7 +193,7 @@ describe.runIf(up)('API integration', () => {
     it('refuses to start processing with no video attached', async () => {
       const res = await alice.post(`/api/projects/${aliceProjectId}/process`);
       expect(res.status).toBe(422);
-      expect(res.body.error.message).toMatch(/upload a video/i);
+      expect(res.body.error.message).toMatch(/Envie um vídeo/);
     });
 
     it('paginates', async () => {
@@ -265,7 +265,7 @@ describe.runIf(up)('API integration', () => {
         body: junk,
       });
       expect(res.status).toBe(415);
-      expect(res.body.error.message).toMatch(/not a recognised video container/i);
+      expect(res.body.error.message).toMatch(/não é um vídeo reconhecido/);
     });
 
     it('requires the filename header', async () => {
@@ -291,7 +291,7 @@ describe.runIf(up)('API integration', () => {
       it(`refuses ${url}`, async () => {
         const res = await alice.post(`/api/projects/${aliceProjectId}/import`, { url });
         expect(res.status).toBe(422);
-        expect(res.body.error.message).toMatch(/private|internal|cannot be imported/i);
+        expect(res.body.error.message).toMatch(/Não dá para importar/);
       });
     }
 
@@ -316,7 +316,7 @@ describe.runIf(up)('API integration', () => {
         expect(res.body.error.code).toBe('importer_unavailable');
         expect(`${res.body.error.action} ${res.body.error.message}`).toMatch(/yt-dlp/i);
       } else {
-        expect(res.body.error.action).toMatch(/single video|upload the file directly/i);
+        expect(res.body.error.action).toMatch(/vídeo só|Envie o arquivo direto/);
       }
       // What it must never be again is the old refusal.
       expect(res.body.error.message).not.toMatch(/terms of service/i);

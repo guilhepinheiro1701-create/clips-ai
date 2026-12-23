@@ -20,7 +20,7 @@ import java.util.Locale
 @Serializable data class LumiTap(val card: Int, val action: String, val item: Int? = null)
 @Serializable data class LumiTapped(val message: LumiMessage)
 @Serializable data class LumiFact(val id: String, val text: String)
-@Serializable data class LumiKnown(val facts: List<LumiFact> = emptyList(), val lessons: List<LumiFact> = emptyList())
+@Serializable data class LumiKnown(val facts: List<LumiFact> = emptyList(), val taught: List<LumiFact> = emptyList(), val lessons: List<LumiFact> = emptyList())
 @Serializable data class LumiStep(val tool: String = "", val label: String = "", val status: String = "")
 
 @Serializable data class LumiMessage(
@@ -35,11 +35,14 @@ import java.util.Locale
     val type: String = "", val title: String? = null, val unit: String = "whole", val items: List<LumiItem> = emptyList(), val points: List<LumiPoint> = emptyList(),
     val columns: List<String> = emptyList(), val rows: List<List<String>> = emptyList(), val lines: List<LumiItem> = emptyList(),
     val status: String = "", val result: String? = null, val href: String? = null, val body: String = "", val url: String? = null,
+    val sides: List<String> = emptyList(), val good: List<String> = emptyList(), val bad: List<String> = emptyList(), val say: String? = null, val note: String? = null, val text: String = "",
 )
+@Serializable data class LumiSlot(val time: String = "", val title: String = "", val platform: String? = null)
 @Serializable data class LumiPoint(val date: String, val value: Double)
 @Serializable data class LumiItem(
     val label: String = "", val name: String = "", val title: String = "", val text: String = "", val value: JsonPrimitive? = null,
     val note: String? = null, val detail: String? = null, val href: String? = null, @SerialName("when") val whenText: String? = null, val done: Boolean = false,
+    val image: String? = null, val place: Int? = null, val mine: Boolean = false, val a: String = "", val b: String = "", val better: String? = null, val values: List<Double?> = emptyList(), val date: String = "", val posts: List<LumiSlot> = emptyList(),
 ) {
     val words get() = value?.contentOrNull.orEmpty()
     val number get() = value?.doubleOrNull ?: 0.0

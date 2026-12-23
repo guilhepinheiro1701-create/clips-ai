@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -141,14 +142,16 @@ fun PlatformBars(by: Map<String, Double>) {
 // --- Campaigns ---------------------------------------------------------------------------
 
 private val Categories = listOf(
-    "all" to "Todas", "mine" to "Minhas", "join" to "Vale entrar", "leave" to "Vale sair", "ending" to "Terminando",
-    "leaderboard" to "Ranking", "cpm" to "Por view",
+    Triple("all", "Todas", Icons.Tools), Triple("mine", "Minhas", Icons.Mine), Triple("join", "Vale entrar", Icons.Yes), Triple("leave", "Vale sair", Icons.No),
+    Triple("ending", "Terminando", Icons.Clock), Triple("leaderboard", "Ranking", Icons.Medal), Triple("cpm", "Por view", Icons.Coins),
 )
+private val Orders = listOf("advice" to "Recomendadas", "prize" to "Maior prêmio", "ending" to "Acaba antes", "people" to "Menos gente")
 
 @Composable
 fun ColumnScope.CampaignsPart(data: VxData, f: VxForecast?, i: VxInsights?, search: String, goTo: (String) -> Unit) {
     val sheets = LocalSheets.current
     var category by rememberSaveable { mutableStateOf("all") }
+    var order by rememberSaveable { mutableStateOf("advice") }
     val advice = i?.advice.orEmpty().associateBy { it.campaignId }
     val live = data.campaigns.filter { advice.containsKey(it.id) || it.status == "active" }
     fun inCategory(c: VxCampaign, key: String = category): Boolean {
@@ -164,13 +167,20 @@ fun ColumnScope.CampaignsPart(data: VxData, f: VxForecast?, i: VxInsights?, sear
         }
     }
     ChipRow {
-        Categories.forEach { (key, label) ->
+        Categories.forEach { (key, label, icon) ->
             val n = live.count { c -> c.matches(search) && inCategory(c, key) }
-            Chip(if (n > 0) "$label $n" else label, category == key) { category = key }
+            Chip(if (n > 0) "$label $n" else label, category == key, icon = icon) { category = key }
         }
     }
+    ChipRow { Orders.forEach { (key, label) -> Chip(label, order == key) { order = key } } }
+    val first: Comparator<VxCampaign> = when (order) {
+        "prize" -> compareByDescending { it.prizes.firstOrNull()?.amount ?: 0.0 }
+        "ending" -> compareBy { advice[it.id]?.daysLeft ?: Int.MAX_VALUE }
+        "people" -> compareBy { it.participantCount ?: Double.MAX_VALUE }
+        else -> compareBy { 0 }
+    }
     val shown = live.filter { it.matches(search) && inCategory(it) }
-        .sortedWith(compareBy<VxCampaign> { listOf("join", "leave", "stay", "skip").indexOf(advice[it.id]?.verdict ?: "skip") }.thenByDescending { advice[it.id]?.score ?: 0.0 })
+        .sortedWith(first.thenBy { listOf("join", "leave", "stay", "skip").indexOf(advice[it.id]?.verdict ?: "skip") }.thenByDescending { advice[it.id]?.score ?: 0.0 })
     if (shown.isEmpty()) Empty(Icons.Search, "Nenhuma campanha aqui", if (search.isBlank()) "Tente outra categoria." else "Nada combina com \"$search\".")
     Board { shown.forEach { c ->
         val a = advice[c.id]
@@ -237,32 +247,45 @@ object ViewxPicks {
 private val GainWindows = listOf(1 to "24 h", 3 to "3 d", 7 to "7 d", 15 to "15 d", 30 to "30 d")
 
 @Composable
-fun ColumnScope.RankingsPart(data: VxData, i: VxInsights?, gainDays: Int, search: String, onDays: (Int) -> Unit) {
+fun ColumnScope.RankingsPart(data: VxData, i: VxInsights?, gainDays: Int, search: String, onPerson: (String) -> Unit, onDays: (Int) -> Unit) {
     val boards = data.campaigns.filter { data.boards[it.id]?.rows?.isNotEmpty() == true }.sortedByDescending { it.joined }
     if (boards.isEmpty()) { Empty(Icons.Trophy, "Nenhum ranking ainda", "Eles aparecem depois da próxima leitura da Viewx."); return }
     val q = search.trim().removePrefix("@").lowercase()
-    var picked by rememberSaveable { mutableStateOf(boards.first().id) }
+    var picked by rememberSaveable { mutableStateOf("") }
     var byGain by rememberSaveable { mutableStateOf(true) }
     // A search that names a campaign picks it.
     val matching = boards.filter { it.matches(search) }
     val campaignId = if (q.isNotBlank() && matching.isNotEmpty() && boards.none { it.id == picked && it.matches(search) }) matching.first().id else picked
+    // Nothing picked: everyone added up over all campaigns.
+    val everyone = campaignId.isEmpty() && !i?.clippers.isNullOrEmpty()
+    val people = i?.clippers.orEmpty()
+    val followed = people.filter { it.followed }.map { it.username }.toSet()
     val c = boards.find { it.id == campaignId } ?: boards.first()
     val g = i?.gains?.campaigns?.find { it.campaignId == c.id }
 
     Board { Group {
-    ChipRow { boards.forEach { b -> Chip(b.shortName, b.id == c.id) { picked = b.id } } }
+    ChipRow {
+        Chip("Todas somadas", everyone, icon = Icons.People) { picked = "" }
+        boards.forEach { b -> Chip(b.shortName, !everyone && b.id == c.id, lead = { CampaignThumb(b.image, b.shortName, 30.dp) }) { picked = b.id } }
+    }
     Segments(GainWindows, gainDays) { onDays(it) }
     Segments(listOf(true to "Por views ganhas", false to "Pelo total"), byGain) { byGain = it }
 
     i?.gains?.account?.let { acc ->
         Row(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(12.dp)) {
             Figure("Você, ${i.gains.days} d", compact(acc.views), "${compact(acc.perDay)}/dia")
+            val mine = people.find { it.mine }
+            if (everyone) {
+                Figure("Nos rankings", mine?.let { "+${compact(it.gained)}" } ?: "—", mine?.let { "${compact(it.perDay)}/dia" })
+                Figure("Posição em ganho", mine?.let { "#${people.sortedByDescending { p -> p.gained }.indexOf(it) + 1}" } ?: "—", "de ${people.size}")
+                return@Row
+            }
             Figure("Em ${c.shortName}", g?.me?.let { "+${compact(it.gained)}" } ?: "—", g?.me?.let { "${compact(it.perDay)}/dia" })
             val rank = g?.rows?.indexOfFirst { it.mine }?.takeIf { it >= 0 }?.plus(1)
             Figure("Posição em ganho", rank?.let { "#$it" } ?: "—", g?.rows?.size?.let { "de $it" })
         }
     }
-    g?.let {
+    if (!everyone) g?.let {
         Text(
             if (it.since != null) "Ganhos desde ${it.since.take(10).split('-').reversed().take(2).joinToString("/")} (${dec(it.days)} dias de leituras)."
             else "Ainda não há leitura tão antiga: os ganhos usam o ganho diário da Viewx × ${it.days.toInt()} dias.",
@@ -271,21 +294,25 @@ fun ColumnScope.RankingsPart(data: VxData, i: VxInsights?, gainDays: Int, search
     }
     }
     val accent = LocalAccent.current
-    val rows: List<VxGainRow> = (g?.rows ?: data.boards[c.id]?.rows.orEmpty().map { VxGainRow(it.position, it.userId, it.username, it.totalViews, it.viewsGained ?: 0.0, it.viewsGained ?: 0.0, it.userId != null && it.userId == data.boards[c.id]?.me?.userId, it.avatar) })
+    val rows: List<VxGainRow> = ((if (everyone) people.sortedByDescending { it.totalViews }.mapIndexed { n, p -> VxGainRow(n + 1, p.userId, p.username, p.totalViews, p.gained, p.perDay, p.mine, p.avatar) } else g?.rows) ?: data.boards[c.id]?.rows.orEmpty().map { VxGainRow(it.position, it.userId, it.username, it.totalViews, it.viewsGained ?: 0.0, it.viewsGained ?: 0.0, it.userId != null && it.userId == data.boards[c.id]?.me?.userId, it.avatar) })
         .let { list -> if (byGain) list.sortedByDescending { it.gained } else list.sortedBy { it.position } }
-        .filter { q.isBlank() || c.matches(search) || it.username.lowercase().contains(q) }
+        .filter { q.isBlank() || (!everyone && c.matches(search)) || it.username.lowercase().contains(q) }
     Column(Modifier.fillMaxWidth().glass().padding(horizontal = 14.dp, vertical = 8.dp)) {
         rows.take(60).forEachIndexed { n, row ->
-            val prize = c.prizes.find { it.position == row.position }?.amount
+            val all = if (everyone) people.find { it.username == row.username } else null
+            val prize = if (all != null) all.prizes.takeIf { it > 0 } else c.prizes.find { it.position == row.position }?.amount
             Row(
-                Modifier.fillMaxWidth().clip(Shapes.Small).background(if (row.mine) accent.soft else Color.Transparent).padding(vertical = 9.dp, horizontal = 6.dp),
+                Modifier.fillMaxWidth().pressable(label = "@${row.username}") { onPerson(row.username) }.clip(Shapes.Small).background(if (row.mine) accent.soft else Color.Transparent).padding(vertical = 9.dp, horizontal = 6.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
                 Text("${if (byGain) n + 1 else row.position}", Modifier.widthIn(min = 26.dp), style = Type.Subhead, color = if (row.mine) accent.light else Ink.Secondary)
-                Avatar(row.avatar, row.username, row.mine)
+                Avatar(row.avatar, row.username, row.mine, 40.dp)
                 Column(Modifier.weight(1f)) {
-                    Text("@${row.username}", style = Type.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (row.mine) accent.light else Ink.Primary)
-                    Text("#${row.position} · ${compact(row.totalViews)} no total" + (prize?.let { " · ${brl(it)}" } ?: ""), style = Type.Caption, color = Ink.Tertiary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("@${row.username}", Modifier.weight(1f, fill = false), style = Type.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (row.mine) accent.light else Ink.Primary)
+                        if (row.username in followed) Icon(Icons.Star, "Você acompanha", Modifier.size(14.dp), accent.light)
+                    }
+                    Text((all?.let { count(it.places.size, "campanha") } ?: "#${row.position}") + " · ${compact(row.totalViews)} views" + (prize?.let { " · ${brl(it)}" } ?: ""), style = Type.Caption, color = Ink.Tertiary)
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("+${compact(row.gained)}", style = Type.Subhead, color = if (row.gained > 0) Ink.Good else Ink.Tertiary)
@@ -313,6 +340,7 @@ fun ColumnScope.SimulatePart(data: VxData, i: VxInsights?, window: Int) {
     var chosen by remember { mutableStateOf(ViewxPicks.simulate ?: live.filter { it.joined }.map { it.id }.toSet()) }
     LaunchedEffect(Unit) { ViewxPicks.simulate = null }
     var result by remember { mutableStateOf<VxSimulation?>(null) }
+    var split by remember { mutableStateOf<VxSplit?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
 
     val clipsN = clips.replace(',', '.').toDoubleOrNull() ?: 0.0
@@ -320,7 +348,7 @@ fun ColumnScope.SimulatePart(data: VxData, i: VxInsights?, window: Int) {
     val perDay = clipsN * perClipN
     LaunchedEffect(perDay, days, chosen) {
         delay(350)
-        app.attempt({ problem = it }) { api.simulateViewx(VxSimBody(perDay, days, chosen.toList().ifEmpty { null })) }?.let { result = it; problem = null }
+        app.attempt({ problem = it }) { api.simulateViewx(VxSimBody(perDay, days, chosen.toList().ifEmpty { null })) }?.let { result = it.simulation; split = it.split; problem = null }
     }
 
     Board {
@@ -337,7 +365,7 @@ fun ColumnScope.SimulatePart(data: VxData, i: VxInsights?, window: Int) {
         Segments(SimDays, days) { days = it }
         Text("Dividido igualmente entre", style = Type.Footnote, color = Ink.Secondary)
         ChipRow {
-            live.forEach { c -> Chip(c.shortName, c.id in chosen) { chosen = if (c.id in chosen) chosen - c.id else chosen + c.id } }
+            live.forEach { c -> Chip(c.shortName, c.id in chosen, lead = { CampaignThumb(c.image, c.shortName, 30.dp) }) { chosen = if (c.id in chosen) chosen - c.id else chosen + c.id } }
         }
         if (chosen.isEmpty()) Text("Nenhuma escolhida: as campanhas em que você está.", style = Type.Caption, color = Ink.Tertiary)
     }
@@ -352,6 +380,7 @@ fun ColumnScope.SimulatePart(data: VxData, i: VxInsights?, window: Int) {
             Figure("Por 1000 views", brl(if (r.totalViews > 0) r.earnings / r.totalViews * 1000 else 0.0), null)
         }
     }
+    split?.takeIf { it.parts.isNotEmpty() && it.viewsPerDay > 0 && r.campaigns.size > 1 }?.let { s -> Group { SectionTitle("A divisão que paga mais"); SplitCard(s, data) } }
     r.campaigns.forEach { run -> RunCard(run, data.campaigns.find { it.id == run.campaignId }?.image) }
     }
     }

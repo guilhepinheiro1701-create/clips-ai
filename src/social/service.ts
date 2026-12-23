@@ -15,6 +15,7 @@
  * or to failed / cancelled. The ticker started from instrumentation.ts runs
  * due posts and follows the ones a platform is still processing.
  */
+import { inPortuguese } from '@/lib/errors-pt';
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -407,7 +408,7 @@ export function postDto(p: PostRow) {
     startedAt: p.startedAt,
     publishedAt: p.publishedAt,
     url: p.url,
-    error: p.error,
+    error: inPortuguese(p.error),
     /** What the platform last reported (YouTube for now). */
     views: p.views,
     createdAt: p.createdAt,

@@ -27,6 +27,7 @@ import {
   type SimulationInput,
   type ViewxGoals,
 } from "@/lib/viewx/insights";
+import { bestSplit, clipper, clippers, moneyOf, type Clipper, type ClipperCompare, type MoneyFlow, type Split } from "@/lib/viewx/clippers";
 import {
   ViewxError,
   cookieFromPaste,
@@ -325,6 +326,10 @@ export interface ViewxReport {
     advice: Advice[];
     goals: ViewxGoals;
     progress: GoalProgress[];
+    /** Everyone on the boards over all campaigns, money by campaign and month, and the best use of the owner's views (lib/viewx/clippers.ts). */
+    clippers: Clipper[];
+    money: MoneyFlow;
+    split: Split;
   } | null;
 }
 
@@ -353,6 +358,41 @@ export async function setViewxGoals(goals: ViewxGoals): Promise<ViewxGoals> {
   return clean;
 }
 
+const FOLLOWED = "viewx:followed";
+
+/** Clippers the owner follows, by username in lower case. */
+export async function viewxFollowed(): Promise<string[]> {
+  try {
+    return JSON.parse((await getSetting(FOLLOWED)) ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+
+export async function followClipper(username: string, follow: boolean): Promise<string[]> {
+  const name = username.trim().replace(/^@/, "").toLowerCase();
+  const others = (await viewxFollowed()).filter((n) => n !== name);
+  const list = follow && name ? [...others, name].slice(-50) : others;
+  await putSetting(FOLLOWED, JSON.stringify(list));
+  return list;
+}
+
+/** One clipper against the owner, or null when nobody on the boards has that name. */
+export async function viewxClipper(username: string, days = 7): Promise<ClipperCompare | null> {
+  const latest = await latestSnapshot();
+  if (!latest) return null;
+  const past = await history(Math.max(HISTORY_DAYS, days + 1), latest.takenAt);
+  return clipper(latest.data, past, gains(latest.data, past, days), username, await viewxFollowed());
+}
+
+/** The division of a day's views that pays the most (lib/viewx/clippers.ts). */
+export async function viewxBestSplit(viewsPerDay?: number, campaignIds?: string[]): Promise<Split | null> {
+  const latest = await latestSnapshot();
+  if (!latest) return null;
+  const s = myStats(latest.data);
+  return bestSplit(latest.data, await history(HISTORY_DAYS, latest.takenAt), viewsPerDay ?? Math.max(s.viewsPerDay7, s.viewsPerDay30), campaignIds);
+}
+
 /** "If I bring N views a day": the latest snapshot, run forward (lib/viewx/insights.ts). */
 export async function simulateViewx(input: SimulationInput): Promise<Simulation | null> {
   const latest = await latestSnapshot();
@@ -378,11 +418,11 @@ const REPORT_TTL_MS = 10 * 60_000;
 export async function viewxReport(
   options: { horizonDays?: number; monthlyCost?: number; gainDays?: number } = {},
 ): Promise<ViewxReport> {
-  const [status, id, goals] = await Promise.all([viewxStatus(), latestId(), viewxGoals()]);
+  const [status, id, goals, followed] = await Promise.all([viewxStatus(), latestId(), viewxGoals(), viewxFollowed()]);
   if (!id) return { status, takenAt: null, data: null, forecast: null, insights: null };
   // Gains may look further back than the forecast needs.
   const gainDays = Math.min(365, Math.max(1, Math.round(options.gainDays ?? 7)));
-  const key = JSON.stringify([id, options.horizonDays ?? null, options.monthlyCost ?? null, gainDays, goals]);
+  const key = JSON.stringify([id, options.horizonDays ?? null, options.monthlyCost ?? null, gainDays, goals, followed]);
   const now = Date.now();
   const hit = reports.get(key);
   if (hit && now - hit.at < REPORT_TTL_MS) return { status, ...hit.body };
@@ -391,16 +431,21 @@ export async function viewxReport(
   if (!latest) return { status, takenAt: null, data: null, forecast: null, insights: null };
   const past = await history(Math.max(HISTORY_DAYS, gainDays + 1), latest.takenAt);
   const outlook = forecast(latest.data, past, options);
+  const gained = gains(latest.data, past, gainDays);
+  const stats = myStats(latest.data);
   const body: Body = {
     takenAt: latest.takenAt.toISOString(),
     data: latest.data,
     forecast: outlook,
     insights: {
-      stats: myStats(latest.data),
-      gains: gains(latest.data, past, gainDays),
+      stats,
+      gains: gained,
       advice: advise(latest.data, past, outlook),
       goals,
       progress: goalProgress(goals, latest.data, past, outlook),
+      clippers: clippers(latest.data, gained, followed),
+      money: moneyOf(latest.data),
+      split: bestSplit(latest.data, past, Math.max(stats.viewsPerDay7, stats.viewsPerDay30)),
     },
   };
   for (const [k, v] of reports) if (now - v.at >= REPORT_TTL_MS || reports.size > 30) reports.delete(k);

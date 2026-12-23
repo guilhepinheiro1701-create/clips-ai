@@ -55,7 +55,7 @@ fun ModesScreen() = Lit(Accent(20f)) {
             PostingMode.entries.forEach { m -> ModeCard(m, m == mode, m.id == now.settings.mode) { draft = d.copy(mode = m.id) } }
             if (on) Board(gap = 12.dp) {
                 Panel("Horários") {
-                    ChipRow {
+                    Chips {
                         d.times.forEach { t -> Chip(if (d.times.size > 1) "$t  ×" else t, true) { if (d.times.size > 1) draft = d.copy(times = d.times - t) } }
                         if (d.times.size < 8) Chip("+ Horário", false) {
                             sheets.show("Novo horário") {
@@ -74,7 +74,7 @@ fun ModesScreen() = Lit(Accent(20f)) {
                     }
                     if ("tiktok" in d.platforms && "tiktok" in now.connected) {
                         Text("Quem vê no TikTok", Modifier.padding(top = 6.dp), style = Type.Subhead)
-                        ChipRow { Privacy.forEach { (id, name) -> Chip(name, d.tiktokPrivacy == id) { draft = d.copy(tiktokPrivacy = if (d.tiktokPrivacy == id) null else id) } } }
+                        Chips { Privacy.forEach { (id, name) -> Chip(name, d.tiktokPrivacy == id) { draft = d.copy(tiktokPrivacy = if (d.tiktokPrivacy == id) null else id) } } }
                         if (d.tiktokPrivacy == null) Text("Sem isto, só vão para o TikTok os clipes em que você já escolheu quem vê.", style = Type.Footnote, color = Ink.Tertiary)
                     }
                 }
@@ -82,7 +82,7 @@ fun ModesScreen() = Lit(Accent(20f)) {
                     Toggle("Renderizar sozinho", d.autoRender, "Clipes de projetos novos, do mais bem avaliado para o menos, quando a fila esvazia") { draft = d.copy(autoRender = it) }
                     Toggle("Incluir clipes antigos", d.includeOld, "Também posta o que já estava pronto antes") { draft = d.copy(includeOld = it) }
                     Text("Nota mínima", Modifier.padding(top = 6.dp), style = Type.Subhead)
-                    ChipRow { listOf(0, 50, 60, 70, 80, 90).forEach { n -> Chip(if (n == 0) "Sem mínimo" else "$n", d.minScore == n) { draft = d.copy(minScore = n) } } }
+                    Chips { listOf(0, 50, 60, 70, 80, 90).forEach { n -> Chip(if (n == 0) "Sem mínimo" else "$n", d.minScore == n) { draft = d.copy(minScore = n) } } }
                 }
                 val list = if (changed) trial?.next else now.next
                 Panel(if (changed) "O que vai sair" else "Na fila do modo") {
@@ -148,3 +148,9 @@ private fun ModeCard(m: PostingMode, picked: Boolean, live: Boolean, onPick: () 
         Box(Modifier.size(20.dp)) { if (picked) Icon(Icons.Check, "Escolhido", Modifier.size(20.dp), hue.light) }
     }
 }
+
+/** Every choice in view: these are picked, not browsed, so they wrap instead of running off the side. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Chips(content: @Composable FlowRowScope.() -> Unit) =
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp), content = content)

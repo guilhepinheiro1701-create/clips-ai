@@ -17,7 +17,8 @@ import { REQUEST_TOOLS } from './mcp-requests';
 import { EDITOR_TOOLS } from './mcp-editor';
 import { call, num, obj, str, type RpcContext, type Tool } from './mcp-kit';
 import { isReadProcedure } from '@/viewx/client';
-import { queryViewx, setViewxGoals, simulateViewx, viewxGoals, viewxReport } from '@/viewx/service';
+import { queryViewx, setViewxGoals, simulateViewx, viewxGoals, viewxReport, viewxBestSplit, viewxClipper } from '@/viewx/service';
+import type { Clipper } from '@/lib/viewx/clippers';
 
 const TOKEN_KEY = 'mcpTokenHash';
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -823,6 +824,7 @@ export const TOOLS: Tool[] = [
         .map((c) => ({
           slug: c.slug,
           name: c.name,
+          image: c.image,
           joined: c.joined,
           status: c.status,
           model: c.model,
@@ -901,7 +903,7 @@ export const TOOLS: Tool[] = [
     run: async () => {
       const r = await viewxReport({ horizonDays: 30 });
       if (!r.insights) throw new Error('No Viewx snapshot yet. Run viewx_sync first.');
-      return { my_averages: r.insights.stats, campaigns: r.insights.advice };
+      return { my_averages: r.insights.stats, campaigns: r.insights.advice.map((c) => ({ ...c, image: r.data?.campaigns.find((x) => x.id === c.campaignId)?.image ?? null })) };
     },
   },
   {
@@ -944,6 +946,37 @@ export const TOOLS: Tool[] = [
       });
       if (!sim) throw new Error('No Viewx snapshot yet. Run viewx_sync first.');
       return sim;
+    },
+  },
+  {
+    name: 'viewx_clipper',
+    description:
+      'One clipper on the Viewx leaderboards against the owner: every campaign they are in with position, views, views gained and prize, the gap where both compete and in how many days the owner passes them at the current pace. Without a username: who gained the most over all campaigns, and the ones the owner follows.',
+    inputSchema: obj({ username: str('The @ on Viewx. Leave out for the overall list.'), days: num('Days of gains, 1-90. Default 7.') }),
+    run: async (a) => {
+      const days = Math.min(90, Math.max(1, Math.round(Number(a.days) || 7)));
+      const r = await viewxReport({ gainDays: days });
+      if (!r.data) throw new Error('No Viewx snapshot yet. Run viewx_sync first.');
+      const name = (id: string) => r.data!.campaigns.find((c) => c.id === id)?.name ?? id;
+      const say = (c: Clipper) => ({ username: c.username, image: c.avatar, mine: c.mine, followed: c.followed, viewsGained: c.gained, perDay: c.perDay, totalViews: c.totalViews, prizesNow: c.prizes, campaigns: c.places.map(({ campaignId, ...p }) => ({ name: name(campaignId), ...p })) });
+      if (!a.username) {
+        const all = r.insights?.clippers ?? [];
+        return { days, clippers: all.slice(0, 15).map(say), me: all.filter((c) => c.mine).map(say)[0] ?? null, followed: all.filter((c) => c.followed).map(say) };
+      }
+      const found = await viewxClipper(String(a.username), days);
+      if (!found) throw new Error('Nobody on the leaderboards read has that name.');
+      return { days, clipper: say(found.clipper), me: found.me && say(found.me), shared: found.shared.map((s) => ({ name: name(s.campaignId), viewsAhead: s.gap, daysToPass: s.daysToPass })) };
+    },
+  },
+  {
+    name: 'viewx_best_split',
+    description:
+      "How to divide the owner's daily views over the running campaigns to earn the most: views a day, final position and prize for each, against spreading them evenly over the campaigns they are in. A forecast at everyone's current pace, not a promise.",
+    inputSchema: obj({ views_per_day: num("Views a day to divide. Default: the owner's own average."), campaigns: { type: 'array', items: { type: 'string' }, description: 'Only these campaign slugs or ids.' } }),
+    run: async (a) => {
+      const split = await viewxBestSplit(a.views_per_day === undefined ? undefined : Number(a.views_per_day) || 0, Array.isArray(a.campaigns) ? a.campaigns.map(String) : undefined);
+      if (!split) throw new Error('No Viewx snapshot yet. Run viewx_sync first.');
+      return split;
     },
   },
   {

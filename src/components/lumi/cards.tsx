@@ -4,12 +4,13 @@
 import Link from 'next/link';
 import { ArrowUpRight, Check, ChevronRight, ExternalLink, Send, X } from 'lucide-react';
 import { useState } from 'react';
-import { Status } from '@/components/glass';
+import { Poster, Status } from '@/components/glass';
 import { Meter, Trend, dayName } from '@/components/glass/charts';
 import { Button } from '@/components/ui/button';
 import { UNIT, type Card } from '@/lib/agent/cards';
 import { compact } from '@/lib/words';
 import { cn } from '@/lib/utils';
+import { Gallery, Go, Heat, Lesson, People, Share, Texts, Versus, VerdictCard, Week, pictureUrl } from './pictures';
 
 export type Tap = (action: 'yes' | 'no' | 'check', item?: number) => Promise<void>;
 
@@ -70,6 +71,7 @@ function Body({ card: c, onTap }: { card: Card; onTap: Tap }) {
           {c.items.map((i, n) => {
             const row = (
               <>
+                {i.image && <Poster src={pictureUrl(i.image)} className="h-[52px] w-[42px] rounded-lg" />}
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 text-[15px] font-medium leading-5">{i.title}</span>
                   {i.detail && <span className="mt-0.5 block text-[13px] leading-[18px] text-muted-foreground">{i.detail}</span>}
@@ -81,14 +83,21 @@ function Body({ card: c, onTap }: { card: Card; onTap: Tap }) {
             const look = 'flex items-center gap-3 rounded-lg py-2.5';
             return (
               <li key={n}>
-                {!i.href ? <div className={look}>{row}</div>
-                  : i.href.startsWith('/') ? <Link href={i.href} className={cn(look, 'press -mx-2 px-2 hover:bg-foreground/[0.06]')}>{row}</Link>
-                    : <a href={i.href} target="_blank" rel="noreferrer" className={cn(look, 'press -mx-2 px-2 hover:bg-foreground/[0.06]')}>{row}</a>}
+                <Go href={i.href} className={cn(look, i.href && 'press -mx-2 px-2 hover:bg-foreground/[0.06]')}>{row}</Go>
               </li>
             );
           })}
         </ul>
       );
+    case 'gallery': return <Gallery card={c} />;
+    case 'people': return <People card={c} />;
+    case 'share': return <Share card={c} />;
+    case 'versus': return <Versus card={c} />;
+    case 'heat': return <Heat card={c} />;
+    case 'calendar': return <Week card={c} />;
+    case 'texts': return <Texts card={c} />;
+    case 'verdict': return <VerdictCard card={c} />;
+    case 'lesson': return <Lesson card={c} onDrop={() => onTap('no')} />;
     case 'progress':
       return (
         <ul className="space-y-4">

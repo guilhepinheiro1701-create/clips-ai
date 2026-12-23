@@ -37,12 +37,35 @@ import java.util.Locale
 
 @Serializable data class VxBalance(val available: Double = 0.0, val incoming: Double = 0.0, val paid: Double = 0.0, val minimumWithdrawal: Double? = null)
 @Serializable data class VxEarning(val id: String, val amount: Double = 0.0, val status: String = "", val campaign: String? = null, val createdAt: String? = null)
+@Serializable data class VxPost(val id: String, val campaignId: String? = null, val platform: String? = null, val url: String? = null, val status: String? = null, val views: Double = 0.0, val createdAt: String? = null)
 @Serializable data class VxUser(val id: String, val username: String = "", val name: String? = null)
-@Serializable data class VxAccount(val user: VxUser, val balance: VxBalance = VxBalance(), val earnings: List<VxEarning> = emptyList())
+@Serializable data class VxAccount(val user: VxUser, val balance: VxBalance = VxBalance(), val earnings: List<VxEarning> = emptyList(), val withdrawals: List<VxEarning> = emptyList(), val submissions: List<VxPost> = emptyList())
 
 @Serializable data class VxData(
     val takenAt: String = "", val campaigns: List<VxCampaign> = emptyList(), val boards: Map<String, VxBoard> = emptyMap(), val account: VxAccount? = null,
 )
+
+/** One clipper over every campaign, their curve against the owner's, money and the best split (src/lib/viewx/clippers.ts). */
+@Serializable data class VxPlace(val campaignId: String, val position: Int = 0, val totalViews: Double = 0.0, val gained: Double = 0.0, val perDay: Double = 0.0, val prize: Double = 0.0)
+@Serializable data class VxClipper(
+    val userId: String? = null, val username: String = "", val avatar: String? = null, val mine: Boolean = false, val followed: Boolean = false,
+    val totalViews: Double = 0.0, val gained: Double = 0.0, val perDay: Double = 0.0, val prizes: Double = 0.0, val places: List<VxPlace> = emptyList(),
+)
+@Serializable data class VxCurve(val at: String = "", val them: Double? = null, val me: Double? = null)
+@Serializable data class VxShared(val campaignId: String, val gap: Double = 0.0, val daysToPass: Double? = null)
+@Serializable data class VxCompare(val clipper: VxClipper, val me: VxClipper? = null, val curve: List<VxCurve> = emptyList(), val shared: List<VxShared> = emptyList())
+@Serializable data class VxFollowBody(val username: String, val follow: Boolean)
+@Serializable data class VxFollowed(val followed: List<String> = emptyList())
+@Serializable data class VxMoneyBy(val name: String = "", val image: String? = null, val amount: Double = 0.0, val count: Int = 0)
+@Serializable data class VxMonth(val month: String = "", val amount: Double = 0.0)
+@Serializable data class VxMoney(val byCampaign: List<VxMoneyBy> = emptyList(), val byMonth: List<VxMonth> = emptyList(), val total: Double = 0.0)
+@Serializable data class VxPart(
+    val campaignId: String, val name: String = "", val joined: Boolean = false, val daysLeft: Int = 0, val viewsPerDay: Double = 0.0,
+    val share: Double = 0.0, val position: Int? = null, val prize: Double = 0.0,
+) {
+    val shortName get() = name.substringAfter(" - ", name)
+}
+@Serializable data class VxSplit(val viewsPerDay: Double = 0.0, val earnings: Double = 0.0, val even: Double = 0.0, val parts: List<VxPart> = emptyList())
 
 @Serializable data class Range(val low: Double = 0.0, val base: Double = 0.0, val high: Double = 0.0)
 @Serializable data class VxDay(val date: String, val views: Double? = null, val low: Double? = null, val base: Double? = null, val high: Double? = null)
@@ -96,6 +119,7 @@ import java.util.Locale
 @Serializable data class VxInsights(
     val stats: VxStats = VxStats(), val gains: VxGains = VxGains(), val advice: List<VxAdvice> = emptyList(),
     val goals: VxGoals = VxGoals(), val progress: List<VxGoalProgress> = emptyList(),
+    val clippers: List<VxClipper> = emptyList(), val money: VxMoney = VxMoney(), val split: VxSplit = VxSplit(),
 )
 @Serializable data class VxRun(
     val campaignId: String, val name: String = "", val model: String = "", val daysLeft: Int = 0, val daysCounted: Double = 0.0,
@@ -108,7 +132,7 @@ import java.util.Locale
     val viewsPerDay: Double = 0.0, val days: Int = 0, val totalViews: Double = 0.0, val earnings: Double = 0.0, val later: Double = 0.0,
     val campaigns: List<VxRun> = emptyList(),
 )
-@Serializable data class VxSimAnswer(val simulation: VxSimulation)
+@Serializable data class VxSimAnswer(val simulation: VxSimulation, val split: VxSplit? = null)
 @Serializable data class VxSimBody(val viewsPerDay: Double, val days: Int, val campaignIds: List<String>? = null)
 
 @Serializable data class VxReport(

@@ -1,12 +1,13 @@
 /**
  * POST /api/viewx/simulate {viewsPerDay, days, campaignIds?} — "if I bring N
  * views a day for D days": where each campaign ends, what it pays, and the
- * views a day each paid position needs (lib/viewx/insights.ts).
+ * views a day each paid position needs (lib/viewx/insights.ts), and the split of
+ * the same views that pays the most (lib/viewx/clippers.ts).
  */
 import { z } from 'zod';
 import { json, parseBody, route } from '@/lib/api';
 import { errors } from '@/lib/errors';
-import { simulateViewx } from '@/viewx/service';
+import { simulateViewx, viewxBestSplit } from '@/viewx/service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,8 @@ const schema = z.object({
 });
 
 export const POST = route(async ({ req }) => {
-  const simulation = await simulateViewx(await parseBody(req, schema));
+  const body = await parseBody(req, schema);
+  const [simulation, split] = await Promise.all([simulateViewx(body), viewxBestSplit(body.viewsPerDay, body.campaignIds)]);
   if (!simulation) throw errors.notFound('Viewx snapshot');
-  return json({ simulation });
+  return json({ simulation, split });
 });

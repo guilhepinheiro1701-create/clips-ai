@@ -960,7 +960,7 @@ model AgentMemory {
   id        String   @id @default(cuid())
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  /// "fact" (the owner asked to remember it) | "lesson" (read from the channel's own numbers, rewritten daily)
+  /// "fact" (the owner asked to remember it) | "taught" (a correction of the owner's) | "lesson" (read from the channel's own numbers, rewritten daily)
   kind      String   @default("fact")
   text      String
   createdAt DateTime @default(now())

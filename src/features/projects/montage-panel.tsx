@@ -4,6 +4,7 @@
  * Montages: join a project's rendered clips into one video — a highlight
  * reel for YouTube, or a "best of the stream" Short.
  */
+import { inPortuguese } from '@/lib/errors-pt';
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, Download, Film, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -83,7 +84,7 @@ function MontageRow({ montage, onDeleted }: { montage: MontageDto; onDeleted: ()
       title={montage.name}
       detail={
         montage.status === 'FAILED'
-          ? <span className="text-destructive">{montage.errorMessage ?? 'Falhou'}</span>
+          ? <span className="text-destructive">{inPortuguese(montage.errorMessage) ?? 'Falhou'}</span>
           : `${montage.clipIds.length} clipes · ${montage.aspectRatio} · ${montage.transition === 'fade' ? 'transição suave' : 'corte seco'}${montage.status === 'COMPLETED' ? ` · ${formatTimecode(montage.durationSec, 0)} · ${formatBytes(montage.sizeBytes)}` : ''}`
       }
       trail={

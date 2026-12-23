@@ -216,8 +216,9 @@ export function Poster({ src, alt = '', className, children }: { src: string | n
 /** A number that matters, with its name under it. */
 export function Figure({ value, label, hint, className }: { value: React.ReactNode; label: React.ReactNode; hint?: React.ReactNode; className?: string }) {
   return (
-    <div className={cn('min-w-0', className)}>
-      <p className="truncate text-[26px] font-semibold leading-8 tracking-[-0.028em] tabular-nums">{value}</p>
+    <div className={cn('min-w-0 [container-type:inline-size]', className)}>
+      {/* Shrinks with its column, so R$ 1.021 is never cut to R$ 1.... */}
+      <p className="truncate text-[clamp(13px,19cqw,26px)] font-semibold leading-8 tracking-[-0.028em] tabular-nums">{value}</p>
       <p className="mt-0.5 text-[13px] leading-[18px] text-muted-foreground">{label}</p>
       {hint && <p className="mt-0.5 text-[13px] leading-[18px] text-foreground/50">{hint}</p>}
     </div>

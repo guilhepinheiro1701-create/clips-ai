@@ -235,7 +235,7 @@ function Picker({ clips, posts, onPick }: { clips: ClipDto[] | null; posts: Post
                 <span className="absolute bottom-3 left-3 flex items-center gap-1 rounded-full bg-black/60 px-2.5 py-1 text-[12px] tabular-nums"><Play className="size-3 fill-current" />{formatDuration(c.render?.durationSec || c.durationSec)}</span>
               </Poster>
               <span className="mt-2.5 line-clamp-2 px-1 text-[15px] font-medium leading-5">{c.title}</span>
-              <span className="mt-0.5 block truncate px-1 text-[13px] text-muted-foreground">{on.length ? `Já em ${[...new Set(on.map((p) => platformName(p.platform)))].join(', ')}` : c.projectName}</span>
+              <span className="mt-0.5 block truncate px-1 text-[13px] text-muted-foreground">{on.length ? ((all) => (all.length > 2 ? `Já em ${all.length} redes` : `Já em ${all.join(' e ')}`))([...new Set(on.map((p) => platformName(p.platform)))]) : c.projectName}</span>
             </button>
           );
         })}

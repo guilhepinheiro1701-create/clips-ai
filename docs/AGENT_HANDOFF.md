@@ -883,7 +883,7 @@ measurements; this is what an agent needs on top of it.
       `needsYes`), `present.ts` (tool result to cards and to short text;
       `unsupported*` mark numbers and shares nobody read), `draw.ts` (cards
       the model asks for), `study.ts` (lessons from the owner's own videos),
-      `knowledge/*` (the study, 86 notes with how sure each is; update them
+      `knowledge/*` (the study, 129 notes with how sure each is; update them
       when platforms change), `claude.ts`, `suggest.ts`.
     - **Whatever changes something asks first.** Every tool not in the free
       list becomes a confirm card and runs only on the owner's tap; `claim`
@@ -899,7 +899,42 @@ measurements; this is what an agent needs on top of it.
       also starts a session; without one the request waits for the next.
     - **The mascot** is ours, drawn twice from the same numbers:
       `components/lumi/lumi.tsx` (SVG) and `ui/Lumi.kt` (Canvas).
+      The owner wants a soft 3D look like a toy: no outlines, not realistic.
+      Moods (thinking, reading a book, looking around) are in both files.
+    - **Learning:** a correction becomes an `AgentMemory` of kind `taught`
+      (`aprender`; `lessonFrom` when the model forgets). The wrong answer is
+      taken out of the history, or the 4B model copies it. Lessons are rules,
+      never the owner's scolding: raw words get repeated back at them.
+    - **No numbers without reading:** `readAhead` must catch the question
+      (`THEIRS` covers "melhores videos do mes"); if it misses and the answer
+      still claims data (`claimsData`), it reads and answers again. Keep both
+      when changing the prompt. "Training" here means the study, readings
+      ahead and lessons, not weights.
+    - `scripts` for a real model check are not in the repo: ask
+      `POST /api/agent/ask` and read `/api/agent/messages/:id/stream`.
     - Checked with the real model on a CPU, not on the owner's card.
+32. Posting modes, Viewx people and money, Portuguese errors (server 1.17.0,
+    APK 1.10.0).
+    - **Modes** (`src/social/autopost.ts`): Manual, Regrado (approved clips
+      take the next free time) and Sem leis (every finished clip, except what
+      was sent back, archived or cancelled). Off until the owner picks one;
+      never switch it for them. TikTok needs a privacy chosen in advance.
+    - **Viewx** has seven parts on the site and in the app: Resumo, Campanhas,
+      Rankings, Posts, Ganhos, Simular, Metas. `src/lib/viewx/clippers.ts`
+      adds everyone up over all boards, compares one clipper with the owner
+      and finds the split of daily views that pays most (`bestSplit`, a
+      greedy forecast). Followed clippers are kept in the owner's settings.
+      Tapping a clipper opens `ClipperDialog` / `ClipperSheet`. There is no
+      link to a Viewx profile: any path there answers the same page, so a
+      guess can't be checked.
+    - **Errors in Portuguese:** the code throws and logs in English, and MCP
+      gets that. `errorResponse` passes messages through
+      `src/lib/errors-pt.ts` for the site and the app. A new owner-facing
+      error needs a line there; unknown ones pass through in English.
+    - **Umbrel icon** is the phone app's (`umbrel/juntos-clips/icon.svg`, also
+      copied to the store).
+    - `android/tools/make-icons.mjs` does not know the icons added by hand to
+      `Icons.kt`; running it as is would drop them.
 
 ## Open items (in rough order of value)
 

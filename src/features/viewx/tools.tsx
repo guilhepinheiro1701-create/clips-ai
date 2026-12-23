@@ -2,7 +2,7 @@
 
 /** The three working parts of the Viewx page: rankings by gain, the simulator, and the goals. */
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronDown, Minus, Plus, Star, Trophy } from 'lucide-react';
+import { Check, ChevronDown, Minus, Plus, Star, Trophy, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import { EmptyState } from '@/components/common/empty-state';
 import { SearchField } from '@/components/common/search-field';
@@ -12,11 +12,13 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api, describeError } from '@/lib/client/api';
 import type { CampaignRun, GainRow, Simulation, ViewxGoals } from '@/lib/viewx/insights';
+import type { Split } from '@/lib/viewx/clippers';
 import type { ViewxData } from '@/lib/viewx/types';
 import { cn } from '@/lib/utils';
-import { brl, compact } from '@/lib/words';
+import { brl, compact, count } from '@/lib/words';
 import type { ViewxReport } from '@/viewx/service';
 import { CampaignHead, CampaignPicture, GoalCard, RankRow, shortName } from './parts';
+import { SplitCard } from './people';
 
 type Insights = NonNullable<ViewxReport['insights']>;
 const decimal = (n: number) => n.toLocaleString('pt-BR', { maximumFractionDigits: 1 });
@@ -24,51 +26,58 @@ const digits = (s: string, max = 10) => s.replace(/\D/g, '').slice(0, max);
 
 const GAINS = [['1', '24 h'], ['3', '3 dias'], ['7', '7 dias'], ['15', '15 dias'], ['30', '30 dias']] as const;
 
-export function Rankings({ data, insights, days, onDays }: { data: ViewxData; insights: Insights | null; days: number; onDays: (d: number) => void }) {
+/** Every campaign's board, or everyone added up over all of them. */
+export function Rankings({ data, insights, days, onDays, onClipper }: { data: ViewxData; insights: Insights | null; days: number; onDays: (d: number) => void; onClipper: (username: string) => void }) {
   const boards = useMemo(() => data.campaigns.filter((c) => data.boards[c.id]?.rows.length).sort((a, b) => Number(b.joined) - Number(a.joined)), [data]);
   const [picked, setPicked] = useState<string | null>(null);
   const [by, setBy] = useState<'gain' | 'total'>('gain');
+  const [only, setOnly] = useState(false);
   const [q, setQ] = useState('');
+  const everyone = picked === null;
   const c = boards.find((b) => b.id === picked) ?? boards[0];
   if (!c) return <EmptyState icon={Trophy} title="Nenhum ranking ainda" description="Eles aparecem depois da próxima leitura da Viewx." />;
+  const people = insights?.clippers ?? [];
+  const followed = new Set(people.filter((p) => p.followed).map((p) => p.username.toLowerCase()));
   const board = data.boards[c.id]!;
   const g = insights?.gains.campaigns.find((x) => x.campaignId === c.id);
-  const rows: GainRow[] = (g?.rows ?? board.rows.map((r) => ({ position: r.position, userId: r.userId, username: r.username, avatar: r.avatar, totalViews: r.totalViews, gained: r.viewsGained ?? 0, perDay: r.viewsGained ?? 0, mine: Boolean(r.userId && r.userId === board.me?.userId) })))
+  const rows: GainRow[] = (everyone ? people.slice().sort((a, b) => b.totalViews - a.totalViews).map((p, i) => ({ ...p, position: i + 1 })) : g?.rows ?? board.rows.map((r) => ({ position: r.position, userId: r.userId, username: r.username, avatar: r.avatar, totalViews: r.totalViews, gained: r.viewsGained ?? 0, perDay: r.viewsGained ?? 0, mine: Boolean(r.userId && r.userId === board.me?.userId) })))
     .slice().sort((a, b) => (by === 'gain' ? b.gained - a.gained : a.position - b.position));
   const mineAt = rows.findIndex((r) => r.mine);
   const ranked = rows.map((r, i) => ({ r, n: by === 'gain' ? i + 1 : r.position }));
-  const shown = ranked.filter(({ r }) => r.username.toLowerCase().includes(q.trim().replace(/^@/, '').toLowerCase()));
+  const shown = ranked.filter(({ r }) => (!only || r.mine || followed.has(r.username.toLowerCase())) && r.username.toLowerCase().includes(q.trim().replace(/^@/, '').toLowerCase()));
   return (
     <div className="space-y-6">
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0">
+        <Chip on={everyone} onClick={() => setPicked(null)}><Users /> Todas somadas</Chip>
         {boards.map((b) => (
-          <Chip key={b.id} on={b.id === c.id} onClick={() => setPicked(b.id)} className="pl-1.5"><CampaignPicture url={b.image} name={shortName(b.name)} className="size-7 rounded-full text-[12px]" /> {shortName(b.name)}</Chip>
+          <Chip key={b.id} on={!everyone && b.id === c.id} onClick={() => setPicked(b.id)} className="pl-1.5"><CampaignPicture url={b.image} name={shortName(b.name)} className="size-7 rounded-full text-[12px]" /> {shortName(b.name)}</Chip>
         ))}
       </div>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(280px,4fr)_minmax(0,8fr)]">
         <div className="space-y-4 lg:sticky lg:top-6">
           {insights && (
             <div className="glass space-y-6 p-6">
-              <Figure value={g?.me ? `+${compact(g.me.gained)}` : '—'} label={`Você em ${shortName(c.name)}`} hint={g?.me ? `${compact(g.me.perDay)} por dia` : undefined} />
+              <Figure value={mineAt >= 0 ? `+${compact(rows[mineAt]!.gained)}` : '—'} label={everyone ? 'Você em todas' : `Você em ${shortName(c.name)}`} hint={mineAt >= 0 ? `${compact(rows[mineAt]!.perDay)} por dia` : undefined} />
               <Figure value={mineAt >= 0 ? `#${by === 'gain' ? mineAt + 1 : rows[mineAt]!.position}` : '—'} label={by === 'gain' ? 'Posição em views ganhas' : 'Posição no total'} hint={`de ${rows.length}`} />
               <Figure value={compact(insights.gains.account.views)} label={`Todas as campanhas, ${insights.gains.days} dias`} hint={`${compact(insights.gains.account.perDay)} por dia`} />
             </div>
           )}
-          {g && <p className="px-1.5 text-[13px] leading-[18px] text-foreground/50">{g.since ? `Ganhos desde ${new Date(g.since).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })}, ${decimal(g.days)} dias de leituras.` : `Ainda não há leitura tão antiga: usa o ganho diário da Viewx por ${Math.round(g.days)} dias.`}</p>}
+          {g && !everyone && <p className="px-1.5 text-[13px] leading-[18px] text-foreground/50">{g.since ? `Ganhos desde ${new Date(g.since).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' })}, ${decimal(g.days)} dias de leituras.` : `Ainda não há leitura tão antiga: usa o ganho diário da Viewx por ${Math.round(g.days)} dias.`}</p>}
         </div>
         <div className="min-w-0 space-y-3">
           <div className="flex flex-col gap-2.5 xl:flex-row">
             <Segments small label="Período" value={String(days)} onChange={(v) => onDays(Number(v))} options={GAINS.map(([value, label]) => ({ value: value as string, label }))} />
             <Segments small label="Ordem" value={by} onChange={setBy} options={[{ value: 'gain', label: 'Views ganhas' }, { value: 'total', label: 'Total' }]} />
           </div>
-          <SearchField value={q} onChange={setQ} placeholder="Buscar clipador" />
+          <div className="flex items-center gap-2.5"><SearchField value={q} onChange={setQ} placeholder="Buscar clipador" className="flex-1" />{followed.size > 0 && <Chip on={only} onClick={() => setOnly((v) => !v)}><Star /> Acompanho</Chip>}</div>
           <ol className="glass p-2">
             {shown.slice(0, 60).map(({ r, n }) => {
-              const prize = c.prizes.find((p) => p.position === r.position)?.amount;
+              const all = everyone ? people.find((p) => p.username === r.username) : undefined;
+              const prize = all ? all.prizes : c.prizes.find((p) => p.position === r.position)?.amount;
               return (
                 <RankRow
-                  key={`${r.position}-${r.username}`} rank={n} row={r} mine={r.mine}
-                  detail={[`#${r.position}`, `${compact(r.totalViews)} no total`, prize && brl(prize)].filter(Boolean).join(' · ')}
+                  key={`${r.position}-${r.username}`} rank={n} row={r} mine={r.mine} followed={followed.has(r.username.toLowerCase())} onOpen={() => onClipper(r.username)}
+                  detail={[all ? count(all.places.length, 'campanha') : `#${r.position}`, `${compact(r.totalViews)} no total`, prize ? brl(prize) : null].filter(Boolean).join(' · ')}
                   trail={<span className="text-right"><span className={cn('block text-[15px] font-medium leading-[21px] tabular-nums', r.gained > 0 ? 'text-success' : 'text-foreground/50')}>+{compact(r.gained)}</span><span className="block text-[13px] leading-[18px] tabular-nums text-foreground/50">{compact(r.perDay)}/dia</span></span>}
                 />
               );
@@ -91,6 +100,7 @@ export function Simulator({ data, insights, start }: { data: ViewxData; insights
   const live = data.campaigns.filter((c) => insights?.advice.some((a) => a.campaignId === c.id));
   const [chosen, setChosen] = useState<string[]>(start ?? live.filter((c) => c.joined).map((c) => c.id));
   const [result, setResult] = useState<Simulation | null>(null);
+  const [split, setSplit] = useState<Split | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const perDay = (Number(clips.replace(',', '.')) || 0) * (Number(each) || 0);
   const ids = chosen.join(',');
@@ -99,8 +109,8 @@ export function Simulator({ data, insights, start }: { data: ViewxData; insights
     let stop = false;
     const t = setTimeout(async () => {
       try {
-        const r = await api.post<{ simulation: Simulation }>('/api/viewx/simulate', { viewsPerDay: perDay, days, ...(ids ? { campaignIds: ids.split(',') } : {}) });
-        if (!stop) { setResult(r.simulation); setProblem(null); }
+        const r = await api.post<{ simulation: Simulation; split: Split | null }>('/api/viewx/simulate', { viewsPerDay: perDay, days, ...(ids ? { campaignIds: ids.split(',') } : {}) });
+        if (!stop) { setResult(r.simulation); setSplit(r.split); setProblem(null); }
       } catch (err) {
         if (!stop) setProblem(describeError(err).message);
       }
@@ -120,7 +130,7 @@ export function Simulator({ data, insights, start }: { data: ViewxData; insights
         <div className="space-y-2.5">
           <p className="px-1 text-[13px] font-medium text-muted-foreground">Dividido entre</p>
           <div className="flex flex-wrap gap-2">
-            {live.map((c) => <Chip key={c.id} on={chosen.includes(c.id)} onClick={() => setChosen((l) => (l.includes(c.id) ? l.filter((x) => x !== c.id) : [...l, c.id]))}>{shortName(c.name)}</Chip>)}
+            {live.map((c) => <Chip key={c.id} on={chosen.includes(c.id)} onClick={() => setChosen((l) => (l.includes(c.id) ? l.filter((x) => x !== c.id) : [...l, c.id]))} className="pl-1.5"><CampaignPicture url={c.image} name={shortName(c.name)} className="size-7 rounded-full text-[12px]" /> {shortName(c.name)}</Chip>)}
           </div>
           {!chosen.length && <p className="px-1 text-[13px] text-foreground/50">Nenhuma escolhida: conta as campanhas em que você está.</p>}
         </div>
@@ -138,6 +148,7 @@ export function Simulator({ data, insights, start }: { data: ViewxData; insights
                 <Figure value={brl(result.totalViews > 0 ? (result.earnings / result.totalViews) * 1000 : 0, true)} label="Por mil views" />
               </div>
             </Panel>
+            {split && result.campaigns.length > 1 && <SplitCard split={split} data={data} title="A divisão que paga mais" />}
             {result.campaigns.map((run) => <Run key={run.campaignId} run={run} image={data.campaigns.find((c) => c.id === run.campaignId)?.image} />)}
           </>
         )}

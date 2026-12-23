@@ -39,6 +39,18 @@ export function ownCard(args: Record<string, unknown>, evidence: string): Card {
     }
     case 'plano':
       return { type: 'plan', title, items: items.slice(0, 15).map((r) => ({ text: String(r[0] ?? '').slice(0, 240), ...(r[1] ? { when: cell(r[1]) } : {}), done: false })) };
+    case 'textos':
+      return { type: 'texts', title, items: items.slice(0, 12).map((r) => ({ text: String(r[0] ?? '').replace(/^\s*(?:\d+[.)]|[-•])\s*/, '').slice(0, 600), ...(r[1] ? { note: cell(r[1]) } : {}) })) };
+    case 'comparar': {
+      const [head, ...lines] = items;
+      if (!lines.length || head!.length < 3) throw new Error('Para comparar, a primeira linha é ["", "lado A", "lado B"] e cada outra é [o quê, valor de A, valor de B].');
+      return { type: 'versus', title, sides: [cell(head![1]), cell(head![2])], items: lines.slice(0, 10).map((r) => ({ label: cell(r[0]), a: cell(r[1]) || '–', b: cell(r[2]) || '–', ...(/^[ab]$/i.test(String(r[3] ?? '')) ? { better: String(r[3]).toLowerCase() as 'a' | 'b' } : {}) })) };
+    }
+    case 'pros_contras': {
+      const side = (r: unknown[]) => /^(contra|ruim|risco|-|n[aã]o)/i.test(String(r[0] ?? '').trim());
+      const text = (r: unknown[]) => String(r[1] ?? r[0] ?? '').slice(0, 200);
+      return { type: 'verdict', title, good: items.filter((r) => !side(r)).map(text).slice(0, 6), bad: items.filter(side).map(text).slice(0, 6) };
+    }
     default: {
       const points = items.map((r) => ({ name: cell(r[0]), value: toNumber(r[1]) }));
       if (points.some((p) => !Number.isFinite(p.value))) throw new Error('Cada item precisa de um nome e um número.');
@@ -47,6 +59,7 @@ export function ownCard(args: Record<string, unknown>, evidence: string): Card {
       const near = (n: number) => n <= 20 || [...seen].some((s) => Math.abs(s - n) <= Math.max(0.5, Math.abs(s) * 0.02));
       const made = points.filter((p) => !near(p.value));
       if (made.length) throw new Error(`Estes números não vieram de nenhuma ferramenta: ${made.map((p) => p.value).slice(0, 5).join(', ')}. Leia os dados primeiro.`);
+      if (args.tipo === 'pizza') return { type: 'share', title, unit, items: points.filter((p) => p.value > 0).slice(0, 8) };
       if (args.tipo === 'linha') return { type: 'line', title, unit, points: points.map((p) => ({ date: p.name, value: p.value })) };
       return { type: 'bars', title, unit, items: points.slice(0, 12) };
     }

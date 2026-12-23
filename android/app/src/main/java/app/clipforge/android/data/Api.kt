@@ -205,7 +205,9 @@ class Api(val base: HttpUrl) {
 
     suspend fun metrics(days: Int) = get<MetricsAnswer>("metrics?days=$days").metrics
     suspend fun viewx(days: Int, monthlyCost: Double, gainDays: Int = 7) = get<VxReport>("viewx?days=$days&cost=$monthlyCost&gain=$gainDays")
-    suspend fun simulateViewx(body: VxSimBody) = send<VxSimAnswer, _>("POST", "viewx/simulate", body).simulation
+    suspend fun simulateViewx(body: VxSimBody) = send<VxSimAnswer, _>("POST", "viewx/simulate", body)
+    suspend fun viewxClipper(name: String, days: Int) = get<VxCompare>("viewx/clipper?name=${java.net.URLEncoder.encode(name, "UTF-8")}&days=$days")
+    suspend fun followClipper(name: String, follow: Boolean) = send<VxFollowed, _>("PUT", "viewx/clipper", VxFollowBody(name, follow))
     suspend fun saveViewxGoals(goals: VxGoals) = send<VxGoalsAnswer, _>("PUT", "viewx/goals", goals).goals
     suspend fun syncViewx() = send<VxSyncAnswer, Unit>("POST", "viewx/sync", null).sync
     suspend fun viewxCode(email: String) = send<VxCodeSent, _>("POST", "settings/viewx", VxCodeBody(email))

@@ -12,6 +12,7 @@ import business from './business';
 import craft from './craft';
 import numbers from './numbers';
 import platforms from './platforms';
+import playbook from './playbook';
 import seo from './seo';
 
 export type Certainty = 'plataforma' | 'estudo' | 'pratica' | 'app';
@@ -26,7 +27,7 @@ export function parseNotes(source: string): Note[] {
   });
 }
 
-export const NOTES: Note[] = [platforms, craft, seo, business, numbers, app].flatMap(parseNotes);
+export const NOTES: Note[] = [platforms, craft, playbook, seo, business, numbers, app].flatMap(parseNotes);
 
 export const CERTAINTY: Record<Certainty, string> = {
   plataforma: 'regra ou informação da plataforma ou da lei',

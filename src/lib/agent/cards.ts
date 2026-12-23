@@ -5,7 +5,8 @@
  */
 export type Unit = 'whole' | 'pct' | 'brl' | 'sec' | 'times';
 
-export interface ListItem { title: string; detail?: string; value?: string; href?: string; platform?: string }
+/** `image` is a storage key of ClipForge or a full https address. `clip` lets the server find the picture. */
+export interface ListItem { title: string; detail?: string; value?: string; href?: string; platform?: string; image?: string; clip?: string }
 
 export type Card =
   | { type: 'figures'; title?: string; items: Array<{ label: string; value: string; note?: string }> }
@@ -15,6 +16,23 @@ export type Card =
   | { type: 'list'; title: string; items: ListItem[] }
   | { type: 'progress'; title: string; items: Array<{ label: string; value: number; note?: string }> }
   | { type: 'plan'; title: string; items: Array<{ text: string; when?: string; done: boolean }> }
+  /** Videos by their covers. */
+  | { type: 'gallery'; title: string; items: ListItem[] }
+  /** People in order, with faces: a ranking. */
+  | { type: 'people'; title: string; items: Array<{ name: string; place?: number; value: string; note?: string; image?: string; mine?: boolean }> }
+  /** Parts of a whole. */
+  | { type: 'share'; title: string; unit: Unit; items: Array<{ name: string; value: number }> }
+  /** Two sides, line by line; `better` is the side that wins it. */
+  | { type: 'versus'; title: string; sides: [string, string]; items: Array<{ label: string; a: string; b: string; better?: 'a' | 'b' }> }
+  /** Weekday by time of day; null where nothing was measured. */
+  | { type: 'heat'; title: string; columns: string[]; items: Array<{ name: string; values: Array<number | null> }>; note?: string }
+  /** What goes out on each day. */
+  | { type: 'calendar'; title: string; items: Array<{ date: string; posts: Array<{ time: string; title: string; platform?: string }> }> }
+  /** Hooks, titles or captions ready to copy. */
+  | { type: 'texts'; title: string; items: Array<{ text: string; note?: string }> }
+  | { type: 'verdict'; title: string; good: string[]; bad: string[]; say?: string }
+  /** What Lumi learned from a correction; the owner can take it back. */
+  | { type: 'lesson'; title: string; text: string; status: 'kept' | 'dropped'; memoryId: string }
   /** An action that waits for the owner's tap. `tool` and `args` stay on the server's copy. */
   | { type: 'confirm'; title: string; lines: Array<{ label: string; value: string }>; status: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled'; result?: string; href?: string; tool: string; args: Record<string, unknown> }
   /** A request for Claude: a draft until the owner sends it. */

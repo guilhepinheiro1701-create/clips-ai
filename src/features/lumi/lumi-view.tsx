@@ -68,7 +68,7 @@ function Chat({ chat: c, on, onPick, onGone }: { chat: { id: string; title: stri
   );
 }
 
-interface Known { facts: Array<{ id: string; text: string }>; lessons: Array<{ id: string; text: string }>; studiedAt: string | null; themes: Array<{ theme: string; notes: string[] }> }
+interface Known { facts: Array<{ id: string; text: string }>; taught: Array<{ id: string; text: string }>; lessons: Array<{ id: string; text: string }>; studiedAt: string | null; themes: Array<{ theme: string; notes: string[] }> }
 
 function Knows() {
   const { data, problem, busy, run } = useSetting<Known>('/api/agent/memory');
@@ -89,6 +89,15 @@ function Knows() {
           <Input value={text} maxLength={300} onChange={(e) => setText(e.target.value)} aria-label="Algo para o Lumi lembrar" placeholder="Ex.: não gosto de legenda amarela" />
           <Button type="submit" variant="secondary" className="h-12" disabled={busy || text.trim().length < 3}>Lembrar</Button>
         </form>
+      </Panel>
+      <Panel title="O que você me corrigiu" className="space-y-1 p-3">
+        {data.taught.length === 0 && <p className="px-2 py-1.5 text-[15px] leading-[21px] text-muted-foreground">Nada ainda. Quando eu errar, diga o certo na conversa: eu guardo aqui e não repito.</p>}
+        {data.taught.map((f) => (
+          <div key={f.id} className="flex items-start gap-2 pl-2">
+            <p className="min-w-0 flex-1 py-2 text-[15px] leading-[21px]">{f.text}</p>
+            <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={`Esquecer: ${f.text}`} onClick={() => void run(() => api.delete<Known>(`/api/agent/memory?id=${f.id}`), 'Esqueci')}><Trash2 /></Button>
+          </div>
+        ))}
       </Panel>
       <Panel title="Lições do seu canal" className="space-y-3" trailing={<Button variant="ghost" size="sm" loading={busy} onClick={() => void run(() => api.post<Known>('/api/agent/memory', { study: true }), 'Estudei seus vídeos de novo')}><RefreshCw /> Estudar agora</Button>}>
         {data.lessons.length === 0 ? <p className="text-[15px] leading-[21px] text-muted-foreground">Ainda faltam vídeos com métricas para eu tirar lições.</p>

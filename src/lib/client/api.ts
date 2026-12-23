@@ -79,11 +79,11 @@ export async function apiFetch<T>(path: string, options: RequestOptions = {}): P
     if (err instanceof ApiError) throw err;
     if ((err as Error).name === 'AbortError') {
       // Distinguish "the caller cancelled" from "we timed out".
-      if (signal?.aborted) throw new ApiError('Request cancelled.', 'cancelled', 0);
-      throw new ApiError('The request timed out. Check your connection and try again.', 'timeout', 0, undefined, true);
+      if (signal?.aborted) throw new ApiError('Pedido cancelado.', 'cancelled', 0);
+      throw new ApiError('O servidor demorou demais. Confira sua conexão e tente de novo.', 'timeout', 0, undefined, true);
     }
     throw new ApiError(
-      'Could not reach the server. Check your connection and try again.',
+      'O servidor não respondeu. Confira sua conexão e tente de novo.',
       'network_error',
       0,
       undefined,
@@ -159,9 +159,9 @@ export function uploadFile(
     };
 
     xhr.onerror = () =>
-      reject(new ApiError('The upload failed. Check your connection and try again.', 'upload_failed', 0, undefined, true));
-    xhr.ontimeout = () => reject(new ApiError('The upload timed out.', 'upload_failed', 0, undefined, true));
-    xhr.onabort = () => reject(new ApiError('Upload cancelled.', 'cancelled', 0));
+      reject(new ApiError('O envio falhou. Confira sua conexão e tente de novo.', 'upload_failed', 0, undefined, true));
+    xhr.ontimeout = () => reject(new ApiError('O envio demorou demais.', 'upload_failed', 0, undefined, true));
+    xhr.onabort = () => reject(new ApiError('Envio cancelado.', 'cancelled', 0));
 
     options.signal?.addEventListener('abort', () => xhr.abort(), { once: true });
 
@@ -175,30 +175,30 @@ export function describeError(err: unknown): { title: string; message: string; a
     return { title: titleForCode(err.code), message: err.message, action: err.action };
   }
   if (err instanceof Error) {
-    return { title: 'Something went wrong', message: err.message };
+    return { title: 'Algo deu errado', message: err.message };
   }
-  return { title: 'Something went wrong', message: String(err) };
+  return { title: 'Algo deu errado', message: String(err) };
 }
 
 function titleForCode(code: string): string {
   const map: Record<string, string> = {
-    unauthorized: 'Sign in required',
-    forbidden: 'No access',
-    not_found: 'Not found',
-    validation_error: 'Check your input',
-    conflict: 'Already in progress',
-    rate_limited: 'Slow down',
-    upload_failed: 'Upload failed',
-    invalid_format: 'Unsupported file',
-    file_too_large: 'File too large',
-    video_too_long: 'Video too long',
-    no_audio: 'No audio track',
-    ffmpeg_unavailable: 'ffmpeg unavailable',
-    transcription_failed: 'Transcription failed',
-    ai_unavailable: 'AI unavailable',
-    render_failed: 'Render failed',
-    network_error: 'Connection problem',
-    timeout: 'Request timed out',
+    unauthorized: 'Entre na sua conta',
+    forbidden: 'Sem acesso',
+    not_found: 'Não encontrado',
+    validation_error: 'Confira os dados',
+    conflict: 'Ainda não dá',
+    rate_limited: 'Calma',
+    upload_failed: 'O envio falhou',
+    invalid_format: 'Arquivo não aceito',
+    file_too_large: 'Arquivo grande demais',
+    video_too_long: 'Vídeo longo demais',
+    no_audio: 'Sem áudio',
+    ffmpeg_unavailable: 'ffmpeg indisponível',
+    transcription_failed: 'A transcrição falhou',
+    ai_unavailable: 'IA indisponível',
+    render_failed: 'A renderização falhou',
+    network_error: 'Problema de conexão',
+    timeout: 'Demorou demais',
   };
-  return map[code] ?? 'Something went wrong';
+  return map[code] ?? 'Algo deu errado';
 }
