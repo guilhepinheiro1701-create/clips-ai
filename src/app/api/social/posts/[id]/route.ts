@@ -13,6 +13,9 @@ export const GET = route<{ id: string }>(async ({ user, params }) => {
 });
 
 export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
-  const { action } = await parseBody(req, z.object({ action: z.enum(['cancel', 'retry']) }));
-  return json({ post: await changePost(user.id, params.id, action) });
+  const { action, scheduleAt } = await parseBody(
+    req,
+    z.object({ action: z.enum(['cancel', 'retry']), scheduleAt: z.string().datetime({ offset: true }).optional() }),
+  );
+  return json({ post: await changePost(user.id, params.id, action, scheduleAt ? new Date(scheduleAt) : null) });
 });

@@ -709,6 +709,19 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'retry_post',
+    description:
+      'Queue a failed or cancelled post again, now or at schedule_at, with its own caption. When several failed, spread them out rather than posting all at once. Only when the owner asked for it.',
+    inputSchema: obj({ post_id: str('Post id.'), schedule_at: str('Optional ISO 8601 time with offset, e.g. 2026-12-09T18:00:00-03:00. Omit for now.') }, ['post_id']),
+    run: async (a) => {
+      const { post } = await call<{ post: Record<string, unknown> }>('PATCH', `/api/social/posts/${encodeURIComponent(String(a.post_id))}`, {
+        action: 'retry',
+        ...(a.schedule_at ? { scheduleAt: String(a.schedule_at) } : {}),
+      });
+      return { post_id: post.id, platform: post.platform, status: post.status, scheduled_at: post.scheduledAt };
+    },
+  },
+  {
     name: 'list_posts',
     description: 'Social posts, newest first, with platform, status, schedule, link, views and error. Filter by status (scheduled, posting, processing, published, failed, cancelled) and platform.',
     inputSchema: obj({ status: str('Only this status.'), platform: str('Only this platform.'), limit: num('How many, default 30, at most 200.') }),
@@ -718,7 +731,7 @@ export const TOOLS: Tool[] = [
         .filter((p) => (!a.status || p.status === a.status) && (!a.platform || p.platform === a.platform))
         .slice(0, Math.min(200, Math.max(1, Number(a.limit) || 30)))
         .map((p) => ({
-          post_id: p.id, clip_id: p.clipId, platform: p.platform, status: p.status, title: p.title,
+          post_id: p.id, clip_id: p.clipId, platform: p.platform, status: p.status, title: p.title, caption: p.caption, hashtags: p.hashtags,
           scheduled_at: p.scheduledAt, published_at: p.publishedAt, url: p.url, views: p.views ?? null, error: p.error,
         }));
     },

@@ -756,6 +756,12 @@ measurements; this is what an agent needs on top of it.
     - Not tried for real here (no network): yt-dlp link import into the
       library and `search_videos`. Watch the first ones on the Umbrel.
 
+27. Instagram upload retries (server 1.14.1). A container whose upload
+    failed refuses every later byte, so the old retry always ended in "not in
+    the status to upload a video". `start()` now makes a new container per
+    attempt. `PATCH /api/social/posts/:id` takes `scheduleAt` with `retry`;
+    MCP `retry_post`.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

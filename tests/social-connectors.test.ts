@@ -255,6 +255,24 @@ describe('Instagram', () => {
     expect(calls[1]!.headers).toMatchObject({ authorization: 'OAuth SECRET-ACCESS-TOKEN', offset: '0', file_size: '1000' });
   });
 
+  it('starts over with a new container when an upload fails', async () => {
+    vi.useFakeTimers();
+    try {
+      let made = 0;
+      const calls = fakeFetch([
+        [/acct-1\/media$/, () => ({ json: { id: `cont-${++made}` } })],
+        [/rupload\.facebook\.com/, () => (made < 2 ? { status: 400, json: { debug_info: { type: 'ProcessingFailedError', message: 'Request processing failed' } } } : { json: { success: true } })],
+      ]);
+      const started = instagram.start(tokens, post());
+      await vi.waitFor(() => expect(calls).toHaveLength(2), { timeout: 2000 });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await started).toEqual({ status: 'processing', externalId: 'cont-2' });
+      expect(calls[3]!.url).toMatch(/cont-2$/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('publishes once the container is FINISHED and returns the permalink', async () => {
     let code = 'IN_PROGRESS';
     fakeFetch([

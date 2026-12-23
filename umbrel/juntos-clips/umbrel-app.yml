@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.14.0"
+version: "1.14.1"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,6 +40,6 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Título novo, com nove estilos e palavra em destaque. Layout "Speaker + footage": quem fala em cima e os lances do jogador embaixo. O editor ganhou a aba Layers: textos, fotos, vídeo sobre vídeo, formas, efeitos, sons, cores, velocidade e biblioteca de mídia por link ou arquivo. Pelo MCP, o Claude agora faz todas essas edições sozinho e vê os quadros do vídeo pronto antes de mandar para revisão.
+  Instagram mais confiável: quando o envio à Meta falha, o ClipForge recomeça do zero em vez de insistir no envio recusado. O Claude também pode reagendar posts que falharam.
 submitter: juntos
 submission: https://github.com/guilhepinheiro1701-create/juntos-umbrel-store

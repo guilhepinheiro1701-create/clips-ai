@@ -462,8 +462,8 @@ export async function listPosts(userId: string, filter: { clipId?: string; id?: 
   return rows.map(postDto);
 }
 
-/** Cancel a post that has not started, or queue a failed one again. */
-export async function changePost(userId: string, id: string, action: 'cancel' | 'retry') {
+/** Cancel a post that has not started, or queue a failed one again: now, or at a time to come. */
+export async function changePost(userId: string, id: string, action: 'cancel' | 'retry', at?: Date | null) {
   const post = await prisma.socialPost.findFirst({ where: { id, userId } });
   if (!post) throw errors.notFound('Post');
   if (action === 'cancel') {
@@ -481,7 +481,7 @@ export async function changePost(userId: string, id: string, action: 'cancel' | 
       },
     });
     if (clash) throw errors.conflict('This video already has a live post on that platform.');
-    await prisma.socialPost.update({ where: { id }, data: { status: 'scheduled', scheduledAt: new Date(), error: null, externalId: null, startedAt: null } });
+    await prisma.socialPost.update({ where: { id }, data: { status: 'scheduled', scheduledAt: at && at.getTime() > Date.now() ? at : new Date(), error: null, externalId: null, startedAt: null } });
     kick();
   }
   return (await listPosts(userId, { id }))[0];

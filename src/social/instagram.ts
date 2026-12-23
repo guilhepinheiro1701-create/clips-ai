@@ -22,7 +22,8 @@ const VERSION = 'v21.0';
 const GRAPH = `https://graph.facebook.com/${VERSION}`;
 const DIALOG = `https://www.facebook.com/${VERSION}/dialog/oauth`;
 const RUPLOAD = `https://rupload.facebook.com/ig-api-upload/${VERSION}`;
-const UPLOAD_ATTEMPTS = 3;
+const UPLOAD_ATTEMPTS = 4;
+const RETRY_MS = 10_000;
 const WEEK_MS = 7 * 24 * 3600 * 1000;
 
 type TokenAnswer = { access_token: string; expires_in?: number };
@@ -89,32 +90,32 @@ export const instagram: Connector = {
   async start(tokens, post) {
     if (post.durationSec < 3) throw new Error('Instagram Reels must be at least 3 seconds long.');
     if (post.durationSec > 15 * 60) throw new Error('Instagram Reels can be at most 15 minutes long.');
-    const { data } = await request<{ id: string }>(`${GRAPH}/${post.accountExternalId}/media`, {
-      form: {
-        media_type: 'REELS',
-        upload_type: 'resumable',
-        caption: captionWithTags(post.caption || post.title, post.hashtags).slice(0, 2200),
-        share_to_feed: String(post.options.shareToFeed !== false),
-        access_token: tokens.accessToken,
-      },
-    });
     const { readFile } = await import('node:fs/promises');
     const body = await readFile(post.file.path);
-    // The upload host fails large bodies now and then; the same container takes the bytes again.
     for (let attempt = 1; ; attempt++) {
       try {
+        // A new container each time: one whose upload failed takes no more bytes
+        // ("The ig container is not in the status to upload a video").
+        const { data } = await request<{ id: string }>(`${GRAPH}/${post.accountExternalId}/media`, {
+          form: {
+            media_type: 'REELS',
+            upload_type: 'resumable',
+            caption: captionWithTags(post.caption || post.title, post.hashtags).slice(0, 2200),
+            share_to_feed: String(post.options.shareToFeed !== false),
+            access_token: tokens.accessToken,
+          },
+        });
         await request(`${RUPLOAD}/${data.id}`, {
           method: 'POST',
           headers: { authorization: `OAuth ${tokens.accessToken}`, offset: '0', file_size: String(post.file.size) },
           body,
         });
-        break;
+        return { status: 'processing', externalId: data.id };
       } catch (err) {
         if (attempt >= UPLOAD_ATTEMPTS || (err instanceof PlatformError && err.authFailed)) throw err;
-        await new Promise((r) => setTimeout(r, 5000 * attempt));
+        await new Promise((r) => setTimeout(r, RETRY_MS * attempt));
       }
     }
-    return { status: 'processing', externalId: data.id };
   },
 
   async check(tokens, post) {
