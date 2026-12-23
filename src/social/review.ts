@@ -260,7 +260,8 @@ export async function postFromReview(userId: string, id: string, input: { platfo
   const targets: PostTarget[] = wanted.map((p) => {
     const account = accounts.find((a) => a.platform === p);
     if (!account) throw errors.validation(`No ${p} account is connected (Settings > Social posting).`);
-    const t = texts[p];
+    // Items reviewed before Facebook existed have no Facebook text: Instagram's is the same kind of caption.
+    const t = texts[p] ?? (p === 'facebook' ? texts.instagram : undefined);
     return {
       accountId: account.id,
       title: t?.title || row.clip.title,

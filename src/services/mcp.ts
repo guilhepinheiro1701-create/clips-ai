@@ -397,7 +397,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'post_clip',
     description:
-      'Post a rendered clip to YouTube Shorts, TikTok and/or Instagram Reels, now or at schedule_at. Each video can be posted only once per platform. ' +
+      'Post a rendered clip to YouTube Shorts, TikTok, Instagram Reels and/or Facebook Reels, now or at schedule_at. Each video can be posted only once per platform. ' +
       'Shared title/caption/hashtags apply to every platform unless per_platform overrides them. TikTok needs a privacy choice. ' +
       'Returns the queued posts; follow them with get_post_status. Only when the owner explicitly told you in chat to post this clip: otherwise submit_for_review and let the owner post from Revisão.',
     inputSchema: obj(
@@ -649,6 +649,24 @@ export const TOOLS: Tool[] = [
       await call('PUT', `/api/clips/${a.clip_id}/captions`, { cues });
       return { clip_id: a.clip_id, edited: (a.edits as unknown[]).length };
     },
+  },
+  {
+    name: 'copy_scheduled_posts',
+    description:
+      'Put every clip that is scheduled on one platform but missing on another on that one too, with the same caption, hashtags and time ' +
+      '(e.g. from "instagram" to "facebook" after the owner connects Facebook). Clips over the target\'s length limit (Facebook Reels: 90 s) are skipped. ' +
+      'Only when the owner asked for it. dry_run lists what would be queued.',
+    inputSchema: obj(
+      {
+        from: { type: 'string', enum: ['youtube', 'tiktok', 'instagram', 'facebook'] },
+        to: { type: 'string', enum: ['youtube', 'tiktok', 'instagram', 'facebook'] },
+        include_published: { type: 'boolean', description: 'Also copy clips already published on "from" (posted now on "to"). Default false.' },
+        dry_run: { type: 'boolean' },
+      },
+      ['from', 'to'],
+    ),
+    run: (a) =>
+      call('POST', '/api/social/posts/copy', { from: a.from, to: a.to, includePublished: a.include_published === true, dryRun: a.dry_run === true }),
   },
   {
     name: 'get_post_status',

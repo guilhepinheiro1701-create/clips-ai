@@ -397,6 +397,61 @@ export function postDto(p: PostRow) {
 }
 export type PostDto = ReturnType<typeof postDto>;
 
+/**
+ * Puts every clip that is scheduled (or published) on `from` but missing on
+ * `to` on `to` too, with the same caption, hashtags and time (a time already
+ * past becomes now). Used when a platform is connected after the posts were
+ * planned: Facebook copies Instagram. Clips over the target's length limit
+ * are skipped. `dryRun` lists what would be queued.
+ */
+export async function copyScheduled(
+  userId: string,
+  input: { from: Platform; to: Platform; includePublished?: boolean; dryRun?: boolean },
+): Promise<{ queued: Array<{ clipId: string; title: string; scheduledAt: string; postId?: string }>; skipped: Array<{ clipId: string; title: string; reason: string }> }> {
+  const account = await prisma.socialAccount.findFirst({ where: { userId, platform: input.to }, orderBy: { createdAt: 'asc' } });
+  if (!account) throw errors.validation(`No ${CONNECTORS[input.to].label} account is connected (Settings > Social posting).`);
+  const sources = await prisma.socialPost.findMany({
+    where: { userId, platform: input.from, clipId: { not: null }, status: { in: input.includePublished ? ['scheduled', 'published'] : ['scheduled'] } },
+    orderBy: { scheduledAt: 'asc' },
+    select: { clipId: true, title: true, caption: true, hashtags: true, scheduledAt: true, clip: { select: { title: true } } },
+  });
+  const taken = new Set(
+    (await prisma.socialPost.findMany({ where: { userId, platform: input.to, status: { in: ACTIVE }, clipId: { not: null } }, select: { clipId: true } })).map(
+      (p) => p.clipId,
+    ),
+  );
+  const maxSec = input.to === 'facebook' ? 90 : input.to === 'youtube' ? 180 : input.to === 'instagram' ? 15 * 60 : 10 * 60;
+  const queued: Array<{ clipId: string; title: string; scheduledAt: string; postId?: string }> = [];
+  const skipped: Array<{ clipId: string; title: string; reason: string }> = [];
+  for (const src of sources) {
+    const clipId = src.clipId!;
+    const title = src.clip?.title || src.title;
+    if (taken.has(clipId)) continue;
+    taken.add(clipId);
+    try {
+      const render = await finishedRender(userId, clipId);
+      if (render.durationSec > maxSec) {
+        skipped.push({ clipId, title, reason: `${Math.round(render.durationSec)} s: ${CONNECTORS[input.to].label} takes at most ${maxSec} s` });
+        continue;
+      }
+      const at = src.scheduledAt.getTime() > Date.now() ? src.scheduledAt : new Date();
+      if (input.dryRun) {
+        queued.push({ clipId, title, scheduledAt: at.toISOString() });
+        continue;
+      }
+      const [post] = await createPosts(userId, {
+        clipId,
+        targets: [{ accountId: account.id, title: src.title || title, caption: src.caption, hashtags: src.hashtags, privacy: null, options: {} }],
+        scheduleAt: at,
+      });
+      queued.push({ clipId, title, scheduledAt: at.toISOString(), postId: post?.id });
+    } catch (err) {
+      skipped.push({ clipId, title, reason: (err as Error).message });
+    }
+  }
+  return { queued, skipped };
+}
+
 export async function listPosts(userId: string, filter: { clipId?: string; id?: string; limit?: number } = {}) {
   const rows = await prisma.socialPost.findMany({
     where: { userId, ...(filter.clipId ? { clipId: filter.clipId } : {}), ...(filter.id ? { id: filter.id } : {}) },

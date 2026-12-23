@@ -707,6 +707,16 @@ measurements; this is what an agent needs on top of it.
     is not possible for apps; `suggest.ts` says so. Not tried against Meta
     for real (no account here): the first real post is the test, watch
     `lastError` / the post error if it fails.
+25. Copying scheduled posts to another platform (server 1.13.1), asked by
+    the owner once Facebook was connected ("agenda os vídeos lá também").
+    `copyScheduled()` in `src/social/service.ts`, `POST
+    /api/social/posts/copy {from, to, includePublished?, dryRun?}`, MCP
+    `copy_scheduled_posts`: every clip scheduled on `from` and not live on
+    `to` gets a `to` post with the same caption, hashtags and time; clips
+    over the target's limit (Facebook 90 s) are skipped with a reason.
+    Scheduled posts made from Revisão are not reachable through
+    `list_review_items` once posted, which is why the copy reads the posts.
+    `postFromReview` falls back to the Instagram text for Facebook.
 
 ## Open items (in rough order of value)
 

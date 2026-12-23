@@ -17,6 +17,7 @@ import {
   appConfig,
   changePost,
   configView,
+  copyScheduled,
   createPosts,
   finishConnect,
   listPosts,
@@ -151,6 +152,29 @@ describe('posting', () => {
     // A duplicate clip rendered to the same bytes.
     db.tables.renderJob!.push({ id: 'render-2', clipId: 'clip-2', status: 'COMPLETED', outputKey: 'users/u/r2.mp4', durationSec: 30 });
     await expect(createPosts(USER, { clipId: 'clip-2', targets: [target(account.id)] })).rejects.toThrow(/already posted or queued/);
+  });
+
+  it('copies scheduled Instagram posts to Facebook with the same text and time, skipping long clips', async () => {
+    const at = new Date(Date.now() + 5 * 3600_000);
+    db.tables.socialAccount = [
+      { id: 'acc-fb', userId: USER, platform: 'facebook', externalId: 'page1', name: 'Page', createdAt: new Date() },
+    ];
+    db.tables.renderJob!.push({ id: 'render-2', clipId: 'clip-2', status: 'COMPLETED', outputKey: 'users/u/r2.mp4', durationSec: 120 });
+    db.tables.socialPost = [
+      { id: 'ig-1', userId: USER, clipId: 'clip-1', platform: 'instagram', status: 'scheduled', title: '', caption: 'Legenda IG', hashtags: ['reels'], scheduledAt: at, createdAt: new Date() },
+      { id: 'ig-2', userId: USER, clipId: 'clip-2', platform: 'instagram', status: 'scheduled', title: '', caption: 'Longo', hashtags: [], scheduledAt: at, createdAt: new Date() },
+    ];
+    const dry = await copyScheduled(USER, { from: 'instagram', to: 'facebook', dryRun: true });
+    expect(dry.queued.map((q) => q.clipId)).toEqual(['clip-1']);
+    expect(db.tables.socialPost).toHaveLength(2);
+    const r = await copyScheduled(USER, { from: 'instagram', to: 'facebook' });
+    expect(r.queued).toHaveLength(1);
+    expect(r.skipped).toEqual([expect.objectContaining({ clipId: 'clip-2', reason: expect.stringMatching(/at most 90 s/) })]);
+    const fb = db.tables.socialPost!.find((p) => p.platform === 'facebook');
+    expect(fb).toMatchObject({ clipId: 'clip-1', caption: 'Legenda IG', hashtags: ['reels'], status: 'scheduled' });
+    expect(new Date(fb!.scheduledAt as Date).getTime()).toBe(at.getTime());
+    // Running it again queues nothing new.
+    expect((await copyScheduled(USER, { from: 'instagram', to: 'facebook' })).queued).toEqual([]);
   });
 
   it('lets a cancelled post free the platform, and retries it', async () => {
