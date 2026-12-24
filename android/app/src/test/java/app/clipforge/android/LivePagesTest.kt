@@ -74,6 +74,10 @@ class LivePagesTest {
     @Test @Config(qualifiers = "w360dp-h2200dp-xhdpi") fun brand() = shoot("brand") { BrandScreen() }
     @Test fun learning() = shoot("learning") { LearningScreen() }
     @Test @Config(qualifiers = "w360dp-h2600dp-xhdpi") fun weights() { val id = preset(); shoot("weights", "Pesos") { PresetScreen(id) } }
+    @Test @Config(qualifiers = "w360dp-h1600dp-xhdpi") fun examples() { val id = preset(); shoot("examples", "Exemplos") { PresetScreen(id) } }
+    /** Sheets a tap opens. */
+    @Test @Config(qualifiers = "w384dp-h1000dp-xhdpi") fun sheetFind() { shoot("sheet-find") { ReviewScreen(o) }; compose.onNodeWithContentDescription("Buscar e filtrar").performClick(); settle(1500); save("sheet-find") }
+    @Test @Config(qualifiers = "w384dp-h1400dp-xhdpi") fun sheetHandles() { shoot("sheet-handles") { PostScreen(null, null, o) }; compose.onNodeWithContentDescription("Canais e seus @").performClick(); settle(2500); save("sheet-handles") }
     @Test @Config(qualifiers = "w360dp-h2600dp-xhdpi") fun rules() { val id = preset(); shoot("rules", "Regras") { PresetScreen(id) } }
     @Test fun settings() = shoot("settings") { SettingsScreen(o) }
     @Test fun settingsProjects() = shoot("settings-projects") { SettingsPart("projects") }

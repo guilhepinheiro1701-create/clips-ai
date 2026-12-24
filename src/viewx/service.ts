@@ -107,7 +107,7 @@ export async function viewxStatus() {
     connected: Boolean(cookie),
     keepsLogin: Boolean(login),
     ...state,
-    syncing: running !== null,
+    syncing: Boolean(sync.__viewxSync),
   };
 }
 
@@ -195,7 +195,8 @@ async function keepAlive(cookie: string): Promise<string | null> {
   }
 }
 
-let running: Promise<SyncOutcome> | null = null;
+// Kept on the process: the ticker and the API routes are separate bundles.
+const sync = globalThis as unknown as { __viewxSync?: Promise<SyncOutcome> | null };
 
 export interface SyncOutcome {
   snapshotId: string;
@@ -209,10 +210,10 @@ export interface SyncOutcome {
 
 /** Run one scrape now (or join the one already running) and keep it. */
 export function syncViewx(): Promise<SyncOutcome> {
-  running ??= doSync().finally(() => {
-    running = null;
+  sync.__viewxSync ??= doSync().finally(() => {
+    sync.__viewxSync = null;
   });
-  return running;
+  return sync.__viewxSync;
 }
 
 async function doSync(): Promise<SyncOutcome> {
@@ -472,7 +473,7 @@ export function startViewxTicker(checkEveryMs = 10 * 60_000): void {
         !state.lastSyncAt ||
         Date.now() - Date.parse(state.lastSyncAt) >=
           state.intervalHours * 3_600_000;
-      if (due && running === null) await syncViewx();
+      if (due && !sync.__viewxSync) await syncViewx();
     } catch (err) {
       console.warn("[viewx] sync failed:", (err as Error).message);
     }

@@ -295,6 +295,9 @@ export async function tiktokCreatorInfo(userId: string, accountId: string): Prom
 
 // --- Posts ------------------------------------------------------------------
 
+// Kept on the process: the ticker and the API routes are separate bundles, each with its own copy of this module.
+const locks = globalThis as unknown as { __socialCreate?: Promise<unknown>; __socialTick?: Promise<void> | null };
+
 export const ACTIVE = ['scheduled', 'posting', 'processing', 'published'];
 
 export interface PostTarget {
@@ -333,6 +336,13 @@ async function finishedRender(userId: string, clipId: string) {
  * file with the same bytes, that already has a live post there is refused.
  */
 export async function createPosts(userId: string, input: { clipId: string; targets: PostTarget[]; scheduleAt?: Date | null }) {
+  // One at a time: two presses of the same button must not both find the platform free.
+  const turn = (locks.__socialCreate ?? Promise.resolve()).then(() => queuePosts(userId, input));
+  locks.__socialCreate = turn.catch(() => {});
+  return turn;
+}
+
+async function queuePosts(userId: string, input: { clipId: string; targets: PostTarget[]; scheduleAt?: Date | null }) {
   if (!input.targets.length) throw errors.validation('Pick at least one account.');
   const render = await finishedRender(userId, input.clipId);
   const accounts = await prisma.socialAccount.findMany({ where: { userId, id: { in: input.targets.map((t) => t.accountId) } } });
@@ -504,7 +514,10 @@ export async function changePost(userId: string, id: string, action: 'cancel' | 
       },
     });
     if (clash) throw errors.conflict('This video already has a live post on that platform.');
-    await prisma.socialPost.update({ where: { id }, data: { status: 'scheduled', scheduledAt: at && at.getTime() > Date.now() ? at : new Date(), options: { ...optionsOf(post), heldSince: undefined } as object, error: null, externalId: null, startedAt: null } });
+    // Connecting an account again makes a new one: the post goes to it.
+    const accountId = post.accountId ?? (await prisma.socialAccount.findFirst({ where: { userId, platform: post.platform }, orderBy: { createdAt: 'asc' } }))?.id;
+    if (!accountId) throw errors.validation(`No ${CONNECTORS[post.platform as Platform]?.label ?? post.platform} account is connected.`);
+    await prisma.socialPost.update({ where: { id }, data: { accountId, status: 'scheduled', scheduledAt: at && at.getTime() > Date.now() ? at : new Date(), options: { ...optionsOf(post), heldSince: undefined } as object, error: null, externalId: null, startedAt: null } });
     kick();
   }
   return (await listPosts(userId, { id }))[0];
@@ -662,6 +675,7 @@ export async function runPost(id: string): Promise<void> {
 export async function checkPost(id: string): Promise<void> {
   const post = await prisma.socialPost.findUnique({ where: { id }, include: { account: true } });
   if (!post || post.status !== 'processing' || !post.externalId) return;
+  const late = Date.now() - (post.startedAt?.getTime() ?? post.updatedAt.getTime()) > PROCESSING_LIMIT_MS;
   try {
     if (!post.account || !isPlatform(post.platform)) throw new Error('The account was disconnected.');
     const step = await CONNECTORS[post.platform].check(await tokensFor(post.account), {
@@ -676,10 +690,13 @@ export async function checkPost(id: string): Promise<void> {
           data: { status: 'published', externalId: step.externalId, url: step.url, publishedAt: new Date(), error: null },
         }),
       );
-    } else if (Date.now() - (post.startedAt?.getTime() ?? post.updatedAt.getTime()) > PROCESSING_LIMIT_MS) {
+    } else if (late) {
       throw new Error('The platform was still processing the video after 2 hours. Check the app, then retry if it is not there.');
     }
   } catch (err) {
+    // The platform has the video and only the question failed: asked again on
+    // the next turn. Failing here would have the owner post it twice.
+    if (!late && err instanceof PlatformError && !err.authFailed && (err.status === 0 || err.status === 429 || err.status >= 500)) return;
     await fail(id, err, post.accountId);
   }
 }
@@ -717,11 +734,9 @@ export async function likeNew(): Promise<void> {
   }
 }
 
-let ticking: Promise<void> | null = null;
-
 /** Run due posts (one at a time: uploads are big) and follow processing ones. */
 export function tick(): Promise<void> {
-  ticking ??= (async () => {
+  locks.__socialTick ??= (async () => {
     try {
       for (;;) {
         const due = await prisma.socialPost.findFirst({ where: { status: 'scheduled', scheduledAt: { lte: new Date() } }, orderBy: { scheduledAt: 'asc' } });
@@ -739,9 +754,9 @@ export function tick(): Promise<void> {
       console.warn('[social] tick failed:', (err as Error).message);
     }
   })().finally(() => {
-    ticking = null;
+    locks.__socialTick = null;
   });
-  return ticking;
+  return locks.__socialTick;
 }
 
 /** Start a tick soon, without waiting for it. */

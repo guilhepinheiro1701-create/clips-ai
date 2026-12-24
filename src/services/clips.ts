@@ -6,6 +6,7 @@ import 'server-only';
 import { Prisma } from '@prisma/client';
 import type { CaptionCue, ReframePlan, ScoreBreakdown } from '@/types';
 import { fromJson } from '@/lib/json';
+import { inPortuguese } from '@/lib/errors-pt';
 
 export const clipSelect = {
   id: true,
@@ -88,7 +89,7 @@ export function toClipDto(row: ClipRow) {
     selected: row.selected,
     favorite: row.favoritedAt !== null,
     favoritedAt: row.favoritedAt,
-    errorMessage: row.errorMessage,
+    errorMessage: inPortuguese(row.errorMessage),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     score: row.score

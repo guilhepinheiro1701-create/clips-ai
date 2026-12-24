@@ -113,6 +113,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun enter(api: Api) {
         val moved = lastAddress != null && lastAddress != api.base.toString()
         prefs.edit(commit = true) { putString("address", api.base.toString()) }
+        // The lists on screen are the other server's.
+        if (moved) _overview.value = Overview()
         if (moved) Notifier.forget(getApplication()) else Notifier.apply(getApplication())
         _session.value = Session.Ready(api)
     }

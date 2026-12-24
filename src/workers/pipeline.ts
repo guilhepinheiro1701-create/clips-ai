@@ -780,8 +780,8 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     kind: 'project',
     data: { clipTitle: project.name },
     level: NotificationLevel.SUCCESS,
-    title: `${clips.length} clip${clips.length === 1 ? '' : 's'} ready`,
-    body: `"${project.name}" finished processing.`,
+    title: clips.length === 1 ? '1 clipe pronto' : `${clips.length} clipes prontos`,
+    body: project.name,
     href: `/projects/${project.id}`,
   });
 

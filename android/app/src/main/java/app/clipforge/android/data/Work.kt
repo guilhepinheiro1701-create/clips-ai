@@ -124,7 +124,8 @@ class Picked(val uri: Uri, val name: String, val size: Long, val type: String) {
         override fun contentLength() = size
         override fun isOneShot() = true
         override fun writeTo(sink: BufferedSink) {
-            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("O arquivo não abre mais. Escolha de novo.")
+            // Anything but an IOException here would take the whole app down (a share's permission ends with its screen).
+            val input = runCatching { context.contentResolver.openInputStream(uri) }.getOrNull() ?: throw IOException("O arquivo não abre mais. Escolha de novo.")
             input.use {
                 val buffer = ByteArray(256 * 1024)
                 var sent = 0L

@@ -193,6 +193,34 @@ describe('posting', () => {
     expect(again?.status).toBe('scheduled');
   });
 
+  it('queues once when the button is pressed twice', async () => {
+    const account = await connectYoutube();
+    const input = { clipId: 'clip-1', targets: [target(account.id)], scheduleAt: new Date(Date.now() + 3600_000) };
+    const both = await Promise.allSettled([createPosts(USER, input), createPosts(USER, input)]);
+    expect(both.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
+    expect(db.tables.socialPost).toHaveLength(1);
+  });
+
+  it('keeps asking about a video in process when only the question failed', async () => {
+    const account = await connectYoutube();
+    const row: Row = { id: 'p', userId: USER, clipId: 'clip-1', accountId: account.id, platform: 'youtube', status: 'processing', externalId: 'abc', title: 'T', caption: '', hashtags: [], options: {}, startedAt: new Date(), scheduledAt: new Date(), createdAt: new Date() };
+    db.tables.socialPost = [row];
+    stubFetch(() => ({ status: 503, json: {} }));
+    await tick();
+    expect(db.tables.socialPost[0]!.status).toBe('processing');
+    // A real refusal still ends it.
+    stubFetch(() => ({ json: { items: [{ status: { uploadStatus: 'rejected', rejectionReason: 'duplicate' } }] } }));
+    await tick();
+    expect(db.tables.socialPost[0]).toMatchObject({ status: 'failed' });
+  });
+
+  it('sends a retried post to the account that was connected again', async () => {
+    const account = await connectYoutube();
+    db.tables.socialPost = [{ id: 'p', userId: USER, clipId: 'clip-1', accountId: null, platform: 'youtube', status: 'failed', title: 'T', caption: '', hashtags: [], options: {}, scheduledAt: new Date(), createdAt: new Date() }];
+    await changePost(USER, 'p', 'retry', new Date(Date.now() + 3600_000));
+    expect(db.tables.socialPost[0]).toMatchObject({ status: 'scheduled', accountId: account.id });
+  });
+
   it('needs a finished render, a YouTube title and a TikTok privacy choice', async () => {
     const account = await connectYoutube();
     await expect(createPosts(USER, { clipId: 'clip-norender', targets: [target(account.id)] })).rejects.toThrow(/Render the clip first/);

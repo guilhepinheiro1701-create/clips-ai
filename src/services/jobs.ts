@@ -404,6 +404,40 @@ export async function requestCancel(jobId: string) {
   if (job.status === JobStatus.PENDING) await cancelJob(jobId);
 }
 
+/**
+ * Close what no worker will ever take: work whose process died on its last
+ * attempt, or after its cancel was asked for. Claiming skips both, so without
+ * this the project or clip stays "processing" for good.
+ */
+export async function closeLostWork(): Promise<{ jobs: number; renders: number }> {
+  const stale = { lt: new Date(Date.now() - env.JOB_STALE_MS) };
+  const held = { OR: [{ status: JobStatus.PENDING }, { status: JobStatus.RUNNING, OR: [{ heartbeatAt: null }, { heartbeatAt: stale }] }] };
+  const lost = (row: { cancelRequested: boolean; attempts: number; maxAttempts: number }) => row.cancelRequested || row.attempts >= row.maxAttempts;
+  const why = new AppError('internal_error', 'ClipForge restarted during this work too many times. Try again.');
+
+  const jobs = (await prisma.job.findMany({ where: held })).filter(lost);
+  for (const job of jobs) {
+    if (job.cancelRequested) await cancelJob(job.id);
+    else await failJob(job.id, why, true);
+    // More of a stream for one clip leaves the project as it was.
+    if (job.type !== JobType.VOD_EDIT) {
+      await prisma.project
+        .update({ where: { id: job.projectId }, data: job.cancelRequested ? { status: 'DRAFT' } : { status: 'FAILED', errorMessage: why.message } })
+        .catch(() => {});
+    }
+  }
+
+  const renders = (await prisma.renderJob.findMany({ where: held })).filter(lost);
+  for (const r of renders) {
+    await prisma.renderJob.update({
+      where: { id: r.id },
+      data: { status: r.cancelRequested ? JobStatus.CANCELLED : JobStatus.FAILED, errorMessage: r.cancelRequested ? null : why.message, finishedAt: new Date(), lockedBy: null, dedupeKey: null },
+    });
+    await prisma.clip.update({ where: { id: r.clipId }, data: r.cancelRequested ? { status: 'READY' } : { status: 'FAILED', errorMessage: why.message } }).catch(() => {});
+  }
+  return { jobs: jobs.length, renders: renders.length };
+}
+
 /** Put a failed job back in the queue with a clean slate for failed steps. */
 export async function retryJob(jobId: string) {
   const job = await prisma.job.findUnique({ where: { id: jobId }, include: { steps: true } });
@@ -413,6 +447,8 @@ export async function retryJob(jobId: string) {
   }
 
   const dedupeKey = job.type === JobType.VIDEO_PROCESSING ? processingDedupeKey(job.projectId) : null;
+  const live = dedupeKey && (await prisma.job.findUnique({ where: { dedupeKey }, select: { id: true } }));
+  if (live && live.id !== jobId) throw errors.conflict('That project is already being processed.');
 
   await prisma.$transaction([
     // Completed steps are kept: a retry resumes rather than restarting.

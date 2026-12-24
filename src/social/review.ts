@@ -16,6 +16,7 @@ import 'server-only';
 import { notificationService } from '@/services/notifications';
 import { prisma } from '@/lib/db';
 import { errors } from '@/lib/errors';
+import { inPortuguese } from '@/lib/errors-pt';
 import { ACTIVE, createPosts, listPosts, type PostDto, type PostTarget } from './service';
 import { PLATFORMS, type Platform } from './types';
 import { lightCopyOf } from '@/services/review-copy';
@@ -113,7 +114,7 @@ function itemDto(row: ItemRow, posts: PostDto[], lightKey: string | null = null)
       score: row.clip.score?.total ?? null,
     },
     /** `lightKey`: a small copy for watching on the phone (services/review-copy.ts), once it is made. */
-    render: render ? { ...render, ready: render.status === 'COMPLETED' && Boolean(render.outputKey), lightKey } : null,
+    render: render ? { ...render, errorMessage: inPortuguese(render.errorMessage), ready: render.status === 'COMPLETED' && Boolean(render.outputKey), lightKey } : null,
     notes: row.notes.map((n) => ({ id: n.id, atSec: n.atSec, text: n.text, status: n.status, resolution: n.resolution, createdAt: n.createdAt, resolvedAt: n.resolvedAt })),
     /** The live (or last failed) post per platform. */
     posts: Object.fromEntries(PLATFORMS.map((p) => [p, live.find((x) => x.platform === p) ?? posts.find((x) => x.platform === p) ?? null])) as Record<

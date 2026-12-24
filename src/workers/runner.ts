@@ -14,10 +14,12 @@ import { ClipStatus, JobStatus, JobType, NotificationLevel, ProjectStatus } from
 import { prisma } from '@/lib/db';
 import { env } from '@/lib/env';
 import { AppError, toAppError } from '@/lib/errors';
+import { inPortuguese } from '@/lib/errors-pt';
 import {
   cancelJob,
   claimNextJob,
   claimNextRenderJob,
+  closeLostWork,
   completeJob,
   failJob,
   failStep,
@@ -37,6 +39,7 @@ import { describeTiming, jobTiming } from '@/services/timing';
 import { failingStep, runVodEdit } from './vod-edit';
 import { CommandCancelledError } from '@/video/process';
 import { sleep } from '@/lib/utils';
+import type { RenderSpec } from '@/types';
 
 /**
  * How often a running job writes its heartbeat. This only has to beat
@@ -127,8 +130,8 @@ async function runProcessingJob(jobId: string): Promise<void> {
           kind: 'project',
           data: { clipTitle: project.name, clipId: result.clipId },
           level: NotificationLevel.SUCCESS,
-          title: result.kind === 'extend' ? 'Clip extended' : 'Clip added from the stream',
-          body: `"${project.name}"${result.fetched ? ': the extra part of the stream was downloaded.' : '.'}`,
+          title: result.kind === 'extend' ? 'Clipe ampliado' : 'Clipe novo da live',
+          body: `${project.name}${result.fetched ? ': a parte extra da live foi baixada.' : ''}`,
           href: `/clips/${result.clipId}`,
         });
       }
@@ -227,8 +230,8 @@ async function runProcessingJob(jobId: string): Promise<void> {
           kind: 'project_failed',
           data: { clipTitle: project.name },
           level: NotificationLevel.ERROR,
-          title: 'Processing failed',
-          body: `"${project.name}": ${appError.message}`,
+          title: 'A análise falhou',
+          body: `${project.name}: ${inPortuguese(appError.message)}`,
           href: `/projects/${project.id}`,
         });
       }
@@ -263,6 +266,7 @@ async function runRenderJob(renderJobId: string): Promise<void> {
       },
     });
 
+    const current = await renderingService.isCurrent(job.clipId, job.spec as unknown as RenderSpec);
     await prisma.$transaction([
       prisma.renderJob.update({
         where: { id: renderJobId },
@@ -281,7 +285,7 @@ async function runRenderJob(renderJobId: string): Promise<void> {
       prisma.clip.update({
         where: { id: job.clipId },
         data: {
-          status: ClipStatus.RENDERED,
+          status: current ? ClipStatus.RENDERED : ClipStatus.READY,
           errorMessage: null,
           ...(result.posterKey ? { thumbnailKey: result.posterKey } : {}),
         },
@@ -296,8 +300,8 @@ async function runRenderJob(renderJobId: string): Promise<void> {
       kind: 'render',
       data: { clipId: job.clipId, clipTitle: job.clip.title, thumbnailKey: job.clip.thumbnailKey },
       level: NotificationLevel.SUCCESS,
-      title: 'Render complete',
-      body: `"${job.clip.title}" is ready to export.`,
+      title: 'Vídeo pronto',
+      body: job.clip.title,
       href: `/projects/${job.clip.projectId}`,
     });
   } catch (err) {
@@ -342,8 +346,8 @@ async function runRenderJob(renderJobId: string): Promise<void> {
         kind: 'render_failed',
         data: { clipId: job.clipId, clipTitle: job.clip.title, thumbnailKey: job.clip.thumbnailKey },
         level: NotificationLevel.ERROR,
-        title: 'Render failed',
-        body: `"${job.clip.title}": ${appError.message}`,
+        title: 'A renderização falhou',
+        body: `${job.clip.title}: ${inPortuguese(appError.message)}`,
         href: `/projects/${job.clip.projectId}`,
       });
     }
@@ -372,11 +376,16 @@ export function startWorker(): WorkerHandle {
   const free = (active: number, limit: number) =>
     active < limit && !(env.WORKER_EXCLUSIVE && activePipelines + activeRenders > 0);
 
+  let swept = 0;
   const loop = async () => {
     while (!stopped) {
       let didWork = false;
 
       try {
+        if (Date.now() - swept > 60_000) {
+          swept = Date.now();
+          await closeLostWork();
+        }
         // Renders first: when only one job may run, a clip someone asked for
         // must not wait behind every video still in the queue.
         if (free(activeRenders, env.RENDER_CONCURRENCY)) {

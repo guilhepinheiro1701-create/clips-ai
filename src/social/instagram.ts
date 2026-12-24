@@ -126,6 +126,14 @@ export const instagram: Connector = {
     if (c.status_code === 'ERROR' || c.status_code === 'EXPIRED') {
       throw new Error(`Instagram could not process the video (${c.status_code}): ${c.status ?? 'no reason given'}.`);
     }
+    if (c.status_code === 'PUBLISHED') {
+      // Published on an earlier turn whose answer was lost: it is the account's newest post.
+      const { data: last } = await request<{ data?: Array<{ id: string; permalink?: string }> }>(
+        `${GRAPH}/${post.accountExternalId}/media?fields=id,permalink&limit=1&access_token=${token}`,
+      ).catch(() => ({ data: {} as { data?: Array<{ id: string; permalink?: string }> } }));
+      const media = last.data?.[0];
+      return { status: 'published', externalId: media?.id ?? post.externalId, url: media?.permalink ?? null };
+    }
     if (c.status_code !== 'FINISHED') return { status: 'processing', externalId: post.externalId };
     const { data: published } = await request<{ id: string }>(`${GRAPH}/${post.accountExternalId}/media_publish`, {
       form: { creation_id: post.externalId, access_token: tokens.accessToken },

@@ -767,13 +767,9 @@ measurements; this is what an agent needs on top of it.
 28. The phone app as a whole ClipForge (server 1.15.0, APK 1.9.0, versionCode
     13), asked by the owner: nearly every site function on the phone,
     notifications from our own app, review by dragging cards, landscape.
-    - **Native or studio.** Daily things are native (`ui/Create.kt`,
-      `ClipTools.kt`, `Library.kt`, project menu). The visual editor, Brand
-      Kit, templates, learning, thumbnails, plan, analytics and settings are
-      the site in a WebView (`ui/Studio.kt`, route `studio?path=`). The user
-      agent carries `ClipForgeApp/`, and `(app)/layout.tsx` then leaves out
-      the sidebar and header (`embedded`). `routeFor()` maps a site path to
-      the app's screen, or to the studio.
+    - **All native** since entry 36. The only web page left in the app is
+      Umbrel's own login (`ui/Connect.kt`). `routeFor()` maps a site path to
+      the app's screen and falls back to Home.
     - **Notifications** poll unless Google's push is set up (entry 34). `Notification`
       has `kind` and `data`; `GET /api/notifications?after=&seen=&wait=`
       long-polls. `data/Notifier.kt`: no foreground
@@ -1002,6 +998,37 @@ measurements; this is what an agent needs on top of it.
       `globals.css`; `LocalDrawn` in the app). Reduced motion is respected.
     - The floating button is gone on both: Lumi is a tab (route `talk` in the
       app; `lumi?chat=` only redirects there, for links and notifications).
+
+36. Everything native on the phone, and a bug review (server 1.20.0, APK
+    1.13.0, versionCode 19), asked by the owner.
+    - **Editor.** The phone holds a draft shaped like the clip's PATCH
+      (`ui/Editing.kt`). What needs the timing rules, the transcript or the
+      source is an operation run by `src/services/clip-draft.ts` with the
+      site's own functions; it answers the new draft and the `Scene` to draw.
+      Curves are sampled the same way in `data/Scene.kt`. Never re-implement
+      a rule in Kotlin when an operation can answer it.
+    - **Loose JSON.** Editing pages keep whole answers (`data/Loose.kt`), so a
+      field the app does not know survives a save.
+    - **A post's words**: `data/PostWords.kt` mirrors
+      `src/features/review/compose.tsx` and `quick-text.ts`. Change both.
+    - **Portuguese from the server**: job steps, logs (`src/lib/log-pt.ts`) and
+      errors (`src/lib/errors-pt.ts`) are translated on the way out, so the
+      database keeps English. A new message needs a line there.
+    - **Two copies of a module.** `instrumentation.ts` (worker, tickers) and the
+      API routes are separate bundles: a `let` in a module exists twice. A lock
+      or a running promise shared by both must live on `globalThis`
+      (`social/service.ts`, `autopost.ts`, `viewx/service.ts`).
+    - **Lost work.** `closeLostWork()` ends jobs and renders no worker will
+      claim (died on the last attempt, or being cancelled). The worker runs it
+      once a minute.
+    - **Checking a post** never fails it for a network error, 429 or 5xx while
+      the platform is processing: a false failure leads to a double post.
+    - **A clip edited while it renders** goes back to READY, not RENDERED
+      (`renderingService.isCurrent`).
+    - Reviewed closely: posting, the job queue, the worker, rendering, media,
+      montage, clip editing, the review queue, and the app's API client,
+      transfers, updater, draft and scene. Not read line by line: the clip
+      picking algorithm, ffmpeg graph building, analytics, most site screens.
 
 ## Open items (in rough order of value)
 

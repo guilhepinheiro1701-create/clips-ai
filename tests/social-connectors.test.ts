@@ -286,6 +286,14 @@ describe('Instagram', () => {
     expect(await instagram.check(tokens, a)).toEqual({ status: 'published', externalId: 'media-5', url: 'https://www.instagram.com/reel/abc/' });
   });
 
+  it('finds the post when the answer to publishing it was lost', async () => {
+    fakeFetch([
+      [/cont-9\?fields=status_code/, () => ({ json: { status_code: 'PUBLISHED' } })],
+      [/\/media\?fields=id,permalink&limit=1/, () => ({ json: { data: [{ id: 'media-5', permalink: 'https://www.instagram.com/reel/abc/' }] } })],
+    ]);
+    expect(await instagram.check(tokens, { externalId: 'cont-9', accountExternalId: 'ig-1', accountHandle: null })).toEqual({ status: 'published', externalId: 'media-5', url: 'https://www.instagram.com/reel/abc/' });
+  });
+
   it('refuses Reels shorter than 3 seconds', async () => {
     await expect(instagram.start(tokens, post({ durationSec: 2 }))).rejects.toThrow(/3 seconds/);
   });

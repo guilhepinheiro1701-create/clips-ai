@@ -4,6 +4,7 @@
 import 'server-only';
 import { mkdtemp, rm } from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import os from 'node:os';
 import { ClipStatus, JobStatus, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
@@ -344,6 +345,15 @@ export class RenderingService {
       if (err instanceof CommandCancelledError) throw err;
       return spec;
     }
+  }
+
+  /** Whether a render still shows the clip as it is: it may have been edited while the render ran. */
+  async isCurrent(clipId: string, spec: RenderSpec): Promise<boolean> {
+    const now = await this.buildSpec(clipId, spec.aspectRatio).catch(() => null);
+    if (!now) return true;
+    // A crop planned again by the render itself (refreshStaleReframe) is no edit.
+    const plain = (s: RenderSpec) => JSON.parse(JSON.stringify({ ...s, reframe: isPlanStale(spec.reframe, spec.start, spec.end) ? null : s.reframe }));
+    return isDeepStrictEqual(plain(now), plain(spec));
   }
 
   async requestCancel(renderJobId: string) {

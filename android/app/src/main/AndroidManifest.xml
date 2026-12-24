@@ -6,6 +6,7 @@
     <!-- The app updates itself from the ClipForge server (data/Updater.kt). -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <uses-permission android:name="android.permission.ENFORCE_UPDATE_OWNERSHIP" />
 
     <!-- Notifications from the owner's server (data/Notifier.kt), and long uploads (data/Work.kt). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

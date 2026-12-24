@@ -250,6 +250,8 @@ const SAME: Record<string, string> = {
   'That file is not a recognised video container. Upload an MP4, MOV, MKV, WebM or AVI file.': 'Esse arquivo não é um vídeo reconhecido. Envie MP4, MOV, MKV, WebM ou AVI.',
   'The file is larger than the upload limit.': 'O arquivo passa do limite de envio.',
   // The server's own needs
+  'That project is already being processed.': 'Esse projeto já está sendo processado.',
+  'ClipForge restarted during this work too many times. Try again.': 'O ClipForge reiniciou vezes demais durante este trabalho. Tente de novo.',
   'Say how much to extend the clip by.': 'Diga quanto o clipe deve crescer.',
   'ffmpeg is required to capture a frame.': 'O servidor está sem o ffmpeg, que captura o quadro.',
   'The exported file is no longer in storage.': 'O arquivo exportado não está mais no servidor. Renderize de novo.',
@@ -341,7 +343,6 @@ const SHAPED: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Could not reach ntfy: (.*)$/s, (m) => `O ntfy não respondeu: ${m[1]}`],
   [/^Ollama has no model "(.+)"\.$/, (m) => `O Ollama não tem o modelo "${m[1]}".`],
   [/^Add an API key for (.+) first\.$/, (m) => `Primeiro adicione a chave de API do ${m[1]}.`],
-  [/^Every clip needs a (\S+) render; (.*) ha(?:s|ve) none\.$/s, (m) => `Todos os clipes precisam de um render em ${m[1]}. Falta: ${m[2]}.`],
   [/^"(.+)" no longer has a (\S+) render\.$/s, (m) => `"${m[1]}" não tem mais o render em ${m[2]}.`],
   [/^(\w+) gives apps no way to read comments\.$/, (m) => `O ${m[1]} não deixa apps lerem comentários.`],
 ];
