@@ -17,6 +17,7 @@ import { Input, Textarea } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { describeError } from '@/lib/client/api';
+import { EFFECT_WORDS, LOOK_WORDS, MOTION_WORDS, SHAPE_WORDS, SOUND_WORDS } from '@/lib/design/words';
 import { LOOKS } from '@/lib/design/look';
 import { planBroll } from '@/lib/design/ops';
 import {
@@ -44,16 +45,6 @@ interface DesignPanelProps {
 }
 
 const ICONS = { text: Type, image: ImageIcon, video: Film, shape: Shapes, svg: PenTool };
-const LOOK_WORDS: Record<string, string> = { vivo: 'Vivo', cinema: 'Cinema', frio: 'Frio', quente: 'Quente', pb: 'Preto e branco', claro: 'Claro' };
-const EFFECT_WORDS: Record<(typeof EFFECTS)[number], string> = { flash: 'Clarão', shake: 'Tremida', blur: 'Desfoque', bw: 'Preto e branco', darken: 'Escurecer' };
-const SHAPE_WORDS: Record<string, string> = { rect: 'Retângulo', ellipse: 'Círculo', ring: 'Anel', arrow: 'Seta', line: 'Linha' };
-const MOTION_WORDS: Record<AnimationName, string> = {
-  none: 'Nenhuma', fade: 'Suave', pop: 'Salto', zoom: 'Zoom', 'slide-up': 'Para cima', 'slide-down': 'Para baixo', 'slide-left': 'Para a esquerda', 'slide-right': 'Para a direita',
-};
-const SOUND_WORDS: Record<SfxSound, string> = {
-  whoosh: 'Vento', pop: 'Estalo', boom: 'Impacto', riser: 'Subida', click: 'Clique', ding: 'Sino', camera: 'Câmera', glitch: 'Falha', suspense: 'Suspense', beep: 'Bipe', wrong: 'Errado', crowd: 'Torcida',
-};
-
 const newId = (prefix: string) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 const seconds = (t: number) => `${round(t, 1).toLocaleString('pt-BR')} s`;
 const pct = (v: number) => `${Math.round(v * 100)}%`;

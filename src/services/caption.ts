@@ -57,25 +57,29 @@ export class CaptionService {
    * from the transcript, so a style change re-flows the text automatically.
    */
   async resolveCues(clipId: string): Promise<CaptionCue[]> {
-    const clip = await prisma.clip.findUnique({
-      where: { id: clipId },
-      include: { project: { include: { video: { include: { transcript: true } } } } },
-    });
+    const clip = await prisma.clip.findUnique({ where: { id: clipId }, select: { captions: true, start: true, end: true } });
     if (!clip) return [];
 
     if (Array.isArray(clip.captions) && clip.captions.length) {
       return clip.captions as unknown as CaptionCue[];
     }
 
-    const transcript = clip.project.video?.transcript;
+    return this.deriveCues(clipId, clip.start, clip.end, await this.resolveStyle(clipId));
+  }
+
+  /** Cues made from the transcript for a stretch of the source, timed from its start. */
+  async deriveCues(clipId: string, start: number, end: number, style: CaptionStyleConfig): Promise<CaptionCue[]> {
+    const clip = await prisma.clip.findUnique({
+      where: { id: clipId },
+      select: { keywords: true, project: { select: { video: { select: { transcript: { select: { id: true } } } } } } },
+    });
+    const transcript = clip?.project.video?.transcript;
     if (!transcript) return [];
 
     const segments = await prisma.transcriptSegment.findMany({
-      where: { transcriptId: transcript.id, end: { gt: clip.start }, start: { lt: clip.end } },
+      where: { transcriptId: transcript.id, end: { gt: start }, start: { lt: end } },
       orderBy: { index: 'asc' },
     });
-
-    const style = await this.resolveStyle(clipId);
 
     return buildClipCaptions(
       segments.map<TranscriptSegmentData>((s) => ({
@@ -87,10 +91,10 @@ export class CaptionService {
         confidence: s.confidence,
         words: fromJson<TranscriptSegmentData['words']>(s.words),
       })),
-      clip.start,
-      clip.end,
+      start,
+      end,
       style,
-      { keywords: clip.keywords },
+      { keywords: clip!.keywords },
     );
   }
 

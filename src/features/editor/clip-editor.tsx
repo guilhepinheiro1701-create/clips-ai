@@ -9,7 +9,7 @@
  * surface. Saving is explicit (with a shortcut and a guard on leaving) rather
  * than automatic, because a render must never pick up a half-finished edit.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import * as Tabs from '@radix-ui/react-tabs';
 import {
@@ -33,7 +33,7 @@ import { StreamReach } from '@/features/vod/stream-reach';
 import { useAsync } from '@/hooks/use-async';
 import { DEFAULT_AUDIO_SETTINGS, resolveAudioSettings } from '@/lib/audio-settings';
 import { cueWords } from '@/lib/captions/build';
-import { cueIndexAt, deleteCue, insertCue, mergeCues, moveCue, nextCueIndex, normalizeCues, previousCueIndex, splitCue, updateCueText } from '@/lib/captions/operations';
+import { cueIndexAt, deleteCue, insertCue, mergeCues, moveCue, nextCueIndex, normalizeCues, previousCueIndex, shiftCues, splitCue, updateCueText } from '@/lib/captions/operations';
 import { getPresetConfig, mergeCaptionStyle } from '@/lib/captions/presets';
 import { api, describeError } from '@/lib/client/api';
 import { copyText } from '@/lib/client/clipboard';
@@ -268,6 +268,7 @@ export function ClipEditor({ clipId }: { clipId: string }) {
         sfxOn: !loaded.editorState.sfxOff,
         autoZoom: loaded.editorState.autoZoom?.keyframes?.length ? { keyframes: loaded.editorState.autoZoom.keyframes } : null,
       });
+      spoken.current = null;
       setFacecam(loaded.editorState.facecam ?? null);
       setCurrentTime(0);
     } catch (err) {
@@ -380,27 +381,44 @@ export function ClipEditor({ clipId }: { clipId: string }) {
 
   const clipDuration = Math.max(0.01, state.end - state.start);
 
-  /** Move the clip's edges. Cues are clip-relative, so a moved start shifts them all. */
+  /** Source seconds whose cues are in the state: a trim outwards goes past them. */
+  const spoken = useRef<{ start: number; end: number } | null>(null);
+
+  /** Move the clip's edges. Cues are clip-relative, so a moved start shifts them all, words included. */
   const trimTo = useCallback(
     (start: number, end: number) =>
       commit((prev) => {
-        const nextDuration = end - start;
-        return {
-          ...prev,
-          start,
-          end,
-          captions: normalizeCues(
-            prev.captions.map((c) => ({
-              ...c,
-              start: c.start + (prev.start - start),
-              end: c.end + (prev.start - start),
-            })),
-            nextDuration,
-          ),
-        };
+        const had = spoken.current ?? { start: prev.start, end: prev.end };
+        spoken.current = { start: Math.max(had.start, start), end: Math.min(had.end, end) };
+        return { ...prev, start, end, captions: shiftCues(prev.captions, prev.start - start, end - start) };
       }, 'trim'),
     [commit],
   );
+
+  // Seconds a trim gave back come without words: ask for them once the handle rests.
+  const latest = useRef(state);
+  latest.current = state;
+  useEffect(() => {
+    const had = spoken.current;
+    const { start, end } = state;
+    if (!had || (had.start <= start + 0.2 && had.end >= end - 0.2)) return;
+    const timer = setTimeout(async () => {
+      try {
+        const { cues } = await api.put<{ cues: ClipDto['captions'] }>(`/api/clips/${clipId}/editor`, {
+          start, end, style: latest.current.captionStyle, gaps: [{ start, end: Math.max(start, had.start) }, { start: Math.min(end, had.end), end }],
+        });
+        // Moved again meanwhile: the next rest asks for its own.
+        if (latest.current.start !== start || latest.current.end !== end) return;
+        spoken.current = { start, end };
+        // An undo can have brought some of them back already.
+        const missing = (now: ClipDto['captions']) => cues.filter((c) => !now.some((p) => p.start < c.end - 0.05 && p.end > c.start + 0.05));
+        if (missing(latest.current.captions).length) commit((prev) => ({ ...prev, captions: normalizeCues([...prev.captions, ...missing(prev.captions)], end - start) }), 'trim');
+      } catch {
+        // The clip only misses those lines; "Refazer" brings them.
+      }
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [state, clipId, commit]);
 
   const splitAtPlayhead = useCallback(() => {
     const index = selectedCue ?? cueIndexAt(state.captions, currentTime);

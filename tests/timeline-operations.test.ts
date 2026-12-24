@@ -165,6 +165,11 @@ describe('moveCue', () => {
     expect(moved.end - moved.start).toBeGreaterThanOrEqual(MIN_CUE_DURATION - 0.001);
   });
 
+  it('takes the words along when it moves, and leaves them when an edge does', () => {
+    expect(moveCue(withWords, 0, 3, 7, 10)[0].words?.[0]).toMatchObject({ s: 3, e: 4 });
+    expect(moveCue(withWords, 0, 0, 6, 10)[0].words?.[0]).toMatchObject({ s: 0, e: 1 });
+  });
+
   it('leaves no overlaps behind', () => {
     const result = moveCue(cues(), 2, 1, 3, 10);
     for (let i = 1; i < result.length; i++) {
@@ -177,7 +182,7 @@ describe('insertCue', () => {
   it('inserts into a gap', () => {
     const result = insertCue(cues(), 4.2, 10);
     expect(result).toHaveLength(4);
-    const inserted = result.find((c) => c.text === 'New caption')!;
+    const inserted = result.find((c) => c.text === 'Nova fala')!;
     expect(inserted.start).toBeGreaterThanOrEqual(4);
     expect(inserted.end).toBeLessThanOrEqual(5.001);
   });
@@ -241,6 +246,13 @@ describe('shiftCues', () => {
   it('shifts word timings too', () => {
     const result = shiftCues(withWords, 2, 12);
     expect(result[0].words?.[0].s).toBe(2);
+  });
+
+  it('never leaves a word before the clip', () => {
+    // A save with a negative time is refused.
+    const [first] = shiftCues(withWords, -2, 10);
+    expect(first).toMatchObject({ start: 0, end: 2 });
+    expect(first.words?.map((w) => w.s)).toEqual([0, 0, 0, 1]);
   });
 
   it('drops cues shifted outside the clip', () => {

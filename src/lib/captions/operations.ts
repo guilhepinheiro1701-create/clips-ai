@@ -129,15 +129,19 @@ export function moveCue(
   const nextStart = clamp(start, 0, Math.max(0, clipDuration - MIN_CUE_DURATION));
   const nextEnd = clamp(end, nextStart + MIN_CUE_DURATION, clipDuration);
 
+  // Moved whole, its words go with it; stretched by an edge, they stay where they are said.
+  const by = nextStart - cue.start;
+  const moved = Math.abs(nextEnd - cue.end - by) < 0.002;
+  const words = moved && Math.abs(by) > 0.0005 ? cue.words?.map((w) => ({ ...w, s: round(w.s + by, 3), e: round(w.e + by, 3) })) : cue.words;
   const updated = cues.map((c, i) =>
-    i === index ? { ...c, start: round(nextStart, 3), end: round(nextEnd, 3) } : c,
+    i === index ? { ...c, start: round(nextStart, 3), end: round(nextEnd, 3), words } : c,
   );
 
   return normalizeCues(updated, clipDuration);
 }
 
 /** Insert a cue at `time`, sized to fit the gap it lands in. */
-export function insertCue(cues: CaptionCue[], time: number, clipDuration: number, text = 'New caption'): CaptionCue[] {
+export function insertCue(cues: CaptionCue[], time: number, clipDuration: number, text = 'Nova fala'): CaptionCue[] {
   const at = clamp(time, 0, Math.max(0, clipDuration - MIN_CUE_DURATION));
 
   // Find the largest span available at this point without displacing anything.
@@ -176,6 +180,8 @@ export function normalizeCues(cues: CaptionCue[], clipDuration: number): Caption
       ...c,
       start: round(clamp(c.start, 0, clipDuration), 3),
       end: round(clamp(c.end, 0, clipDuration), 3),
+      // A word cut by the clip's edge keeps its place in the line: only its time stays inside.
+      ...(c.words?.some((w) => w.s < 0 || w.e < 0) ? { words: c.words.map((w) => ({ ...w, s: Math.max(0, w.s), e: Math.max(0, w.e) })) } : {}),
     }))
     .filter((c) => c.end > c.start);
 

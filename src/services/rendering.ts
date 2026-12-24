@@ -16,8 +16,9 @@ import { resolveAIProvider } from '@/ai/registry';
 import { unloadOllamaModel } from '@/ai/providers/ollama';
 import { outputFps } from '@/video/encoder';
 import { CommandCancelledError } from '@/video/process';
-import type { AspectRatio, RenderSpec, ReframePlan } from '@/types';
-import { captionsShown, type EditorState } from '@/lib/editor-state';
+import type { AspectRatio, CaptionCue, CaptionStyleConfig, RenderSpec, ReframePlan } from '@/types';
+import { captionsShown, mergeEditorState, type EditorState, type EditorStatePatch } from '@/lib/editor-state';
+import { mergeCaptionStyle } from '@/lib/captions/presets';
 import { autoZoomEnabled } from '@/lib/user-settings';
 import { planSfx } from '@/lib/sfx';
 import { resolveMusic, speechRanges } from '@/lib/music';
@@ -30,29 +31,46 @@ import { captionService } from './caption';
 import { autoReframe } from './reframe';
 import { renderDedupeKey } from './jobs';
 
+/** What an editor changes about the picture and the sound, before it is saved. */
+export interface ClipDraft {
+  start: number;
+  end: number;
+  aspectRatio: AspectRatio;
+  captions: CaptionCue[];
+  captionOverrides: Partial<CaptionStyleConfig> | null;
+  reframe: ReframePlan | null;
+  editorState: EditorStatePatch;
+}
+
 export class RenderingService {
   /**
    * Freeze everything a render depends on into a spec.
    * Doing this once, up front, is what makes a re-render reproducible and what
    * stops a mid-render edit from producing a half-old, half-new video.
    */
-  async buildSpec(clipId: string, aspectRatio?: AspectRatio): Promise<RenderSpec> {
-    const clip = await prisma.clip.findUnique({
+  async buildSpec(clipId: string, aspectRatio?: AspectRatio, draft?: ClipDraft): Promise<RenderSpec> {
+    const saved = await prisma.clip.findUnique({
       where: { id: clipId },
       include: { project: { include: { video: true, brandKit: true } } },
     });
-    if (!clip) throw errors.notFound('Clip');
+    if (!saved) throw errors.notFound('Clip');
+    // An edit not saved yet, laid over the clip as saving it would.
+    const clip = draft ? { ...saved, start: draft.start, end: draft.end, aspectRatio: draft.aspectRatio } : saved;
 
     const video = clip.project.video;
     if (!video?.storageKey) throw new AppError('not_found', 'The source video is missing from storage.');
 
     const aspect = (aspectRatio ?? clip.aspectRatio) as AspectRatio;
-    const [captions, captionStyle] = await Promise.all([
-      captionService.resolveCues(clipId),
+    const [captions, style] = await Promise.all([
+      draft?.captions ?? captionService.resolveCues(clipId),
       captionService.resolveStyle(clipId),
     ]);
+    const captionStyle = mergeCaptionStyle(style, draft?.captionOverrides ?? {});
 
-    const editorState = fromJsonOr<EditorState>(clip.editorState, {});
+    const stored = fromJsonOr<EditorState>(clip.editorState, {});
+    const editorState = draft
+      ? mergeEditorState(stored, draft.editorState, { oldStart: saved.start, newStart: draft.start, newEnd: draft.end })
+      : stored;
     const brandKit = clip.project.brandKit;
     const options = clip.project.options as { applyBrandKit?: boolean; captions?: boolean } | null;
 
@@ -99,7 +117,7 @@ export class RenderingService {
       start: clip.start,
       end: clip.end,
       aspectRatio: aspect,
-      reframe: fromJson<ReframePlan>(clip.reframe) ?? null,
+      reframe: draft ? draft.reframe : (fromJson<ReframePlan>(clip.reframe) ?? null),
       captions: shownCaptions,
       captionStyle,
       overlays,
@@ -283,8 +301,8 @@ export class RenderingService {
   }
 
   /** Frames of a clip as it would be exported now, at seconds of the finished video. */
-  async frames(clipId: string, times: number[], width: number, signal?: AbortSignal) {
-    const spec = await this.buildSpec(clipId);
+  async frames(clipId: string, times: number[], width: number, signal?: AbortSignal, draft?: ClipDraft) {
+    const spec = await this.buildSpec(clipId, undefined, draft);
     const source = await getStorage().toLocalPath(spec.sourceKey);
     const extras = await this.localFiles(spec);
     try {

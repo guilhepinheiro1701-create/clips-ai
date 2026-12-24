@@ -6,6 +6,7 @@
  * Auto runs subject tracking over the clip's present range, which matters
  * after a trim. Dragging on the miniature of the source writes one fixed frame.
  */
+import { FOLLOW_WORDS } from '@/lib/design/words';
 import { useCallback, useRef, useState } from 'react';
 import { Crosshair, WandSparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -19,9 +20,6 @@ import { clamp } from '@/lib/utils';
 import { ASPECT_RATIOS, type AspectRatio, type ReframePlan } from '@/types';
 import { cropSizeFor, manualPlan, windowAt } from '@/video/reframe';
 
-const FOLLOWS: Record<ReframePlan['strategy'], string> = {
-  'face-tracking': 'Seguindo a pessoa', 'speaker-tracking': 'Seguindo quem fala', motion: 'Seguindo o movimento', center: 'Parado no centro', manual: 'Posição sua',
-};
 const SHAPE: Record<AspectRatio, [number, number]> = { '9:16': [16, 28], '1:1': [24, 24], '16:9': [32, 18] };
 
 export function ReframePanel({
@@ -80,7 +78,7 @@ export function ReframePanel({
         ))}
       </Panel>
 
-      <Panel title="Enquadramento" trailing={reframe && <Status tone={reframe.strategy === 'center' ? 'quiet' : 'good'}>{FOLLOWS[reframe.strategy]}</Status>} className="space-y-4">
+      <Panel title="Enquadramento" trailing={reframe && <Status tone={reframe.strategy === 'center' ? 'quiet' : 'good'}>{FOLLOW_WORDS[reframe.strategy]}</Status>} className="space-y-4">
         <Button variant="secondary" className="w-full" loading={detect.pending} onClick={() => void detect.run()}>{!detect.pending && <WandSparkles />} {detect.pending ? 'Procurando…' : 'Achar quem aparece'}</Button>
         {known && crop && (
           <>
