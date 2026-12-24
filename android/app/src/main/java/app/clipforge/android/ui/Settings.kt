@@ -201,6 +201,19 @@ private fun Social() {
     }
 }
 
+/** Likes the newest post right now and says how it went, instead of waiting for the next one. */
+@Composable
+private fun TryLike(id: String, fan: Boolean, s: Setting, onChange: () -> Unit) {
+    val app = LocalApp.current
+    GlassButton("Testar no último post", Modifier.fillMaxWidth(), icon = Icons.Heart, busy = s.busy) {
+        s.run {
+            val r = change("POST", "social/likes", jsonOf("platform" to id, "fan" to fan)).obj("result")
+            if (r.flag("done") == true) app.tell("Curtiu: ${r.str("title").orEmpty()}") else app.tell("Não curtiu: ${r.str("error").orEmpty()}", true)
+            onChange(); null
+        }
+    }
+}
+
 /** The owner's second account on a network: it only likes what the first one posted. */
 @Composable
 private fun OtherAccount(id: String, like: JsonObject, s: Setting, onChange: () -> Unit, connect: () -> Unit) {
@@ -222,6 +235,7 @@ private fun OtherAccount(id: String, like: JsonObject, s: Setting, onChange: () 
     } else if (on) {
         (fan.num("liked") ?: 0.0).toInt().takeIf { it > 0 }?.let { Say(if (it == 1) "1 vídeo curtido." else "$it vídeos curtidos.", Ink.Tertiary) }
         fan.str("problem")?.let { Say("A última curtida falhou: $it", Ink.Warn) }
+        TryLike(id, true, s, onChange)
     }
     ActionRow(Icons.Close, "Remover $name", "O login dela é apagado") { s.run { change("DELETE", "social/likes?platform=$id"); onChange(); null } }
 }
@@ -288,6 +302,7 @@ private fun Network(p: JsonObject, accounts: List<JsonObject>, access: JsonObjec
             } else if (on) {
                 (like.num("liked") ?: 0.0).toInt().takeIf { it > 0 }?.let { Say(if (it == 1) "1 vídeo curtido." else "$it vídeos curtidos.", Ink.Tertiary) }
                 like.str("problem")?.let { Say("A última curtida falhou: $it", Ink.Warn) }
+                TryLike(id, false, s, onChange)
             }
         }
         if (accounts.isNotEmpty() && like != null) OtherAccount(id, like, s, onChange) { connect(false, fan = true) }

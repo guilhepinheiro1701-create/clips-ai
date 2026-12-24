@@ -1124,6 +1124,21 @@ measurements; this is what an agent needs on top of it.
       required. The clips were cut by hand through the MCP (score 0), so the
       "Sem leis" mode sends them only once approved.
 
+39. Trying a self-like (server 1.23.0, APK 1.16.0).
+    - `POST /api/social/likes` (`tryLike`) likes the newest post at once and
+      returns the network's own reason; the button is in Settings, Redes
+      sociais, on the site and the phone. MCP: `get_self_likes`,
+      `set_self_like`, `test_self_like` (Lumi asks first for the last two).
+    - Facebook: Meta's reference says a video's own likes cannot be created,
+      so the like goes to the Page post (`post_id` of the Reel, read with the
+      posting account, as `page_post`). Instagram's `/{ig-user}/likes` with
+      `media_id` matches a third-party SDK's docs. Still no live like seen.
+    - The owner asked on 2026-12-24 for the likes to work: switching them on
+      for the posting account is authorised. The other account needs the
+      owner's own login.
+    - Regrado was chosen the same day, and leaving Luquet4, Brabox, Canal Tri,
+      Aculturados, Sardinha and Cris Guedes (Lumo and 3 Irmãos stay).
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

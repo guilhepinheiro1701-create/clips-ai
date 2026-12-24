@@ -32,7 +32,7 @@ import { youtube } from './youtube';
 import { tiktok, creatorInfo, type CreatorInfo } from './tiktok';
 import { instagram } from './instagram';
 import { facebook } from './facebook';
-import { LIKE_AFTER_MS, LIKE_SCOPES, everyLikeSetting, like, likeSettings } from './like';
+import { LIKE_AFTER_MS, LIKE_SCOPES, everyLikeSetting, facebookPost, like, likeSettings } from './like';
 import { facebookInsights, instagramInsights } from './insights/meta';
 import { tiktokInsights } from './insights/tiktok';
 import type { InsightReader } from './insights/types';
@@ -790,13 +790,38 @@ export async function likeNew(): Promise<void> {
       const at = post.publishedAt?.getTime() ?? 0;
       if (!post.account || !post.externalId || at < from || Date.now() - at < LIKE_AFTER_MS) continue;
       if (last && (last.done || last.tries >= LIKE_TRIES || Date.now() - Date.parse(last.at) < 5 * 60_000)) continue;
-      const error = await (fan ? fanTokens(fan) : tokensFor(post.account))
-        .then((t) => like(platform, t, post.externalId!, fan ? fan.externalId : post.account!.externalId))
-        .then(() => null, (err: Error) => err.message.slice(0, 300));
-      const record: LikeRecord = { tries: (last?.tries ?? 0) + 1, at: new Date().toISOString(), done: !error, error };
-      await prisma.socialPost.update({ where: { id: post.id }, data: { options: { ...optionsOf(post), [field]: record } as object } });
+      await likePost(platform, post, post.account, fan);
     }
   }
+}
+
+/** Give one like and keep how it went in the post. Never throws. */
+async function likePost(platform: Platform, post: { id: string; options: unknown; externalId: string | null }, account: AccountRow, fan: Fan | null): Promise<LikeRecord> {
+  const field = fan ? 'fan' : 'like';
+  const work = async () => {
+    const own = async () => tokensFor(account);
+    const target = platform === 'facebook' ? await facebookPost(post.externalId!, account.externalId, await own()) : post.externalId!;
+    await like(platform, await (fan ? fanTokens(fan) : own()), target, (fan ?? account).externalId);
+  };
+  const error = await work().then(() => null, (err: Error) => err.message.slice(0, 300));
+  const last = optionsOf(post)[field] as LikeRecord | undefined;
+  const record: LikeRecord = { tries: (last?.tries ?? 0) + 1, at: new Date().toISOString(), done: !error, error };
+  await prisma.socialPost.update({ where: { id: post.id }, data: { options: { ...optionsOf(post), [field]: record } as object } });
+  return record;
+}
+
+/** Like the newest post on a network right now, so the owner sees whether it works without waiting for the next one. */
+export async function tryLike(userId: string, platform: Platform, other: boolean) {
+  if (!LIKE_SCOPES[platform]) throw errors.validation(`${CONNECTORS[platform].label} does not let apps like videos.`);
+  const fan = other ? await fanOf(userId, platform) : null;
+  if (other && !fan) throw errors.validation('Connect the other account first.');
+  const post = await prisma.socialPost.findFirst({
+    where: { userId, platform, status: 'published', externalId: { not: null }, accountId: { not: null }, publishedAt: { lte: new Date(Date.now() - LIKE_AFTER_MS) } },
+    orderBy: { publishedAt: 'desc' }, include: { account: true },
+  });
+  if (!post?.account) throw errors.validation('There is no published post on this network to like yet.');
+  const { done, error } = await likePost(platform, post, post.account, fan);
+  return { done, error: inPortuguese(error), title: post.title || post.caption.slice(0, 80), url: post.url };
 }
 
 /** Run due posts (one at a time: uploads are big) and follow processing ones. */

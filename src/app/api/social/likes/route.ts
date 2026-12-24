@@ -1,9 +1,9 @@
-/** Liking our own posts: GET says where it is on and how it went, PUT switches one network, DELETE forgets the other account. */
+/** Liking our own posts: GET says where it is on and how it went, POST likes the newest post now, PUT switches one network, DELETE forgets the other account. */
 import { z } from 'zod';
 import { json, parseBody, route } from '@/lib/api';
 import { likeState } from '@/services/self-like';
 import { setLike } from '@/social/like';
-import { removeFan, switchFan } from '@/social/service';
+import { removeFan, switchFan, tryLike } from '@/social/service';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,6 +18,12 @@ export const PUT = route(async ({ req, user }) => {
   if (fan) await switchFan(user.id, platform, on);
   else await setLike(user.id, platform, on);
   return json({ likes: await likeState(user.id) });
+});
+
+export const POST = route(async ({ req, user }) => {
+  const { platform, fan } = await parseBody(req, schema.omit({ on: true }));
+  const result = await tryLike(user.id, platform, Boolean(fan));
+  return json({ result, likes: await likeState(user.id) });
 });
 
 export const DELETE = route(async ({ req, user }) => {

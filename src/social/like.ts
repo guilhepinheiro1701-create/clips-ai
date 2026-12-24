@@ -48,7 +48,18 @@ export async function setLike(userId: string, p: Platform, on: boolean): Promise
   await prisma.appSetting.upsert({ where: { key: PREFIX + userId }, create: { key: PREFIX + userId, value }, update: { value } });
 }
 
-/** Like one of the account's own videos. Liking it again changes nothing. */
+/**
+ * The Page post a Reel lives in ("page_post"), read with the login that posted
+ * it. Meta's reference has no creating on a video's own likes, only on the post.
+ */
+export async function facebookPost(videoId: string, pageId: string, tokens: Tokens): Promise<string> {
+  const q = new URLSearchParams({ fields: 'post_id', access_token: tokens.accessToken });
+  const { data } = await request<{ post_id?: string }>(`https://graph.facebook.com/v25.0/${videoId}?${q}`);
+  const id = data.post_id || videoId;
+  return id.includes('_') ? id : `${pageId}_${id}`;
+}
+
+/** Like one of the account's own videos (on Facebook, its Page post). Liking it again changes nothing. */
 export async function like(p: Platform, tokens: Tokens, videoId: string, accountExternalId: string): Promise<void> {
   if (p === 'youtube') {
     const q = new URLSearchParams({ id: videoId, rating: 'like' });

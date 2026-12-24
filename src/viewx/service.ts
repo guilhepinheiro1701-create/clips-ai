@@ -1,6 +1,7 @@
 /**
  * Viewx sync: the owner's login (sealed), the scraper on a timer, snapshots
- * kept as history, and the report the Ranking screens and the MCP read.
+ * kept as history, and the report the Ranking screens and the MCP read. The
+ * only writes are entering and leaving a campaign (`setViewxCampaign`).
  *
  * The session cookie is sealed with AES-256-GCM
  * (src/ai/keys.ts) in AppSetting and never returned to a browser, the phone,

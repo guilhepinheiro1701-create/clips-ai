@@ -10,7 +10,7 @@
  * the server; this page only learns whether a secret is saved.
  */
 import { useState } from 'react';
-import { ChartNoAxesColumn, ChevronDown, ExternalLink, Link2, X } from 'lucide-react';
+import { ChartNoAxesColumn, ChevronDown, ExternalLink, Heart, Link2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { InlineError } from '@/components/common/error-state';
@@ -105,6 +105,12 @@ function PlatformPane({ platform: p, accounts, access, like, onChange }: { platf
       setBusy(false);
     }
   };
+  const tryIt = (fan?: boolean) => run(async () => {
+    const { result } = await api.post<{ result: { done: boolean; error: string | null; title: string } }>('/api/social/likes', { platform: p.id, fan });
+    if (result.done) toast.success(`Curtiu: ${result.title}`);
+    else toast.error(`Não curtiu: ${result.error}`);
+    onChange();
+  });
   const connect = (metrics?: boolean, fan?: boolean) => run(async () => {
     const r = await api.post<{ authorizeUrl: string; redirectUri: string }>('/api/social/oauth/start', { platform: p.id, metrics, fan });
     setPending(r.redirectUri);
@@ -165,6 +171,7 @@ function PlatformPane({ platform: p, accounts, access, like, onChange }: { platf
           )}
           {like.on && like.granted !== false && like.liked > 0 && <p className="text-[13px] leading-[18px] text-muted-foreground">{like.liked === 1 ? '1 vídeo curtido.' : `${like.liked} vídeos curtidos.`}</p>}
           {like.on && like.granted !== false && like.problem && <p className="text-[13px] leading-[18px] text-destructive">A última curtida falhou: {like.problem}</p>}
+          {like.on && like.granted !== false && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void tryIt()}><Heart /> Testar no último post</Button>}
         </div>
       )}
       {accounts.length > 0 && like && (
@@ -181,6 +188,7 @@ function PlatformPane({ platform: p, accounts, access, like, onChange }: { platf
           {like.fan?.granted === false && <p className="text-[13px] leading-[18px] text-muted-foreground">Falta a permissão {like.permission}. Conecte de novo e aceite tudo. <button type="button" className="text-tint" disabled={busy} onClick={() => void connect(false, true)}>Conectar de novo</button></p>}
           {like.fan?.on && like.fan.liked > 0 && <p className="text-[13px] leading-[18px] text-muted-foreground">{like.fan.liked === 1 ? '1 vídeo curtido.' : `${like.fan.liked} vídeos curtidos.`}</p>}
           {like.fan?.on && like.fan.problem && <p className="text-[13px] leading-[18px] text-destructive">A última curtida falhou: {like.fan.problem}</p>}
+          {like.fan?.on && like.fan.granted !== false && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void tryIt(true)}><Heart /> Testar no último post</Button>}
         </div>
       )}
       {access?.problem && accounts.length > 0 && <p className="text-[13px] leading-[18px] text-destructive">Métricas: {/can no longer be read/.test(access.problem) ? 'o login salvo não abre mais. Conecte a conta de novo.' : access.problem}</p>}

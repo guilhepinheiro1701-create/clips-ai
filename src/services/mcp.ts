@@ -523,6 +523,26 @@ export const TOOLS: Tool[] = [
     run: () => call('GET', '/api/social/autopost'),
   },
   {
+    name: 'get_self_likes',
+    description:
+      "Whether ClipForge likes the owner's own new posts, 2 minutes after they go out, on YouTube, Instagram and Facebook (TikTok gives apps no like): on or off, whether the login has the permission (granted), how many were liked, the last problem, and the same for the owner's other account (fan), which only the owner can connect in Settings, Redes sociais.",
+    inputSchema: obj({}),
+    run: async () => call('GET', '/api/social/likes'),
+  },
+  {
+    name: 'set_self_like',
+    description:
+      "Switch liking the owner's own new posts on or off on one network. Only when the owner asked for it. If granted is false afterwards, the owner must connect the account again in Settings, Redes sociais.",
+    inputSchema: obj({ platform: { type: 'string', enum: ['youtube', 'instagram', 'facebook'] }, on: { type: 'boolean' }, other_account: { type: 'boolean', description: "The owner's other account instead of the one that posts." } }, ['platform', 'on']),
+    run: async (a) => call('PUT', '/api/social/likes', { platform: a.platform, on: a.on, fan: a.other_account === true }),
+  },
+  {
+    name: 'test_self_like',
+    description: "Like the owner's newest post on one network right now, for real, and say whether it worked or why not. Only when the owner asked to like or to test it.",
+    inputSchema: obj({ platform: { type: 'string', enum: ['youtube', 'instagram', 'facebook'] }, other_account: { type: 'boolean', description: "Like from the owner's other account." } }, ['platform']),
+    run: async (a) => call('POST', '/api/social/likes', { platform: a.platform, fan: a.other_account === true }),
+  },
+  {
     name: 'set_posting_mode',
     description:
       'Change the posting mode. It starts posting to the owner\'s real accounts by itself, so call it only when the owner explicitly asked for this mode. Changing anything plans the queue made by the mode again.',

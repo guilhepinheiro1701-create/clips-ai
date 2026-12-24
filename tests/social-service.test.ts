@@ -24,7 +24,7 @@ import {
   parseReturnUrl,
   saveConfig,
   startConnect,
-  switchFan,
+  switchFan, tryLike,
   tick,
 } from '@/social/service';
 import { setLike } from '@/social/like';
@@ -328,6 +328,22 @@ describe('liking our own posts', () => {
     const state = new URL((await startConnect(USER, 'youtube', undefined, true)).authorizeUrl).searchParams.get('state');
     stubFetch((url) => (url.includes('/token') ? { json: { access_token: 'a', expires_in: 86400 } } : { json: { items: [{ id: main.externalId, snippet: { title: 'A mesma' } }] } }));
     await expect(finishConnect(USER, `http://127.0.0.1/?code=c&state=${state}`)).rejects.toThrow(/account that posts/);
+  });
+
+  it('tries a like on the newest post at once, through the Page post on Facebook', async () => {
+    await setup();
+    Object.assign(db.tables.socialPost![0]!, { title: 'V' });
+    let calls = stubFetch(() => ({}));
+    later(3);
+    expect(await tryLike(USER, 'youtube', false)).toMatchObject({ done: true, error: null });
+    expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like']);
+    await expect(tryLike(USER, 'youtube', true)).rejects.toThrow(/other account/);
+    await saveConfig('facebook', { clientId: 'k', clientSecret: 's' });
+    db.tables.socialAccount!.push({ id: 'fb', userId: USER, platform: 'facebook', externalId: 'page1', name: 'P', handle: null, tokens: sealKey(JSON.stringify({ accessToken: 'a' })), createdAt: new Date() });
+    db.tables.socialPost = [{ ...rows()[1]!, id: 'reel', platform: 'facebook', accountId: 'fb', title: 'T', externalId: '77' }];
+    calls = stubFetch((url) => (url.includes('fields=post_id') ? { json: { post_id: '88' } } : { status: 403, json: { error: { message: 'No permission' } } }));
+    expect(await tryLike(USER, 'facebook', false)).toMatchObject({ done: false, error: expect.stringContaining('No permission'), title: 'T' });
+    expect(calls.at(-1)).toBe('https://graph.facebook.com/v25.0/page1_88/likes');
   });
 
   it('likes nothing until it is switched on, then only new posts, once', async () => {
