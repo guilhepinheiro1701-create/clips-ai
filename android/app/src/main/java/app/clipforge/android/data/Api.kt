@@ -89,6 +89,7 @@ class Api(val base: HttpUrl) {
     suspend fun setFavorite(id: String, on: Boolean) = send<ClipAnswer, _>("PATCH", "clips/$id", FavoriteBody(on)).clip
 
     suspend fun review() = get<ReviewList>("review?status=open").items
+    suspend fun archived() = get<ReviewList>("review?status=archived").items
     suspend fun reviewItem(id: String) = get<ReviewAnswer>("review/$id").item
     suspend fun saveTexts(id: String, texts: Map<String, PlatformText>) = send<ReviewAnswer, _>("PATCH", "review/$id", TextsBody(texts)).item
     suspend fun addNote(id: String, text: String, atSec: Double?) = send<ReviewAnswer, _>("POST", "review/$id/notes", NoteBody(text, atSec)).item

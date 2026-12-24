@@ -151,7 +151,6 @@ fun Main(backdrop: HazeState) {
                             screen("settings") { SettingsScreen(overview) }
                             screen("settings/{part}") { SettingsPart(it.arguments?.getString("part").orEmpty()) }
                             screen("tools") { ToolsScreen() }
-                            screen("studio?path={path}&title={title}") { StudioScreen(it.arguments?.getString("path") ?: "/", it.arguments?.getString("title").orEmpty()) }
                         }
                     }
                 }

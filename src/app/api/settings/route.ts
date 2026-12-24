@@ -1,3 +1,5 @@
+import { factorWord } from '@/lib/words';
+import { DEFAULT_SCORE_WEIGHTS, SCORE_FACTORS } from '@/types';
 import { prisma } from '@/lib/db';
 import { json, parseBody, route } from '@/lib/api';
 import { settingsSchema } from '@/lib/validation';
@@ -16,7 +18,9 @@ export const GET = route(async ({ user }) => {
       select: { id: true, name: true, email: true, avatarColor: true, createdAt: true },
     }),
   ]);
-  return json({ settings, account });
+  // What a new project's "Advanced" offers, for clients without this app's code.
+  const scoreFactors = SCORE_FACTORS.map((key) => ({ key, word: factorWord(key), weight: DEFAULT_SCORE_WEIGHTS[key] }));
+  return json({ settings, account, scoreFactors });
 });
 
 export const PATCH = route(async ({ req, user }) => {

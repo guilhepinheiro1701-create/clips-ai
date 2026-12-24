@@ -179,17 +179,11 @@ export function CreateProjectView() {
       const created = await api.post<{ project: { id: string } }>('/api/projects', {
         name: name.trim() || 'Projeto sem nome',
         description: description.trim() || undefined,
+        // Everything the form offers. A list written by hand here once dropped what
+        // was asked in words, the names, the preset and the time range.
         options: {
-          language: options.language,
-          clipCount: options.clipCount,
-          durationPreset: options.durationPreset,
-          aspectRatio: options.aspectRatio,
-          captionPreset: options.captionPreset,
-          intensity: options.intensity,
-          focus: options.focus,
-          weights: options.weights,
-          applyBrandKit: options.applyBrandKit,
-          ...(chosen === 'vod' ? { longDurationPreset: options.longDurationPreset ?? '10-30' } : {}),
+          ...options,
+          ...(chosen === 'vod' ? { longDurationPreset: options.longDurationPreset ?? '10-30', rangeStartSec: null, rangeEndSec: null } : {}),
         },
       });
       const projectId = created.project.id;

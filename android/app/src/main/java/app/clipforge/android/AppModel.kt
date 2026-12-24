@@ -149,7 +149,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Put a changed item straight into the list, without waiting for the next refresh. */
-    fun replace(item: ReviewItem) = _overview.update { o -> o.copy(review = o.review?.map { if (it.id == item.id) item else it }) }
+    fun replace(item: ReviewItem) = _overview.update { o ->
+        o.copy(review = o.review?.let { list -> if (list.none { it.id == item.id }) list + item else list.map { if (it.id == item.id) item else it } })
+    }
 
     /** Run a server call. A lost login goes to Umbrel's page; any other failure goes to [onError]. */
     suspend fun <T> attempt(onError: (String) -> Unit = { tell(it, bad = true) }, block: suspend () -> T): T? = try {

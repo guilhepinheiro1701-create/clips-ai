@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,9 +50,9 @@ fun LibraryScreen() = Lit(Accent(130f)) {
         wide("title") { PageTitle("Biblioteca") { nav.back() } }
         wide("add") {
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                GlassButton("Arquivo", Modifier.weight(1f), Look.Solid, Icons.Plus) { pick.launch("*/*") }
-                GlassButton("Link", Modifier.weight(1f), icon = Icons.External) { sheets.show("Adicionar por link") { LinkSheet { app.act { load() } } } }
-                GlassButton("Buscar", Modifier.weight(1f), icon = Icons.Search) { sheets.show("Buscar no YouTube") { FindSheet { app.act { load() } } } }
+                GlassButton("Enviar arquivo", Modifier.weight(1f), Look.Solid, Icons.Plus) { pick.launch("*/*") }
+                RoundButton(Icons.External, "Adicionar por link", size = 56.dp) { sheets.show("Adicionar por link") { LinkSheet { app.act { load() } } } }
+                RoundButton(Icons.Search, "Buscar no YouTube", size = 56.dp) { sheets.show("Buscar no YouTube") { FindSheet { app.act { load() } } } }
             }
         }
         wide("transfers") { TransfersPanel() }
@@ -63,14 +64,15 @@ fun LibraryScreen() = Lit(Accent(130f)) {
                 if (all.size > 8) Field(search, "Buscar na biblioteca") { search = it }
             }
         }
-        val shown = all.filter { (kind == "all" || it.kind.equals(kind, true)) && it.name.contains(search.trim(), true) }
+        val shown = all.filter { (kind == "all" || it.kind.equals(kind, true)) && "${it.name} ${it.note.orEmpty()} ${it.tags.joinToString(" ")}".contains(search.trim(), true) }
         if (shown.isEmpty()) wide("none") { Empty(Icons.Inbox, "Nada aqui ainda", "Vídeos, fotos e áudios que você guarda aqui podem entrar em qualquer clipe, por você ou pelo Claude.") }
         items(shown, { it.id }) { m ->
             Row(
                 Modifier.fillMaxWidth().animateItem().pressable(label = m.name, sink = 0.98f) { sheets.show(m.kindName) { MediaSheet(m, { nav.navigate(it) }) { app.act { load() } } } }.glass().padding(14.dp),
                 Arrangement.spacedBy(14.dp), Alignment.CenterVertically,
             ) {
-                Gem(m.icon, 44.dp)
+                val picture = m.url?.takeIf { m.kind.equals("image", true) }?.let(api::absolute)
+                if (picture != null) coil3.compose.AsyncImage(picture, null, Modifier.size(52.dp).clip(Shapes.Inner), contentScale = androidx.compose.ui.layout.ContentScale.Crop) else Gem(m.icon, 44.dp)
                 Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
                     Text(m.name, style = Type.Subhead, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     when (m.status.lowercase()) {
@@ -89,9 +91,21 @@ private fun ColumnScope.MediaSheet(m: MediaItem, goTo: (String) -> Unit, onChang
     val app = LocalApp.current
     val api = LocalApi.current
     val sheets = LocalSheets.current
-    Text(m.name, Modifier.padding(horizontal = 4.dp), style = Type.Headline)
-    m.note?.takeIf { it.isNotBlank() }?.let { LongText(it) }
-    if (m.width != null && m.height != null) Text("${m.width}×${m.height}", Modifier.padding(horizontal = 4.dp), style = Type.Footnote, color = Ink.Tertiary)
+    val url = m.url?.let(api::absolute)
+    if (url != null) when (m.kind.lowercase()) {
+        "image" -> coil3.compose.AsyncImage(url, m.name, Modifier.fillMaxWidth().heightIn(max = 340.dp).clip(Shapes.Inner), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+        "video" -> { val player = rememberClipPlayer(remember(url) { Footage(url) }); PlayerPane(player, null, Modifier.fillMaxWidth().aspectRatio((player?.aspect ?: (16f / 9)).coerceIn(0.7f, 2.2f))) }
+        "audio" -> { val player = rememberClipPlayer(remember(url) { Footage(url) }); GlassButton(if (player?.playing == true) "Pausar" else "Ouvir", Modifier.fillMaxWidth(), icon = if (player?.playing == true) Icons.Pause else Icons.Play) { player?.toggle() } }
+    }
+    Text(listOfNotNull(if (m.width != null && m.height != null) "${m.width} × ${m.height}" else null, m.durationSec?.takeIf { it > 0 }?.let(::clock), m.sizeBytes.takeIf { it > 0 }?.let(::megabytes)).joinToString(" · "), Modifier.padding(horizontal = 4.dp), style = Type.Footnote, color = Ink.Tertiary)
+    if (m.status.equals("failed", true)) Status(m.error ?: "O arquivo não chegou.", Ink.Bad, lines = 6)
+    var name by remember { mutableStateOf(m.name) }
+    var note by remember { mutableStateOf(m.note.orEmpty()) }
+    Field(name, "Nome", keyboard = Sentences) { name = it.take(160) }
+    Field(note, "Para que serve", hint = "O Claude lê isto para saber quando usar", lines = 2, keyboard = Sentences) { note = it.take(1000) }
+    if (name.trim() != m.name || note.trim() != m.note.orEmpty()) GlassButton("Salvar", Modifier.fillMaxWidth(), Look.Solid, enabled = name.isNotBlank()) {
+        app.act("Salvo") { api.change("PATCH", "media/${m.id}", jsonOf("name" to name.trim(), "note" to note.trim())); sheets.hide(); onChange() }
+    }
     if (m.kind.equals("video", true) && m.status.equals("ready", true)) ActionRow(Icons.Wand, "Criar um projeto com este vídeo", "A IA procura os melhores momentos") {
         sheets.hide(); app.act("Projeto criado") { goTo("project/${api.projectFromMedia(m.id)}") }
     }
@@ -117,6 +131,7 @@ private fun ColumnScope.LinkSheet(onDone: () -> Unit) {
 private fun ColumnScope.FindSheet(onDone: () -> Unit) {
     val app = LocalApp.current
     val api = LocalApi.current
+    val links = androidx.compose.ui.platform.LocalUriHandler.current
     var words by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var found by remember { mutableStateOf<List<FoundVideo>?>(null) }
@@ -129,12 +144,15 @@ private fun ColumnScope.FindSheet(onDone: () -> Unit) {
     if (found?.isEmpty() == true) Text("Nada encontrado.", Modifier.padding(horizontal = 4.dp), color = Ink.Tertiary)
     found?.forEach { v ->
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).pressable(label = "Abrir ${v.title}", sink = 0.98f) { runCatching { links.openUri(v.url) } }) {
                 Text(v.title, style = Type.Subhead, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(v.channel, v.durationSec?.let(::clock), v.views?.let { "${compact(it)} views" }).joinToString(" · "), style = Type.Footnote, color = Ink.Tertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (v.url in added) Icon(Icons.Check, "Adicionado", Modifier.size(44.dp).padding(11.dp), Ink.Good)
-            else RoundButton(Icons.Plus, "Adicionar ${v.title}", size = 44.dp) { added = added + v.url; app.act("Baixando no servidor") { api.importMedia(v.url, false); onDone() } }
+            else RoundButton(Icons.Plus, "Adicionar ${v.title}", size = 44.dp) { 
+                added = added + v.url
+                app.act { app.attempt({ added = added - v.url; app.tell(it, bad = true) }) { api.importMedia(v.url, false); app.tell("Baixando no servidor"); onDone() } }
+            }
         }
     }
 }

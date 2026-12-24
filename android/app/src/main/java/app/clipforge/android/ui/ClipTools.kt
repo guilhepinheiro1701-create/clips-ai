@@ -114,8 +114,8 @@ private fun ColumnScope.ClipTextSheet(clip: Clip, onClip: (Clip) -> Unit) {
     var tries by remember { mutableIntStateOf(1) }
     var busy by remember { mutableStateOf<String?>(null) }
     Field(title, "Título", keyboard = Capital) { title = it.take(200) }
-    Field(description, "Descrição", lines = 3, keyboard = Capital) { description = it.take(2000) }
-    Field(hook, "Gancho", lines = 2, keyboard = Capital) { hook = it.take(300) }
+    Field(description, "Descrição", lines = 3, keyboard = Capital) { description = it.take(3000) }
+    Field(hook, "Gancho", lines = 2, keyboard = Capital) { hook = it.take(500) }
     Field(tags, "Hashtags", hint = "#futebol #shorts") { tags = it }
     GlassButton("Reescrever com a IA", Modifier.fillMaxWidth(), icon = Icons.Wand, enabled = busy == null, busy = busy == "ai") {
         busy = "ai"
@@ -151,8 +151,7 @@ fun SheetHost.projectMenu(app: AppModel, api: Api, project: Project, job: Job?, 
             GlassButton("Salvar", Modifier.fillMaxWidth(), Look.Solid, enabled = name.isNotBlank()) { hide(); app.act("Salvo") { api.renameProject(project.id, name.trim()); reload() } }
         }
     }
-    ActionRow(Icons.Scissors, "Criar um clipe", "Escolha o começo e o fim no vídeo") { show("Novo clipe") { NewClipSheet(project, goTo) } }
-    ActionRow(Icons.Wand, "Transcrição, resumo e montagem", "A página completa do projeto") { hide(); goTo(studioRoute("/projects/${project.id}", project.name)) }
+    ActionRow(Icons.Scissors, "Criar um clipe", "Escolha o começo e o fim no vídeo") { show("Novo clipe") { NewClipSheet(project, goTo = goTo) } }
     when {
         running -> ActionRow(Icons.Close, "Cancelar a análise", color = Ink.Warn) { hide(); app.act("Cancelado") { api.cancelJob(job!!.id); reload() } }
         project.status == "FAILED" && job != null -> ActionRow(Icons.Retry, "Tentar de novo", "Continua de onde parou") { hide(); app.act("Tentando de novo") { api.retryJob(job.id); reload() } }
@@ -168,12 +167,12 @@ fun SheetHost.projectMenu(app: AppModel, api: Api, project: Project, job: Job?, 
 }
 
 @Composable
-private fun ColumnScope.NewClipSheet(project: Project, goTo: (String) -> Unit) {
+internal fun ColumnScope.NewClipSheet(project: Project, at: Double? = null, goTo: (String) -> Unit) {
     val app = LocalApp.current
     val api = LocalApi.current
     val sheets = LocalSheets.current
-    var from by remember { mutableStateOf("") }
-    var to by remember { mutableStateOf("") }
+    var from by remember { mutableStateOf(at?.let(::clock).orEmpty()) }
+    var to by remember { mutableStateOf(at?.let { clock(minOf(it + 45, project.video?.durationSec?.takeIf { d -> d > 0 } ?: Double.MAX_VALUE)) }.orEmpty()) }
     var title by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val start = seconds(from)

@@ -5,6 +5,7 @@
  * denormalised shape. Defining the Prisma `select` and the mapper together
  * keeps the API responses consistent and avoids over-fetching.
  */
+import { inPortuguese } from '@/lib/errors-pt';
 import 'server-only';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
@@ -53,7 +54,7 @@ export function toProjectCard(row: ProjectCardRow) {
     name: row.name,
     description: row.description,
     status: row.status,
-    errorMessage: row.errorMessage,
+    errorMessage: inPortuguese(row.errorMessage),
     options: row.options,
     demoMode: row.demoMode,
     createdAt: row.createdAt,
@@ -71,7 +72,7 @@ export function toProjectCard(row: ProjectCardRow) {
           posterKey: row.video.posterKey,
           sizeBytes: Number(row.video.sizeBytes),
           source: row.video.source,
-          errorMessage: row.video.errorMessage,
+          errorMessage: inPortuguese(row.video.errorMessage),
         }
       : null,
     job,

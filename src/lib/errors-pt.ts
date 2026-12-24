@@ -249,6 +249,28 @@ const SAME: Record<string, string> = {
   'The request had no body.': 'O envio veio vazio.',
   'That file is not a recognised video container. Upload an MP4, MOV, MKV, WebM or AVI file.': 'Esse arquivo não é um vídeo reconhecido. Envie MP4, MOV, MKV, WebM ou AVI.',
   'The file is larger than the upload limit.': 'O arquivo passa do limite de envio.',
+  // The server's own needs
+  'Say how much to extend the clip by.': 'Diga quanto o clipe deve crescer.',
+  'ffmpeg is required to capture a frame.': 'O servidor está sem o ffmpeg, que captura o quadro.',
+  'The exported file is no longer in storage.': 'O arquivo exportado não está mais no servidor. Renderize de novo.',
+  'Give a url or base64 data.': 'Mande um link ou um arquivo.',
+  'ffmpeg is not installed on the server.': 'O servidor está sem o ffmpeg.',
+  'ffmpeg is not installed, so clips cannot be rendered.': 'O servidor está sem o ffmpeg, então não dá para renderizar.',
+  'ffmpeg is not installed, so the video cannot be validated.': 'O servidor está sem o ffmpeg, então não dá para conferir o vídeo.',
+  'ffmpeg is not installed, so videos cannot be processed.': 'O servidor está sem o ffmpeg, então não dá para analisar vídeos.',
+  'ffmpeg is required to detect the subject.': 'O servidor está sem o ffmpeg, que acha o assunto do vídeo.',
+  'Check that the VOD still exists and is public, then paste its link again.': 'Confira se a live ainda existe e é pública e cole o link de novo.',
+  'Check the VOD is public and still available, and that yt-dlp is up to date (pip install -U yt-dlp).': 'Confira se a live é pública e ainda está no ar.',
+  'Try Shorts mode, which looks for single moments.': 'Tente o modo de clipes curtos, que procura momentos soltos.',
+  'Try a longer VOD, or one with an active chat.': 'Tente uma live mais longa ou com o chat ativo.',
+  'Enter a valid URL.': 'Digite um link válido.',
+  'Only http and https URLs are supported.': 'O link precisa começar com http ou https.',
+  'Use at least 8 non-space characters.': 'Use pelo menos 8 caracteres que não sejam espaço.',
+  'The post\'s account is no longer connected.': 'A conta deste post não está mais conectada.',
+  'Choose at least one ready video or picture.': 'Escolha pelo menos um vídeo ou foto que já esteja pronto.',
+  'end must be after start.': 'O fim precisa vir depois do começo.',
+  '"to" must be after "from".': 'O fim precisa vir depois do começo.',
+  'Viewx did not accept that session.': 'A Viewx não aceitou essa sessão. Entre de novo.',
 };
 
 /** What was not found, with its article. */
@@ -319,6 +341,9 @@ const SHAPED: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Could not reach ntfy: (.*)$/s, (m) => `O ntfy não respondeu: ${m[1]}`],
   [/^Ollama has no model "(.+)"\.$/, (m) => `O Ollama não tem o modelo "${m[1]}".`],
   [/^Add an API key for (.+) first\.$/, (m) => `Primeiro adicione a chave de API do ${m[1]}.`],
+  [/^Every clip needs a (\S+) render; (.*) ha(?:s|ve) none\.$/s, (m) => `Todos os clipes precisam de um render em ${m[1]}. Falta: ${m[2]}.`],
+  [/^"(.+)" no longer has a (\S+) render\.$/s, (m) => `"${m[1]}" não tem mais o render em ${m[2]}.`],
+  [/^(\w+) gives apps no way to read comments\.$/, (m) => `O ${m[1]} não deixa apps lerem comentários.`],
 ];
 
 export function inPortuguese(message: string): string;

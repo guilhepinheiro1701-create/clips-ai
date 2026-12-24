@@ -18,6 +18,12 @@ export function readVodState(json: unknown): VodState | null {
     chart: s.chart ?? null,
     moments: Array.isArray(s.moments) ? s.moments : [],
     sections: Array.isArray(s.sections) ? s.sections : [],
+    // Written after the first scan. Left out, an added piece forgets the quality
+    // of the others and the map of the live never shows.
+    ...(Array.isArray(s.viewerClips) ? { viewerClips: s.viewerClips } : {}),
+    ...(s.quality ? { quality: s.quality } : {}),
+    ...(s.watch ? { watch: s.watch } : {}),
+    ...(Array.isArray(s.activities) ? { activities: s.activities } : {}),
   };
 }
 

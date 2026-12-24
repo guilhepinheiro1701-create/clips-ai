@@ -37,7 +37,7 @@ android {
             if (!project.hasProperty("screens")) { it.exclude("**/PagesTest*"); it.exclude("**/NotifierTest*"); it.exclude("**/DeckTest*"); it.exclude("**/WritingTest*") }
             // The app's calls against a running ClipForge (ServerTest): -Pserver=http://127.0.0.1:3000
             if (project.hasProperty("server")) it.systemProperty("server", project.property("server")!!) else { it.exclude("**/ServerTest*"); it.exclude("**/LivePagesTest*") }
-            if (project.hasProperty("clip")) it.systemProperty("clip", project.property("clip")!!)
+            for (key in listOf("clip", "page")) if (project.hasProperty(key)) it.systemProperty(key, project.property(key)!!)
             it.systemProperty("screens.dir", rootProject.file("build/screens").absolutePath)
             // Where Robolectric downloads its Android jars, when Maven Central is out of reach: -ProbolectricRepo=<url>
             project.findProperty("robolectricRepo")?.let { url -> it.systemProperty("robolectric.dependency.repo.url", url.toString()) }

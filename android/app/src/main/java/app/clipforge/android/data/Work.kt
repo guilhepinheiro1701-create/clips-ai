@@ -149,7 +149,7 @@ sealed interface Source {
 }
 
 /** Create a project, bring its video in and start the analysis: the site's "New project", in the background. */
-fun startProject(context: Context, api: Api, name: String, source: Source, options: JsonObject, brandKitId: String?) {
+fun startProject(context: Context, api: Api, name: String, source: Source, options: JsonObject, brandKitId: String?, description: String = "") {
     val app = context.applicationContext
     val given = name.trim()
     val label = given.ifEmpty { (source as? Source.FromFile)?.file?.name?.substringBeforeLast('.') ?: "Vídeo importado" }.take(120)
@@ -158,6 +158,7 @@ fun startProject(context: Context, api: Api, name: String, source: Source, optio
             put("name", label)
             put("options", options)
             brandKitId?.let { put("brandKitId", it) }
+            if (description.isNotBlank()) put("description", description.trim())
         })
         try {
             when (source) {

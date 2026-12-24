@@ -78,13 +78,14 @@ fun PostScreen(clipId: String?, on: String?, o: Overview) = Lit(Accent(30f)) {
 @Composable
 internal fun PostPicker(clips: List<Clip>?, o: Overview, problem: String?, retry: () -> Unit, onPick: (String) -> Unit) {
     val nav = LocalNav.current
+    val sheets = LocalSheets.current
     var words by rememberSaveable { mutableStateOf("") }
     LazyVerticalGrid(
         GridCells.Adaptive(if (isWide()) 124.dp else 104.dp), Modifier.fillMaxSize().fadeTop(statusBarHeight()), contentPadding = screenPadding(32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         fun wide(key: String, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
-        wide("head") { PageTitle("Postar", { RoundButton(Icons.FastForward, "Modos de postagem") { nav.navigate("modes") } }) { nav.back() } }
+        wide("head") { PageTitle("Postar", { RoundButton(Icons.Mine, "Canais e seus @") { sheets.show("Canais e seus @") { HandlesSheet() } }; RoundButton(Icons.FastForward, "Modos de postagem") { nav.navigate("modes") } }) { nav.back() } }
         if (clips == null) { wide("load") { Loading(problem, retry = retry) }; return@LazyVerticalGrid }
         if (o.accounts.isEmpty()) wide("accounts") {
             Panel("Nenhuma conta conectada") {
@@ -125,7 +126,7 @@ internal fun PostComposer(clip: Clip, on: LocalDateTime?, o: Overview, onSwap: (
     val taken = o.posts.orEmpty().filter { it.clipId == clip.id && it.isLive }.associateBy { it.platform }
     var title by rememberSaveable { mutableStateOf(clip.title.take(100)) }
     var caption by rememberSaveable { mutableStateOf(clip.description.ifBlank { clip.hook }) }
-    var tags by rememberSaveable { mutableStateOf(clip.hashtags.joinToString(" ") { "#${it.trimStart('#')}" }) }
+    var tags by rememberSaveable { mutableStateOf(ArrayList(clip.hashtags.map { it.trimStart('#') })) }
     var drafts by remember { mutableStateOf(PLATFORMS.associateWith { NetworkDraft(privacy = if (it == "youtube") "public" else null) }) }
     LaunchedEffect(o.accounts) { drafts = drafts.mapValues { (p, d) -> if (d.accountId.isEmpty()) d.copy(accountId = o.accounts.find { it.platform == p }?.id.orEmpty()) else d } }
     var later by rememberSaveable { mutableStateOf(on != null) }
@@ -138,13 +139,17 @@ internal fun PostComposer(clip: Clip, on: LocalDateTime?, o: Overview, onSwap: (
 
     val at = if (later) day.atTime(time).atZone(ZoneId.systemDefault()).toInstant() else null
     val chosen = PLATFORMS.filter { drafts.getValue(it).let { d -> d.on && d.accountId.isNotEmpty() } && it !in taken }
-    val missing = postMissing(chosen, drafts, title, at, Instant.now())
+    /** What goes out on [p], as the server puts it together. */
+    fun words(p: String) = drafts.getValue(p).let { d -> Draft(d.title.takeIf { d.own && it.isNotBlank() } ?: title, d.caption.takeIf { d.own && it.isNotBlank() } ?: caption, tags) }
+    val missing = postMissing(chosen, drafts, title, at, Instant.now()) ?: "Confira o texto".takeIf { chosen.any { p -> faults(p, words(p)).any { it.stops } } }
+    // The suggestions come from one network: the first the post goes to.
+    val from = chosen.firstOrNull() ?: "youtube"
     fun send() {
         busy = true
         player?.exo?.pause()
         app.act(if (at != null) "Agendado para ${at.dayAndTime()}" else "Postando") {
             try {
-                api.createPosts(PostsBody(clip.id, postTargets(chosen, drafts, title, caption, parseTags(tags)), at?.toString()))
+                api.createPosts(PostsBody(clip.id, postTargets(chosen, drafts, title, caption, tags), at?.toString()))
                 drafts = drafts.mapValues { it.value.copy(on = false) }
             } finally { busy = false }
         }
@@ -165,11 +170,11 @@ internal fun PostComposer(clip: Clip, on: LocalDateTime?, o: Overview, onSwap: (
             }
             Panel("Texto") {
                 Field(title, "Título no YouTube", keyboard = Sentences) { title = it.take(100) }
-                Field(caption, "Legenda", lines = 4, keyboard = Sentences) { caption = it.take(2000) }
-                Field(tags, "Hashtags", hint = "#shorts #lumo", keyboard = Exact) { tags = it }
+                CaptionField(from, caption, "Legenda", hint = "Digite # ou @ para ver sugestões") { caption = it.take(captionLimit(from)) }
+                TagsField(from, tags) { tags = ArrayList(it.take(30)) }
             }
             Panel("Redes") {
-                PLATFORMS.forEach { p -> NetworkPart(p, drafts.getValue(p), o.accounts.filter { it.platform == p }, taken[p], title, caption) { drafts = drafts + (p to it) } }
+                PLATFORMS.forEach { p -> NetworkPart(p, drafts.getValue(p), o.accounts.filter { it.platform == p }, taken[p], title, caption, words(p)) { drafts = drafts + (p to it) } }
             }
             Panel("Quando") {
                 Segments(listOf(false to "Agora", true to "Agendar"), later) { later = it }
@@ -193,7 +198,7 @@ internal fun PostComposer(clip: Clip, on: LocalDateTime?, o: Overview, onSwap: (
 }
 
 @Composable
-private fun NetworkPart(p: String, d: NetworkDraft, accounts: List<Account>, already: Post?, title: String, caption: String, onChange: (NetworkDraft) -> Unit) = Lit(channelAccent(p)) {
+private fun NetworkPart(p: String, d: NetworkDraft, accounts: List<Account>, already: Post?, title: String, caption: String, words: Draft, onChange: (NetworkDraft) -> Unit) = Lit(channelAccent(p)) {
     val nav = LocalNav.current
     val links = LocalUriHandler.current
     val account = accounts.find { it.id == d.accountId } ?: accounts.firstOrNull()
@@ -223,8 +228,10 @@ private fun NetworkPart(p: String, d: NetworkDraft, accounts: List<Account>, alr
                 Toggle("Texto só desta rede", d.own) { onChange(d.copy(own = it)) }
                 if (d.own) {
                     if (p == "youtube") Field(d.title, "Título só do YouTube", hint = title, keyboard = Sentences) { onChange(d.copy(title = it.take(100))) }
-                    Field(d.caption, "Legenda só do ${platformName(p)}", hint = caption.take(80), lines = 3, keyboard = Sentences) { onChange(d.copy(caption = it.take(2000))) }
+                    CaptionField(p, d.caption, "Legenda só do ${platformName(p)}", lines = 3, hint = caption.take(80)) { onChange(d.copy(caption = it.take(captionLimit(p)))) }
                 }
+                // An empty YouTube title already has its own message on the button.
+                Faults(faults(p, words).filterNot { p == "youtube" && words.title.isBlank() && it.stops })
             }
         }
     }

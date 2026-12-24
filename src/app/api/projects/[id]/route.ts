@@ -13,6 +13,9 @@ import { JobStatus } from '@prisma/client';
 import { parseStoredBrief } from '@/ai/brief';
 import { readVodState } from '@/vod/state';
 import { toStreamDto } from '@/vod/dto';
+import { toVodTime } from '@/vod/clock';
+import { MOMENT_KINDS } from '@/ai/moment-kinds';
+import { KIND_WORDS, languageWord, reasonWord } from '@/lib/words';
 
 export const runtime = 'nodejs';
 
@@ -42,13 +45,25 @@ export const GET = route<{ id: string }>(async ({ user, params }) => {
     prisma.video.findUnique({ where: { projectId: params.id }, select: { vod: true, brief: true } }),
   ]);
   const vodState = readVodState(vod?.vod);
+  const stream = vodState ? toStreamDto(vodState) : null;
 
   return json({
     project: toProjectCard(project),
     clips: clips.map(toClipDto),
-    transcript,
-    stream: vodState ? toStreamDto(vodState) : null,
+    transcript: transcript && { ...transcript, languageLabel: languageWord(transcript.language) },
+    stream: stream && {
+      ...stream,
+      moments: stream.moments.map((m) => ({ ...m, why: m.reasons.map(reasonWord) })),
+      /** Where each clip sits in the broadcast, numbered in ranking order. */
+      clips: clips.flatMap((c, i) => {
+        const vodStart = toVodTime(stream.sections, c.start);
+        if (vodStart === null) return [];
+        return [{ id: c.id, index: i + 1, title: c.title, vodStart, vodEnd: toVodTime(stream.sections, c.end) ?? vodStart + (c.end - c.start) }];
+      }),
+    },
     brief: parseStoredBrief(vod?.brief),
+    /** The kinds of moment the AI looks for, in the owner's words, for clients without this app's code. */
+    kinds: MOMENT_KINDS.map((key) => ({ key, ...KIND_WORDS[key] })),
   });
 });
 

@@ -37,7 +37,7 @@ class LivePagesTest {
 
     private fun shoot(name: String, vararg taps: String, content: @Composable () -> Unit) {
         val app = AppModel(RuntimeEnvironment.getApplication() as Application)
-        val o = runBlocking { Overview(null, emptyList(), emptyList(), api.projects().items, api.clips(false, "recent", 1).items) }
+        val o = runBlocking { Overview(null, api.review(), emptyList(), api.projects().items, api.clips(false, "recent", 1).items) }
         this.o = o
         compose.setContent {
             val sheets = remember { SheetHost() }
@@ -49,10 +49,10 @@ class LivePagesTest {
                 ) { Box(Modifier.fillMaxSize()) { Wallpaper(); content(); SheetLayer(sheets, haze) } }
             }
         }
-        settle()
+        settle(2500)
         taps.forEach { t ->
             repeat(20) { if (compose.onAllNodesWithText(t).fetchSemanticsNodes().isEmpty()) settle(500) }
-            compose.onAllNodesWithText(t).onFirst().run { runCatching { performScrollTo() }; performClick() }; settle(900)
+            compose.onAllNodesWithText(t).onFirst().run { runCatching { performScrollTo() }; performClick() }; settle(2200)
         }
         save(name)
     }
@@ -125,6 +125,20 @@ class LivePagesTest {
         settle(2500)
         save("editor-works")
     }
+
+    /** The project `-Ppage=` names: its live, order, transcript and brief. */
+    private val project get() = System.getProperty("page").orEmpty().ifEmpty { runBlocking { api.projects().items.first().id } }
+    @Test @Config(qualifiers = "w384dp-h2600dp-xhdpi") fun project() = shoot("project") { ProjectScreen(project) }
+    @Test @Config(qualifiers = "w384dp-h2600dp-xhdpi") fun projectSaid() = shoot("project-said", "Transcrição") { ProjectScreen(project) }
+    @Test @Config(qualifiers = "w384dp-h2600dp-xhdpi") fun projectBrief() = shoot("project-brief", "Resumo") { ProjectScreen(project) }
+
+    @Test @Config(qualifiers = "w384dp-h2600dp-xhdpi") fun projectJoin() = shoot("project-join", "Juntar clipes") { ProjectScreen(project) }
+    @Test @Config(qualifiers = "w384dp-h2600dp-xhdpi") fun extrasCreate() = shoot("extras-create", "Mais opções") { NewProjectScreen() }
+    @Test @Config(qualifiers = "w384dp-h1000dp-xhdpi") fun extrasLibrary() = shoot("extras-library", "Foto") { LibraryScreen() }
+    @Test @Config(qualifiers = "w384dp-h1000dp-xhdpi") fun extrasReview() = shoot("extras-review") { ReviewScreen(o) }
+    @Test @Config(qualifiers = "w384dp-h2600dp-xhdpi") fun extrasWords() = shoot("extras-words", "Editar") { ReviewFlow(o.review!!.first().id, o) }
+    @Test @Config(qualifiers = "w832dp-h384dp-land-xhdpi") fun extrasDesk() = shoot("extras-desk") { ReviewFlow(o.review!!.first().id, o) }
+    @Test @Config(qualifiers = "w384dp-h1000dp-xhdpi") fun extrasHandles() = shoot("extras-handles") { val s = LocalSheets.current; androidx.compose.runtime.LaunchedEffect(Unit) { s.show("Canais e seus @") { HandlesSheet() } } }
 
     private fun preset() = runBlocking {
         val list = api.read("learning").list("profiles")

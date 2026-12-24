@@ -99,7 +99,8 @@ class NotesTest {
     @Test fun `pages of the site open where the app has a screen for them`() {
         assertEquals("clip/abc", routeFor("/clips/abc"))
         assertEquals("review", routeFor("/review?item=1"))
-        assertEquals("studio?path=%2Ftemplates&title=", routeFor("/templates"))
+        assertEquals("styles", routeFor("/templates"))
+        assertEquals("home", routeFor("/something-new"))
         assertEquals("https://youtu.be/x", firstLink("Olha isso https://youtu.be/x."))
     }
 }

@@ -10,6 +10,8 @@
  * button, approves the item for Claude to schedule ("Aprovar"), or tells
  * Claude in chat to post.
  */
+import { campaignByName } from '@/features/plan/plan-posts';
+import { kindLabel } from '@/lib/words';
 import 'server-only';
 import { notificationService } from '@/services/notifications';
 import { prisma } from '@/lib/db';
@@ -65,7 +67,7 @@ function cleanText(t: Partial<PlatformText> | undefined): PlatformText | undefin
   if (!t) return undefined;
   return {
     title: String(t.title ?? '').slice(0, 100),
-    caption: String(t.caption ?? '').slice(0, 2200),
+    caption: String(t.caption ?? '').slice(0, 5000),
     hashtags: (Array.isArray(t.hashtags) ? t.hashtags : []).map((h) => String(h).trim().replace(/^#+/, '')).filter(Boolean).slice(0, 30),
     ...(t.privacy ? { privacy: String(t.privacy) } : {}),
     ...(t.categoryId ? { categoryId: String(t.categoryId) } : {}),
@@ -80,6 +82,11 @@ function mergeTexts(old: ReviewTexts | null, change: ReviewTexts | undefined): R
     if (t) out[p] = t;
   }
   return out;
+}
+
+function campaignOf(projectName: string) {
+  const c = campaignByName(projectName);
+  return c && { name: c.name, hashtag: c.hashtag, mentions: c.mentions };
 }
 
 function itemDto(row: ItemRow, posts: PostDto[], lightKey: string | null = null) {
@@ -100,6 +107,9 @@ function itemDto(row: ItemRow, posts: PostDto[], lightKey: string | null = null)
       projectName: row.clip.project.name,
       thumbnailKey: row.clip.thumbnailKey,
       momentKind: row.clip.momentKind,
+      momentLabel: row.clip.momentKind ? kindLabel(row.clip.momentKind) : null,
+      /** The championship this project cuts for: its hashtag and mentions are offered while writing the post. */
+      campaign: campaignOf(row.clip.project.name),
       score: row.clip.score?.total ?? null,
     },
     /** `lightKey`: a small copy for watching on the phone (services/review-copy.ts), once it is made. */

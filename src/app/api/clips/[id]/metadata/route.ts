@@ -5,6 +5,7 @@
  * generator otherwise — so the "Regenerate" button always does something real,
  * and the response says which engine produced the result.
  */
+import { logInPortuguese } from '@/lib/log-pt';
 import { prisma } from '@/lib/db';
 import { json, parseBody, route } from '@/lib/api';
 import { regenerateMetadataSchema } from '@/lib/validation';
@@ -73,6 +74,6 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
   return json({
     clip: toClipDto(updated),
     provider: degraded ? fallback.id : provider.id,
-    degraded,
+    degraded: degraded && logInPortuguese(degraded),
   });
 }, { rateLimit: 'ai' });

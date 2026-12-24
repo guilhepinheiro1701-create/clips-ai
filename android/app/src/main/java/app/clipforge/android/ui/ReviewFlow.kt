@@ -64,6 +64,17 @@ internal class Decide(
 
     fun undo() = app.act("De volta à revisão") { keep(api.setReviewStatus(item.id, "pending")) }
 
+    /** Off the queue, or back on it. Nothing is deleted. */
+    fun archive() {
+        player?.exo?.pause()
+        val was = item.status
+        app.act {
+            keep(api.setReviewStatus(item.id, if (was == "archived") "pending" else "archived"))
+            app.tell(if (was == "archived") "De volta à revisão" else "Arquivado", action = "Desfazer") { app.act { keep(api.setReviewStatus(item.id, if (was == "archived") "archived" else "pending")) } }
+        }
+        if (was != "archived") next(Stamp("Arquivado", Ink.Secondary))
+    }
+
     fun requestFix() {
         player?.exo?.pause()
         app.act("Enviado ao Claude") { keep(api.requestFix(item.id)) }
@@ -188,6 +199,7 @@ private fun ReviewPage(d: Decide, accounts: List<Account>, place: String?, front
     DetailFrame(LocalAccent.current, {
         when {
             item.status == "fix_requested" -> WithClaude(Modifier.weight(1f))
+            item.status == "archived" -> GlassButton("Voltar para a revisão", Modifier.weight(1f), Look.Solid, Icons.Undo) { d.archive() }
             item.status == "approved" -> GlassButton("Escolher horário para postar", Modifier.weight(1f), Look.Solid, Icons.Clock, enabled = file != null) { d.schedule() }
             else -> {
                 if (item.openNotes.isNotEmpty()) GlassButton("Pedir ajustes", Modifier.weight(1f), Look.Solid, Icons.Wand) {
@@ -201,15 +213,16 @@ private fun ReviewPage(d: Decide, accounts: List<Account>, place: String?, front
         }
     }, corner = {
         if (place != null) Text(place, Modifier.floatingGlass(LocalBackdrop.current, Shapes.Pill).padding(horizontal = 16.dp, vertical = 14.dp), style = Type.Footnote)
-    }, light = front, media = { PlayerPane(d.player, item.clip.thumbnailKey, if (front) it.shared("review-${item.id}", Shapes.Pane) else it) }) {
+    }, light = front, media = { PlayerPane(d.player, item.clip.thumbnailKey, if (front) it.shared("review-${item.id}", Shapes.Pane) else it, item.marks) }) {
         val (word, color) = item.standing
-        Heading(item.clip.title.ifBlank { "Clipe sem título" }, item.clip.projectName) { Tag(word, color) }
+        Heading(item.clip.title.ifBlank { "Clipe sem título" }, item.facts) { Tag(word, color) }
         item.message?.takeIf { it.isNotBlank() }?.let { Panel("Do Claude") { LongText(it) } }
         NotesPanel(item, d.player, d.keep)
         TextsPanel(item, accounts, d.keep)
         PostsPanel(item.posts.values.filterNotNull())
         if (item.status == "pending" && item.openNotes.isEmpty() && file != null) GlassButton("Escolher o horário você mesmo", Modifier.fillMaxWidth(), icon = Icons.Clock) { d.schedule() }
         EditorButton(item, api, app)
+        if (item.status != "archived") GlassButton("Arquivar", Modifier.fillMaxWidth(), icon = Icons.Inbox) { d.archive() }
     }
 }
 
@@ -238,7 +251,7 @@ private fun QuickCard(d: Decide, place: String, more: Boolean) {
             Text(place, Modifier.glass(Shapes.Pill).padding(horizontal = 16.dp, vertical = 10.dp), style = Type.Footnote)
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), Alignment.Center) {
-            PlayerPane(d.player, item.clip.thumbnailKey, Modifier.fillMaxHeight().aspectRatio(9f / 16f, matchHeightConstraintsFirst = true))
+            PlayerPane(d.player, item.clip.thumbnailKey, Modifier.fillMaxHeight().aspectRatio(9f / 16f, matchHeightConstraintsFirst = true), item.marks)
             Decided(item, Modifier.align(Alignment.TopCenter).padding(top = 14.dp))
         }
         Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 12.dp), Arrangement.spacedBy(3.dp)) {
@@ -262,7 +275,7 @@ private fun QuickCard(d: Decide, place: String, more: Boolean) {
 }
 
 private val ReviewItem.facts
-    get() = listOfNotNull(clip.projectName.takeIf { it.isNotBlank() }, clock(clip.durationSec), openNotes.size.takeIf { it > 0 }?.let { count(it, "nota") }).joinToString(" · ")
+    get() = listOfNotNull(clip.momentLabel, clip.projectName.takeIf { it.isNotBlank() }, clock(clip.durationSec), clip.score?.let { "nota ${it.toInt()}" }, openNotes.size.takeIf { it > 0 }?.let { count(it, "nota") }).joinToString(" · ")
 
 @Composable
 private fun Decided(item: ReviewItem, modifier: Modifier) =
@@ -270,6 +283,7 @@ private fun Decided(item: ReviewItem, modifier: Modifier) =
         val (word, color) = when (item.status) {
             "approved" -> "Aprovado" to Ink.Good
             "fix_requested" -> "Enviado ao Claude" to Ink.Warn
+            "archived" -> "Arquivado" to Ink.Secondary
             else -> item.status to Ink.Secondary
         }
         Tag(word, color)
@@ -290,7 +304,7 @@ internal fun ReviewDesk(d: Decide, accounts: List<Account>, place: String, befor
     var here by rememberSaveable(item.id) { mutableStateOf(false) }
     Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(14.dp)) {
         Box(Modifier.fillMaxHeight(), Alignment.Center) {
-            PlayerPane(d.player, item.clip.thumbnailKey, Modifier.fillMaxHeight().aspectRatio(9f / 16f, matchHeightConstraintsFirst = true))
+            PlayerPane(d.player, item.clip.thumbnailKey, Modifier.fillMaxHeight().aspectRatio(9f / 16f, matchHeightConstraintsFirst = true), item.marks)
             Decided(item, Modifier.align(Alignment.TopCenter).padding(top = 10.dp))
         }
 
@@ -321,6 +335,7 @@ internal fun ReviewDesk(d: Decide, accounts: List<Account>, place: String, befor
 
         Column(Modifier.widthIn(min = 210.dp, max = 290.dp).fillMaxWidth(0.42f).fillMaxHeight(), Arrangement.spacedBy(8.dp)) {
             when {
+                item.status == "archived" -> GlassButton("Voltar para a revisão", Modifier.fillMaxWidth(), Look.Solid, Icons.Undo) { d.archive() }
                 item.status == "approved" -> {
                     GlassButton("Escolher horário", Modifier.fillMaxWidth(), Look.Solid, Icons.Clock, enabled = file != null) { d.schedule() }
                     GlassButton("Desfazer", Modifier.fillMaxWidth(), icon = Icons.Retry) { d.undo() }
@@ -333,6 +348,7 @@ internal fun ReviewDesk(d: Decide, accounts: List<Account>, place: String, befor
                 RoundButton(Icons.Back, "Clipe anterior", size = 46.dp, tint = if (before) Ink.Primary else Ink.Tertiary) { d.previous() }
                 RoundButton(Icons.Note, "Escrever uma nota", size = 46.dp, tint = LocalAccent.current.light, onClick = d::note)
                 RoundButton(Icons.Edit, "Abrir o clipe para editar", size = 46.dp) { nav.navigate("clip/${item.clip.id}") }
+                if (item.status != "archived") RoundButton(Icons.Inbox, "Arquivar", size = 46.dp, onClick = d::archive)
                 RoundButton(Icons.Forward, "Pular para o próximo", size = 46.dp, tint = if (more) Ink.Primary else Ink.Tertiary) { d.next() }
             }
             if (item.status == "pending") Column(Modifier.weight(1f).fillMaxWidth().glass().verticalScroll(rememberScrollState()).padding(12.dp), Arrangement.spacedBy(10.dp)) {

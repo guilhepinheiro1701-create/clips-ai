@@ -2,6 +2,7 @@
 package app.clipforge.android.data
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 @Serializable data class User(val id: String, val name: String = "")
 @Serializable data class Me(val user: User? = null)
@@ -18,20 +19,23 @@ import kotlinx.serialization.Serializable
 @Serializable data class Dashboard(val stats: Stats = Stats(), val activeJobs: List<ActiveJob> = emptyList())
 
 @Serializable data class Video(
-    val durationSec: Double = 0.0, val width: Int = 0, val height: Int = 0, val posterKey: String? = null, val source: String = "",
+    val durationSec: Double = 0.0, val width: Int = 0, val height: Int = 0, val posterKey: String? = null, val source: String = "", val status: String = "", val sizeBytes: Long = 0, val originalName: String = "",
 )
 @Serializable data class JobBrief(val id: String, val status: String = "", val stage: String = "", val progress: Double = 0.0, val errorMessage: String? = null)
 @Serializable data class Project(
     val id: String, val name: String = "", val status: String = "DRAFT", val errorMessage: String? = null, val createdAt: String = "",
-    val clipCount: Int = 0, val video: Video? = null, val job: JobBrief? = null,
+    val clipCount: Int = 0, val video: Video? = null, val job: JobBrief? = null, val description: String? = null,
 )
-@Serializable data class ProjectDetail(val project: Project, val clips: List<Clip> = emptyList())
+@Serializable data class ProjectDetail(
+    val project: Project, val clips: List<Clip> = emptyList(), val transcript: JsonObject? = null, val stream: JsonObject? = null, val brief: JsonObject? = null, val kinds: List<JsonObject> = emptyList(),
+)
 
 @Serializable data class JobStep(val key: String, val label: String = "", val status: String = "PENDING", val progress: Double = 0.0, val errorMessage: String? = null)
 @Serializable data class Job(
     val id: String, val status: String = "", val progress: Double = 0.0, val errorMessage: String? = null,
-    val steps: List<JobStep> = emptyList(), val elapsedSec: Long = 0,
+    val steps: List<JobStep> = emptyList(), val elapsedSec: Long = 0, val logs: List<JobLog> = emptyList(),
 )
+@Serializable data class JobLog(val id: String = "", val level: String = "", val message: String = "", val createdAt: String = "")
 @Serializable data class JobAnswer(val job: Job? = null)
 
 @Serializable data class Score(val total: Double = 0.0)
@@ -52,7 +56,7 @@ import kotlinx.serialization.Serializable
     val title: String = "", val description: String = "", val hook: String = "", val reason: String = "",
     val hashtags: List<String> = emptyList(), val thumbnailKey: String? = null, val favorite: Boolean = false,
     val errorMessage: String? = null, val createdAt: String = "", val score: Score? = null, val render: Render? = null,
-    val aspectRatio: String = "9:16", val thumbnailTime: Double? = null,
+    val aspectRatio: String = "9:16", val thumbnailTime: Double? = null, val momentKind: String? = null, val index: Int = 0,
 ) {
     /** Changed after its last render: the finished file shows the clip as it was. */
     val stale get() = render?.file != null && status == "READY"
@@ -76,6 +80,7 @@ fun platformName(id: String) = when (id.lowercase()) {
 @Serializable data class ReviewClip(
     val id: String, val title: String = "", val description: String = "", val hashtags: List<String> = emptyList(),
     val durationSec: Double = 0.0, val projectId: String = "", val projectName: String = "", val thumbnailKey: String? = null, val score: Double? = null,
+    val campaign: JsonObject? = null, val momentKind: String? = null, val momentLabel: String? = null,
 )
 @Serializable data class ReviewNote(
     val id: String, val atSec: Double? = null, val text: String = "", val status: String = "open", val resolution: String? = null,
@@ -86,6 +91,8 @@ fun platformName(id: String) = when (id.lowercase()) {
     val posts: Map<String, Post?> = emptyMap(), val updatedAt: String = "",
 ) {
     val openNotes get() = notes.filter { it.status == "open" }
+    /** The seconds the open notes point at. */
+    val marks get() = openNotes.mapNotNull { it.atSec }
 
     /** The text a post on [platform] would go out with (the server falls back the same way). */
     fun textFor(platform: String) = texts[platform]

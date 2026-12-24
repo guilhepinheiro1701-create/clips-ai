@@ -22,7 +22,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable data class MediaItem(
     val id: String, val kind: String = "", val status: String = "", val name: String = "", val note: String? = null, val durationSec: Double? = null,
-    val width: Int? = null, val height: Int? = null, val sizeBytes: Long = 0, val error: String? = null, val createdAt: String = "", val url: String? = null,
+    val width: Int? = null, val height: Int? = null, val sizeBytes: Long = 0, val error: String? = null, val createdAt: String = "", val url: String? = null, val tags: List<String> = emptyList(),
 )
 @Serializable data class MediaList(val media: List<MediaItem> = emptyList())
 @Serializable data class FoundVideo(
@@ -36,13 +36,13 @@ import kotlinx.serialization.Serializable
 )
 @Serializable data class Alerts(val items: List<Alert> = emptyList(), val unread: Int = 0)
 
-/** Where in the app a page of the site is. Pages the app has no screen for open in the full tools. */
+/** Where in the app a page of the site is; the start screen for one that has no screen of its own. */
 fun routeFor(href: String): String {
     val path = href.substringBefore('?').substringBefore('#').trimEnd('/')
     val part = path.removePrefix("/").split('/')
     val id = part.getOrNull(1)?.takeIf { it.isNotEmpty() }
     return when (part[0]) {
-        "clips" -> id?.let { "clip/$it" }
+        "clips" -> if (id == null) "clips?favorites=false" else "clip/$id"
         "projects" -> if (id == null) "projects" else if (id == "new") "new" else "project/$id"
         "review" -> "review"
         "post" -> "post"
@@ -58,13 +58,9 @@ fun routeFor(href: String): String {
         "settings" -> href.substringAfter('#', "").let { if (it.isEmpty()) "settings" else if (it == "modes") "modes" else "settings/$it" }
         "lumi" -> "lumi?chat=" + (Regex("[?&]chat=([a-z0-9]+)").find(href)?.groupValues?.get(1) ?: "")
         "favorites" -> "clips?favorites=true"
-        "dashboard", "" -> "home"
-        else -> null
-    } ?: studioRoute(href)
+        else -> "home"
+    }
 }
-
-/** The site itself, inside the app, at [path]. */
-fun studioRoute(path: String, title: String = "") = "studio?path=${java.net.URLEncoder.encode(path, "UTF-8")}&title=${java.net.URLEncoder.encode(title, "UTF-8").replace("+", "%20")}"
 
 /** The first web address in a shared text ("Olha isso https://youtu.be/x"). */
 fun firstLink(text: String): String? = Regex("https?://\\S+").find(text)?.value?.trimEnd('.', ',', ')', '"', '\'')

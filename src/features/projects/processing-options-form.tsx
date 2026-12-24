@@ -115,6 +115,7 @@ export function ProcessingOptionsForm({ value, onChange, disabled, vodMode = nul
         </Labelled>
         <Setting title="Legenda" detail="Queimada no vídeo. Dá para tirar em cada clipe."><Switch aria-label="Legenda" checked={value.captions ?? true} onCheckedChange={(v) => set('captions', v)} /></Setting>
         <Setting title="Zoom automático" detail="Aproxima nos picos: uma risada, um grito, uma frase forte."><Switch aria-label="Zoom automático" checked={value.autoZoom ?? true} onCheckedChange={(v) => set('autoZoom', v)} /></Setting>
+        <Setting title="Cortar pausas" detail="Tira os silêncios e os “éé” de cada clipe. Dá para desfazer no editor."><Switch aria-label="Cortar pausas" checked={value.cutPauses ?? true} onCheckedChange={(v) => set('cutPauses', v)} /></Setting>
         <Setting title="Título na tela" detail="O gancho do clipe aparece nos primeiros segundos."><Switch aria-label="Título na tela" checked={value.headline ?? false} onCheckedChange={(v) => set('headline', v)} /></Setting>
         <Setting title="Usar meu brand kit" detail="Suas cores, fontes e marca d’água."><Switch aria-label="Usar meu brand kit" checked={value.applyBrandKit} onCheckedChange={(v) => set('applyBrandKit', v)} /></Setting>
         {vodMode && (

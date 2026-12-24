@@ -27,6 +27,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import kotlinx.serialization.json.JsonObject
 
 private val Focus = listOf("auto" to "Automático", "podcast" to "Podcast", "gameplay" to "Gameplay", "vlog" to "Vlog", "interview" to "Entrevista", "education" to "Educação", "motivation" to "Motivação", "entertainment" to "Entretenimento", "product" to "Produto")
 
@@ -37,6 +39,7 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
     val nav = LocalNav.current
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val sheets = LocalSheets.current
     var link by rememberSaveable { mutableStateOf("") }
     var uri by rememberSaveable { mutableStateOf<String?>(null) }
     var fromFile by rememberSaveable { mutableStateOf(false) }
@@ -67,6 +70,12 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
     var presets by remember { mutableStateOf<List<CaptionPreset>>(emptyList()) }
     var lessons by remember { mutableStateOf<List<LearningPreset>>(emptyList()) }
     var kits by remember { mutableStateOf<List<BrandKit>>(emptyList()) }
+    var about by rememberSaveable { mutableStateOf("") }
+    var from by rememberSaveable { mutableStateOf("") }
+    var to by rememberSaveable { mutableStateOf("") }
+    var action by rememberSaveable { mutableStateOf<Double?>(null) }
+    var weights by remember { mutableStateOf(emptyMap<String, Double>()) }
+    var factors by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var asked by rememberSaveable { mutableStateOf(false) }
 
     // What another app shared.
@@ -84,7 +93,9 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
                 val c = async { api.captionPresets() }
                 val l = async { api.learningPresets() }
                 val k = async { api.brandKits() }
+                val f = async { api.read("settings").list("scoreFactors") }
                 if (!asked) d.await().let { language = it.defaultLanguage; aspect = it.defaultAspect; count = it.defaultClipCount; duration = it.defaultDuration; brand = it.autoApplyBrandKit; asked = true }
+                factors = f.await()
                 presets = c.await(); lessons = l.await(); kits = k.await()
             }
         }
@@ -100,6 +111,9 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
     val url = firstLink(link)
     val stream = !fromFile && url != null && isStream(url)
     val longVideos = stream && vod == "long"
+    val rangeStart = seconds(from)
+    val rangeEnd = seconds(to)
+    val rangeFits = (from.isBlank() || rangeStart != null) && (to.isBlank() || rangeEnd != null) && (rangeEnd == null || rangeEnd > (rangeStart ?: 0.0) + 5)
 
     Column(Modifier.fillMaxSize().imePadding().fadeTop(statusBarHeight()).verticalScroll(rememberScrollState()).padding(screenPadding(32.dp)), Arrangement.spacedBy(12.dp)) {
         PageTitle("Novo projeto") { nav.back() }
@@ -135,7 +149,15 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
             FieldLabel("Aprendizado")
             ChipRow { Chip("Nenhum", learning == null) { learning = null }; lessons.forEach { l -> Chip(l.name, learning == l.id) { learning = l.id } } }
         }
-        Field(instructions, "Instruções para a IA", hint = "Só os lances engraçados, comece no gancho", lines = 2, keyboard = KeyboardOptions(KeyboardCapitalization.Sentences)) { instructions = it.take(400) }
+        Field(instructions, "O que procurar, se quiser", hint = if (stream) "Os clutchs e toda vez que o chat enlouquece" else "As partes em que ele fala do pai", lines = 2, keyboard = KeyboardOptions(KeyboardCapitalization.Sentences)) { instructions = it.take(400) }
+
+        if (!stream) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                Field(from, "Só uma parte: de", Modifier.weight(1f), hint = "0:00") { from = it.take(9) }
+                Field(to, "até", Modifier.weight(1f), hint = "o fim") { to = it.take(9) }
+            }
+            if (!rangeFits) Text("Use minutos e segundos, como 1:30. O fim precisa vir pelo menos 5 segundos depois do começo.", Modifier.padding(horizontal = 16.dp), style = Type.Footnote, color = Ink.Warn)
+        }
 
         }; Group {
         GlassButton(if (more) "Menos opções" else "Mais opções", Modifier.fillMaxWidth(), icon = Icons.Settings) { more = !more }
@@ -155,16 +177,24 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
                 Toggle("Zoom automático", zoom) { zoom = it }
                 Toggle("Cortar pausas", pauses) { pauses = it }
                 Toggle("Gancho escrito no começo", headline) { headline = it }
-                Toggle("IA assiste ao vídeo", watch, "Olha as imagens, não só a fala") { watch = it }
+                if (stream) Toggle("IA assiste à live", watch, "Um modelo que enxerga percorre a live e marca o que vê na tela") { watch = it }
                 Toggle("Usar o Brand Kit", brand) { brand = it }
                 if (brand && kits.size > 1) ChipRow { kits.forEach { b -> Chip(b.name, (kit ?: kits.find { it.isDefault }?.id) == b.id) { kit = b.id } } }
             }
-            Field(vocabulary, "Nomes e gírias", hint = "Como escrever nomes que aparecem na fala") { vocabulary = it.take(400) }
+            Field(vocabulary, "Nomes e gírias", hint = "Gaules, CBLOL, Valorant") { vocabulary = it.take(400) }
+            Field(about, "Descrição do projeto", hint = "Algo que ajude a achar depois", lines = 2, keyboard = Sentences) { about = it.take(1000) }
+            if (!stream) Panel("Fala e ação") {
+                Toggle("Escolher o equilíbrio", action != null, when (val b = action) { null -> "Automático: jogo pende para ação, podcast para fala"; in 0.0..0.149 -> "Os clipes saem do que é dito"; in 0.55001..1.0 -> "Momento barulhento vira clipe mesmo sem fala"; else -> "Mais fala, com espaço para picos no áudio" }) { action = if (it) 0.35 else null }
+                action?.let { b -> Slide("Fala ou ação", b, 0.0..1.0, 0.05, format = { "${Math.round(it * 100)}% ação" }) { action = it } }
+            }
+            if (factors.isNotEmpty()) GlassButton(if (weights.isEmpty()) "Peso de cada critério na nota" else "Peso de cada critério, ${count(weights.size, "mudado")}", Modifier.fillMaxWidth(), icon = Icons.Chart) {
+                sheets.show("Peso na nota") { FactorsSheet(factors, weights) { weights = it } }
+            }
         }
 
         }; Group {
         val source = if (fromFile) file?.let { Source.FromFile(it) } else url?.let { Source.Link(it, if (stream) vod else null) }
-        GlassButton(if (source == null) (if (fromFile) "Escolha um vídeo" else "Cole um link") else "Criar e analisar", Modifier.fillMaxWidth().padding(top = 8.dp), Look.Solid, Icons.Wand, enabled = source != null) {
+        GlassButton(if (source == null) (if (fromFile) "Escolha um vídeo" else "Cole um link") else "Criar e analisar", Modifier.fillMaxWidth().padding(top = 8.dp), Look.Solid, Icons.Wand, enabled = source != null && (stream || rangeFits)) {
             startProject(context, api, name, source!!, buildJsonObject {
                 put("language", language); put("clipCount", count); put("durationPreset", duration); put("aspectRatio", aspect)
                 put("captionPreset", caption); put("intensity", intensity); put("focus", focus); put("applyBrandKit", brand)
@@ -173,7 +203,9 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
                 if (vocabulary.isNotBlank()) put("vocabulary", vocabulary.trim())
                 if (longVideos) put("longDurationPreset", long)
                 learning?.let { put("learningPreset", it) }
-            }, kit.takeIf { brand })
+                if (!stream) { rangeStart?.let { put("rangeStartSec", it) }; rangeEnd?.let { put("rangeEndSec", it) }; action?.let { put("speechActionBalance", it) } }
+                if (weights.isNotEmpty()) putJsonObject("weights") { factors.forEach { f -> val key = f.str("key")!!; put(key, weights[key] ?: f.num("weight") ?: 1.0) } }
+            }, kit.takeIf { brand }, about)
             app.tell("Começou. Você pode sair desta tela")
             nav.popBackStack()
             nav.navigate("projects") { launchSingleTop = true }
@@ -181,6 +213,19 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
         Text("O envio continua em segundo plano. Você acompanha em Projetos.", Modifier.padding(horizontal = 16.dp), style = Type.Footnote, color = Ink.Tertiary)
         } }
     }
+}
+
+@Composable
+private fun ColumnScope.FactorsSheet(factors: List<JsonObject>, first: Map<String, Double>, onChange: (Map<String, Double>) -> Unit) {
+    var now by remember { mutableStateOf(first) }
+    fun set(next: Map<String, Double>) { now = next; onChange(next) }
+    Say("O padrão serve para quase tudo. Zero ignora o critério.")
+    factors.forEach { f ->
+        val key = f.str("key").orEmpty()
+        val usual = f.num("weight") ?: 1.0
+        Slide(f.str("word").orEmpty(), now[key] ?: usual, 0.0..3.0, 0.1) { v -> set(if (kotlin.math.abs(v - usual) < 0.05) now - key else now + (key to v)) }
+    }
+    GlassButton("Voltar ao padrão", Modifier.fillMaxWidth(), icon = Icons.Retry, enabled = now.isNotEmpty()) { set(emptyMap()) }
 }
 
 fun megabytes(bytes: Long) = if (bytes >= 1L shl 30) "%.1f GB".format(bytes / (1L shl 30).toDouble()) else "%.0f MB".format((bytes / (1L shl 20).toDouble()).coerceAtLeast(1.0))

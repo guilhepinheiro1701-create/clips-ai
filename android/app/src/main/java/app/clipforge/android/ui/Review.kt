@@ -36,9 +36,16 @@ val ReviewItem.needsOwner get() = status == "pending"
 @Composable
 fun ReviewScreen(o: Overview) {
     val app = LocalApp.current
+    val api = LocalApi.current
     val nav = LocalNav.current
+    val sheets = LocalSheets.current
     val filter = app.reviewFilter
-    val items = o.review.orEmpty()
+    var archived by remember { mutableStateOf<List<ReviewItem>?>(null) }
+    var find by remember { mutableStateOf(ReviewFind()) }
+    val open = o.review.orEmpty()
+    // What was archived stays off the overview: read when it is asked for.
+    LaunchedEffect(filter, open) { if (filter == "archived") app.attempt { archived = api.archived() } }
+    val items = open + archived.orEmpty().filter { a -> open.none { it.id == a.id } }
     LazyVerticalGrid(
         GridCells.Adaptive(if (isWide()) 124.dp else 156.dp), Modifier.fillMaxSize().fadeTop(statusBarHeight()), contentPadding = screenPadding(),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(18.dp),
@@ -51,30 +58,76 @@ fun ReviewScreen(o: Overview) {
                 val ready = items.count { it.needsOwner && it.render?.file != null }
                 val start = { app.quickPrivacy = null; nav.navigate("quick-review") }
                 val parts: @Composable (Modifier) -> Unit = { Segments(
-                    listOf("pending" to label("Para revisar", "pending"), "fix_requested" to label("Ajustando", "fix_requested"), "approved" to label("Aprovados", "approved")),
+                    listOf("pending" to label("Para revisar", "pending"), "fix_requested" to label("Ajustando", "fix_requested"), "approved" to label("Aprovados", "approved"), "archived" to "Arquivo"),
                     filter, it,
                 ) { app.reviewFilter = it } }
+                val sift: @Composable () -> Unit = { RoundButton(Icons.Search, "Buscar e filtrar", tint = if (find == ReviewFind()) Ink.Primary else LocalAccent.current.light) { sheets.show("Buscar e filtrar") { FindSheet(find, items) { find = it } } } }
                 if (wide) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     Text("Revisão", Modifier.semantics { heading() }, style = Type.Title)
                     parts(Modifier.weight(1f))
+                    sift()
                     if (ready > 0) GlassButton("Revisar · $ready", look = Look.Solid, icon = Icons.Play, onClick = start)
                 } else {
                     parts(Modifier)
-                    if (filter == "pending" && ready > 0) GlassButton("Revisão rápida · $ready", Modifier.fillMaxWidth().padding(top = 12.dp), Look.Solid, Icons.Play, onClick = start)
+                    if (items.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(10.dp, Alignment.End), Alignment.CenterVertically) {
+                        if (filter == "pending" && ready > 0) GlassButton("Revisão rápida · $ready", Modifier.weight(1f), Look.Solid, Icons.Play, onClick = start)
+                        sift()
+                    }
                 }
             }
         }
-        val shown = items.filter { it.status == filter }
+        val shown = find.sift(items.filter { it.status == filter })
         if (o.review == null) item("load", { GridItemSpan(maxLineSpan) }) { Loading(o.problem) { app.act { app.refresh() } } }
+        else if (filter == "archived" && archived == null) item("load-archived", { GridItemSpan(maxLineSpan) }) { Loading(null) {} }
+        else if (shown.isEmpty() && find != ReviewFind()) item("none-found", { GridItemSpan(maxLineSpan) }) {
+            Empty(Icons.Search, "Nenhum clipe assim", "Mude a busca ou os filtros para ver outros.") { GlassButton("Limpar filtros") { find = ReviewFind() } }
+        }
         else if (shown.isEmpty()) item("none-$filter", { GridItemSpan(maxLineSpan) }) {
             when (filter) {
                 "pending" -> Empty(Icons.Check, "Tudo em dia", "Quando o Claude termina uma edição, ela chega aqui para você assistir.")
+                "archived" -> Empty(Icons.Inbox, "Arquivo vazio", "Os clipes que você arquiva saem da fila e ficam aqui.")
                 "fix_requested" -> Empty(Icons.Wand, "Nada em ajuste", "Os clipes que você devolve com notas esperam aqui até o Claude ajustar.")
                 else -> Empty(Icons.Send, "Nada aprovado ainda", "Os clipes que você aprova esperam aqui até serem postados.")
             }
         }
         items(shown, { it.id }) { item -> ReviewCard(item) { nav.navigate("review/${item.id}") } }
     }
+}
+
+/** Which clips of the queue to show, and in what order. */
+internal data class ReviewFind(val words: String = "", val project: String? = null, val network: String? = null, val posted: Boolean = false, val days: Int = 0, val sort: String = "queue") {
+    fun sift(items: List<ReviewItem>): List<ReviewItem> {
+        val since = if (days > 0) java.time.Instant.now().minusSeconds(days * 86_400L) else null
+        val kept = items.filter { i ->
+            (project == null || i.clip.projectId == project) && (network == null || (i.posts[network]?.isLive == true) == posted) &&
+                (since == null || (i.updatedAt.toInstant() ?: since) >= since) && "${i.clip.title} ${i.clip.projectName} ${i.message.orEmpty()}".contains(words.trim(), true)
+        }
+        return when (sort) {
+            "recent" -> kept.sortedByDescending { it.updatedAt }
+            "oldest" -> kept.sortedBy { it.updatedAt }
+            "score" -> kept.sortedByDescending { it.clip.score ?: -1.0 }
+            "notes" -> kept.sortedByDescending { it.openNotes.size }
+            else -> kept
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.FindSheet(first: ReviewFind, items: List<ReviewItem>, onChange: (ReviewFind) -> Unit) {
+    val sheets = LocalSheets.current
+    var find by remember { mutableStateOf(first) }
+    fun set(next: ReviewFind) { find = next; onChange(next) }
+    Field(find.words, "Buscar clipe", hint = "Título, projeto ou recado do Claude") { set(find.copy(words = it)) }
+    val projects = items.map { it.clip.projectId to it.clip.projectName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+    if (projects.size > 1) Pick("Projeto", find.project ?: "all", listOf("all" to "Todos") + projects) { set(find.copy(project = it.takeIf { id -> id != "all" })) }
+    Pick("Rede", find.network?.let { "$it:${find.posted}" } ?: "any", listOf("any" to "Qualquer") + PLATFORMS.flatMap { listOf("$it:false" to "Falta no ${platformName(it)}", "$it:true" to "Já no ${platformName(it)}") }) {
+        set(find.copy(network = it.substringBefore(':').takeIf { p -> p != "any" }, posted = it.endsWith("true")))
+    }
+    FieldLabel("Mexido em")
+    Segments(listOf(0 to "Sempre", 1 to "Hoje", 7 to "7 dias", 30 to "30 dias"), find.days) { set(find.copy(days = it)) }
+    Pick("Ordem", find.sort, listOf("queue" to "Da fila", "recent" to "Mais recentes", "oldest" to "Mais antigos", "score" to "Melhor nota", "notes" to "Mais notas abertas")) { set(find.copy(sort = it)) }
+    if (find != ReviewFind()) GlassButton("Limpar filtros", Modifier.fillMaxWidth()) { set(ReviewFind()) }
+    GlassButton("Pronto", Modifier.fillMaxWidth(), Look.Solid) { sheets.hide() }
 }
 
 @Composable
@@ -102,6 +155,7 @@ internal val ReviewItem.standing: Pair<String, Color>
         return when {
             render?.status == "FAILED" -> "Falha ao renderizar" to Ink.Bad
             render?.file == null -> (if ((render?.progress ?: 0.0) > 0) "Renderizando ${render!!.progress.toInt()}%" else "Esperando renderizar") to Ink.Cyan
+            status == "archived" -> "Arquivado" to Ink.Tertiary
             status == "fix_requested" -> count(openNotes.size, "nota") + " para ajustar" to Ink.Warn
             post != null -> post.label to post.color
             status == "approved" -> "Esperando horário" to Ink.Good
@@ -300,7 +354,7 @@ internal fun TextsPanel(item: ReviewItem, accounts: List<Account>, keep: (Review
     Panel("Texto", {
         Text(
             "Editar",
-            Modifier.pressable { sheets.show("Texto do ${platformName(platform)}") { TextSheet(item, platform, accounts, keep) } }.padding(start = 20.dp, end = 20.dp, top = 18.dp),
+            Modifier.pressable { sheets.show("Texto dos posts") { WordsSheet(item, platform, accounts, keep) } }.padding(start = 20.dp, end = 20.dp, top = 18.dp),
             style = Type.Subhead, color = LocalAccent.current.color,
         )
     }) {
@@ -309,38 +363,8 @@ internal fun TextsPanel(item: ReviewItem, accounts: List<Account>, keep: (Review
             if (hasTitle(platform) && text.title.isNotBlank()) Text(text.title, style = Type.Headline)
             if (text.caption.isNotBlank()) LongText(text.caption)
             if (text.hashtags.isNotEmpty()) Text(text.hashtags.joinToString(" ") { "#$it" }, style = Type.Subhead, color = Ink.Secondary)
+            Faults(faults(platform, Draft(text.title, text.caption, text.hashtags)).filter { it.stops })
             if (hasTitle(platform)) Text("Visível para: ${text.privacy?.let(::privacyName) ?: "ainda não escolhido"}", style = Type.Footnote, color = if (text.privacy == null) Ink.Warn else Ink.Tertiary)
-        }
-    }
-}
-
-@Composable
-private fun ColumnScope.TextSheet(item: ReviewItem, platform: String, accounts: List<Account>, keep: (ReviewItem) -> Unit) {
-    val app = LocalApp.current
-    val api = LocalApi.current
-    val sheets = LocalSheets.current
-    val before = item.textFor(platform)
-    var title by remember { mutableStateOf(before.title) }
-    var caption by remember { mutableStateOf(before.caption) }
-    var tags by remember { mutableStateOf(before.hashtags.joinToString(" ") { "#$it" }) }
-    var privacy by remember { mutableStateOf(before.privacy) }
-    var busy by remember { mutableStateOf(false) }
-    val sentences = KeyboardOptions(KeyboardCapitalization.Sentences)
-    if (hasTitle(platform)) Field(title, "Título", keyboard = sentences) { title = it.take(100) }
-    Field(caption, if (platform == "youtube") "Descrição" else "Legenda", lines = 4, keyboard = sentences) { caption = it.take(2200) }
-    Field(tags, "Hashtags", hint = "#gaming #shorts") { tags = it }
-    if (platform == "youtube") {
-        FieldLabel("Quem pode ver")
-        ChipRow { listOf("public", "unlisted", "private").forEach { Chip(privacyName(it), privacy == it) { privacy = it } } }
-    }
-    accounts.find { it.platform == "tiktok" && platform == "tiktok" }?.let { TikTokPrivacy(it, privacy) { p -> privacy = p } }
-    GlassButton("Salvar", Modifier.fillMaxWidth(), Look.Solid, busy = busy) {
-        busy = true
-        app.act("Salvo") {
-            try {
-                keep(api.saveTexts(item.id, mapOf(platform to before.copy(title = title.trim(), caption = caption.trim(), hashtags = parseTags(tags), privacy = privacy))))
-                sheets.hide()
-            } finally { busy = false }
         }
     }
 }

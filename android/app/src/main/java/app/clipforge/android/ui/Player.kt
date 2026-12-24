@@ -158,7 +158,7 @@ fun rememberClipPlayer(footage: Footage?): ClipPlayer? {
 }
 
 @Composable
-fun PlayerPane(player: ClipPlayer?, poster: String?, modifier: Modifier = Modifier) {
+fun PlayerPane(player: ClipPlayer?, poster: String?, modifier: Modifier = Modifier, marks: List<Double> = emptyList()) {
     Box(
         modifier.clip(Shapes.Pane).background(Color.Black)
             .clickable(null, null, enabled = player != null, onClickLabel = if (player?.playing == true) "Pausar" else "Reproduzir") { player?.toggle() },
@@ -201,13 +201,13 @@ fun PlayerPane(player: ClipPlayer?, poster: String?, modifier: Modifier = Modifi
                     Alignment.Center,
                 ) { Icon(if (player.muted) Icons.Mute else Icons.Sound, null, Modifier.size(20.dp)) }
             }
-            Scrubber(player, Modifier.padding(end = 10.dp))
+            Scrubber(player, marks, Modifier.padding(end = 10.dp))
         }
     }
 }
 
 @Composable
-private fun Scrubber(player: ClipPlayer, modifier: Modifier) {
+private fun Scrubber(player: ClipPlayer, marks: List<Double>, modifier: Modifier) {
     Canvas(
         modifier.fillMaxWidth().height(32.dp)
             .pointerInput(player) { detectTapGestures { player.seek(it.x / size.width) } }
@@ -222,6 +222,8 @@ private fun Scrubber(player: ClipPlayer, modifier: Modifier) {
         val at = player.fraction * size.width
         drawLine(Color.White.copy(alpha = 0.26f), Offset(0f, y), Offset(size.width, y), 4.dp.toPx(), StrokeCap.Round)
         drawLine(Color.White, Offset(0f, y), Offset(at, y), 4.dp.toPx(), StrokeCap.Round)
+        // Where the notes point.
+        if (player.duration > 0) marks.forEach { s -> drawCircle(Ink.Warn, 4.dp.toPx(), Offset((s * 1000 / player.duration).toFloat().coerceIn(0f, 1f) * size.width, y)) }
         drawCircle(Color.White, 6.dp.toPx(), Offset(at, y))
     }
 }

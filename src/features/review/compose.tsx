@@ -11,7 +11,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { AtSign, BadgeCheck, Hash, X } from 'lucide-react';
 import { Input, Textarea } from '@/components/ui/input';
-import { api } from '@/lib/client/api';
+import { toast } from 'sonner';
+import { api, describeError } from '@/lib/client/api';
 import { cn } from '@/lib/utils';
 import { compact } from '@/lib/words';
 
@@ -480,8 +481,13 @@ export function HandleDirectory({ rows, onChanged }: { rows: HandleRow[]; onChan
   const save = async (platform: Platform, name: string, handle: string, old?: HandleRow) => {
     const h = handle.trim().replace(/^@+/, '');
     if (old && old.handle === h) return;
-    if (old) await api.delete(`/api/social/handles/${old.id}`).catch(() => {});
-    if (h) await api.post('/api/social/handles', { platform, handle: h, name }).catch(() => {});
+    try {
+      // The new one first: a refused @ must not cost the old one.
+      if (h) await api.post('/api/social/handles', { platform, handle: h, name });
+      if (old) await api.delete(`/api/social/handles/${old.id}`);
+    } catch (err) {
+      toast.error(describeError(err).message);
+    }
     onChanged();
   };
   const networks: Platform[] = ['youtube', 'tiktok', 'instagram', 'facebook'];
