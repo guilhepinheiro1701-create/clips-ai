@@ -1,5 +1,6 @@
 /**
- * Notifications from the owner's own server, with no company in between: the phone asks ClipForge for news.
+ * Notifications from the owner's own server. With a Firebase project they come through Google's push ([Push]);
+ * without one there is no company in between and the phone asks ClipForge for news.
  * No permanent notification keeps it alive. While the app is open it holds a request open and hears at once.
  * Closed, with the battery left unrestricted, an alarm asks every few minutes; otherwise a job, every 15.
  * (Holding the line in jobs is no way around: Android gives an app about four hours of them a day.)
@@ -53,7 +54,11 @@ object Notifier {
         val app = c.applicationContext
         listening?.cancel()
         listening = work.launch { listen(app) }
+        signUp(app)
     }
+
+    /** Tell the push what the owner wants now, and stop or start asking the server to match. */
+    private fun signUp(app: Context) = scopeless { api(app)?.let { Push.sync(app, it) }; wake(app) }
 
     fun closed(c: Context) {
         open = false
@@ -71,12 +76,13 @@ object Notifier {
         store(c).edit { putString("prefs", json.encodeToString(NotePrefs.serializer(), p)) }
         // Turned on: from here on, not everything that happened while it was off.
         if (p.on && !before.on) scopeless { lock.withLock { save(c, NoteState()) } }
-        if (p.on != before.on) { apply(c); if (open) opened(c) }
+        if (p.on != before.on) { apply(c); if (open) opened(c) } else if (p != before) signUp(c.applicationContext)
     }
 
     /** Forget the server's news (another server, or signed out). */
     fun forget(c: Context) {
         store(c).edit { remove("state") }
+        Push.forget(c)
         c.getSystemService(NotificationManager::class.java).cancelAll()
         apply(c)
     }
@@ -105,7 +111,8 @@ object Notifier {
     fun wake(app: Context) {
         val alarms = app.getSystemService(AlarmManager::class.java)
         val look = PendingIntent.getBroadcast(app, 0, Intent(app, WakeReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
-        if (!prefs(app).on || api(app) == null || !unrestricted(app)) return alarms.cancel(look)
+        // With the push the job every 15 minutes is enough, for what Google may lose.
+        if (!prefs(app).on || api(app) == null || !unrestricted(app) || Push.works(app)) return alarms.cancel(look)
         val minutes = if (app.getSystemService(PowerManager::class.java).isInteractive) 1L else 3L
         runCatching { alarms.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + minutes * 60_000, look) }
     }
@@ -162,17 +169,28 @@ object Notifier {
             }
             throw e
         }
-        lock.withLock {
-            val p = prefs(app)
-            val s = state(app)
-            val fresh = answer.items.filter { it.id !in s.seen }
-            val last = answer.items.maxByOrNull { it.at }
-            val manager = app.getSystemService(NotificationManager::class.java)
-            val quietNow = open && !p.whileOpen
-            val (notes, next) = Notes.plan(fresh, p, s, manager.activeNotifications.mapNotNull { it.tag }.toSet(), Instant.now(), ZoneId.systemDefault())
-            save(app, next.copy(cursor = last?.createdAt ?: s.cursor ?: cursor, seen = (s.seen + fresh.map { it.id }).takeLast(100), signInTold = false))
-            if (!quietNow) for (n in notes) show(app, api, n, p)
-        }
+        tell(app, api, answer.items) { s -> s.copy(cursor = answer.items.maxByOrNull { it.at }?.createdAt ?: s.cursor ?: cursor, signInTold = false) }
+    }
+
+    /** News that came through the push. The cursor stays, so the next look at the server still finds what the push lost. */
+    suspend fun pushed(context: Context, news: PushedNews) {
+        val app = context.applicationContext
+        val api = api(app) ?: return
+        if (!prefs(app).on) return
+        if (news.test) return show(app, api, Note("push-test", Kind.Goal, "O push do Google funciona", "É assim que os avisos do ClipForge vão chegar.", emptyList(), "notify-settings", false, null, emptyList(), Instant.now()), prefs(app))
+        tell(app, api, news.items) { it }
+    }
+
+    /** Show what of [items] was not seen yet, and remember it. */
+    private suspend fun tell(app: Context, api: Api, items: List<News>, moved: (NoteState) -> NoteState) = lock.withLock {
+        val p = prefs(app)
+        val s = state(app)
+        val fresh = items.filter { it.id !in s.seen }
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val quietNow = open && !p.whileOpen
+        val (notes, next) = Notes.plan(fresh, p, s, manager.activeNotifications.mapNotNull { it.tag }.toSet(), Instant.now(), ZoneId.systemDefault())
+        save(app, moved(next.copy(seen = (s.seen + fresh.map { it.id }).takeLast(100))))
+        if (!quietNow) for (n in notes) show(app, api, n, p)
     }
 
     private suspend fun show(c: Context, api: Api, n: Note, p: NotePrefs) {

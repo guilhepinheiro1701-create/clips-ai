@@ -36,6 +36,8 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
 class ClipForgeApp : Application(), SingletonImageLoader.Factory {
+    override fun onCreate() { super.onCreate(); Push.start(this) }
+
     /** Posters come from ClipForge too, so they need the same login. */
     override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(context)
         .components { add(OkHttpNetworkFetcherFactory(callFactory = { http })) }

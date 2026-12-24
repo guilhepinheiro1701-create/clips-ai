@@ -6,8 +6,8 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.job.JobScheduler
 import android.os.PowerManager
-import app.clipforge.android.data.NotePrefs
-import app.clipforge.android.data.Notifier
+import app.clipforge.android.data.*
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -18,6 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Instant
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -52,5 +53,28 @@ class NotifierTest {
         notes.createNotificationChannel(NotificationChannel("line", "Conexão", NotificationManager.IMPORTANCE_MIN))
         Notifier.channels(app)
         assertNull(notes.getNotificationChannel("line"))
+    }
+
+    @Test fun `with the push the phone stops asking every few minutes`() {
+        free(true)
+        app.getSharedPreferences("push", 0).edit().putString("token", "t").commit()
+        Notifier.setPrefs(app, NotePrefs(on = true))
+        assertNull(alarms.peekNextScheduledAlarm())
+        assertEquals(1, app.getSystemService(JobScheduler::class.java).allPendingJobs.size)
+        Notifier.forget(app)
+        assertNotNull(alarms.peekNextScheduledAlarm())
+    }
+
+    @Test fun `pushed news is shown once`() = runBlocking {
+        shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        Notifier.setPrefs(app, NotePrefs(on = true, picture = false))
+        val news = PushedNews(listOf(News("n1", "review", "Clipe para revisar", "Gol", createdAt = Instant.now().toString(), data = NewsData("c1", clipTitle = "Gol"))))
+        Notifier.pushed(app, news)
+        assertEquals(1, notes.activeNotifications.size)
+        notes.cancelAll()
+        Notifier.pushed(app, news)
+        assertEquals(0, notes.activeNotifications.size)
+        Notifier.pushed(app, PushedNews(test = true))
+        assertEquals("push-test", notes.activeNotifications.single().tag)
     }
 }

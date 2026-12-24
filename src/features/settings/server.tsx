@@ -18,6 +18,40 @@ function newTopic(): string {
   return `https://ntfy.sh/clipforge-${Array.from(bytes, (b) => b.toString(36).padStart(2, '0')).join('').slice(0, 16)}`;
 }
 
+interface Fcm { package: string; project: string | null; hasApp: boolean; hasKey: boolean; devices: Array<{ name: string; at: string }> }
+
+/** Google's push for the Android app: two files from a free Firebase project. */
+function FcmPanel() {
+  const { data, problem, busy, run } = useSetting<Fcm>('/api/settings/fcm');
+  const files = useRef<HTMLInputElement>(null);
+  if (problem) return <InlineError message={problem} />;
+  if (!data) return <Skeleton className="h-60 rounded-2xl" />;
+  const ready = data.hasApp && data.hasKey;
+  const missing = !data.hasApp ? 'Falta o google-services.json' : 'Falta a chave da conta de serviço';
+  const step = 'text-[15px] leading-[21px]';
+  return (
+    <Panel title="App do ClipForge, pelo push do Google" className="space-y-4">
+      <Status tone={ready ? (data.devices.length ? 'good' : 'warn') : data.project ? 'warn' : 'quiet'}>{!data.project ? 'Desligado' : !ready ? missing : data.devices.length ? `Ligado em ${data.devices.map((d) => d.name).join(', ')}` : 'Pronto. Abra o app no celular para ele se cadastrar'}</Status>
+      <p className="text-[15px] leading-[21px] text-muted-foreground">Os avisos chegam na hora, com o app fechado, sem aviso fixo e fora de casa também. Vão criptografados: o Google entrega, mas não lê. Sem isto o app pergunta ao servidor de tempos em tempos.</p>
+      {!ready && (
+        <ol className="well list-decimal space-y-2.5 p-4 pl-9 text-foreground/85 marker:text-foreground/40">
+          <li className={step}>Entre em <a className="text-tint underline-offset-4 hover:underline" href="https://console.firebase.google.com" target="_blank" rel="noreferrer">console.firebase.google.com</a> e crie um projeto. É grátis. O Google Analytics pode ficar desligado.</li>
+          <li className={step}>Adicione um app Android com este nome de pacote: <code className="select-all break-all rounded bg-foreground/10 px-1.5 py-0.5 text-[13px]">{data.package}</code></li>
+          <li className={step}>Baixe o <b className="font-medium">google-services.json</b> e pule o resto do assistente.</li>
+          <li className={step}>Na engrenagem, abra Configurações do projeto, Contas de serviço, e toque em <b className="font-medium">Gerar nova chave privada</b>. Baixa outro arquivo .json.</li>
+          <li className={step}>Envie os dois arquivos aqui. A chave é secreta: não mande para mais ninguém.</li>
+        </ol>
+      )}
+      <div className="flex flex-wrap gap-2.5">
+        <input ref={files} type="file" accept=".json,application/json" multiple hidden aria-label="Arquivos do Firebase" onChange={(e) => { const picked = [...(e.target.files ?? [])].slice(0, 2); e.target.value = ''; if (picked.length) void run(async () => api.put<Fcm>('/api/settings/fcm', { files: await Promise.all(picked.map((f) => f.text())) }), 'Salvo'); }} />
+        {ready && <Button disabled={busy} onClick={() => void run(() => api.post('/api/settings/fcm', {}).then(() => undefined), 'Teste enviado')}><Send /> Mandar um teste</Button>}
+        <Button variant={ready ? 'outline' : 'default'} disabled={busy} onClick={() => files.current?.click()}><Upload /> {ready ? 'Trocar os arquivos' : 'Enviar os arquivos'}</Button>
+        {data.project && <Button variant="ghost" disabled={busy} onClick={() => void run(() => api.delete<Fcm>('/api/settings/fcm'), 'Push desligado')}><Trash2 /> Desligar</Button>}
+      </div>
+    </Panel>
+  );
+}
+
 export function PushPane() {
   const { data, problem, busy, run } = useSetting<{ url: string | null }>('/api/settings/push');
   const [draft, setDraft] = useState('');
@@ -28,7 +62,7 @@ export function PushPane() {
   const save = (url: string | null, done: string) => run(() => api.put('/api/settings/push', { url }), done);
   return (
     <div className="space-y-6">
-      <Panel title="App do ClipForge"><p className="text-[15px] leading-[21px] text-muted-foreground">No app do Android os avisos chegam sozinhos. Escolha quais em Ajustes, Notificações, dentro do app.</p></Panel>
+      <FcmPanel />
       <Panel title="Pelo ntfy, para iPhone ou outro aparelho" className="space-y-4">
         <Status tone={data.url ? 'good' : 'quiet'}>{data.url ? 'Ligado' : 'Desligado'}</Status>
         <p className="text-[15px] leading-[21px] text-muted-foreground">Avisa quando um clipe é postado ou falha, quando uma meta é batida, e manda o resumo do dia às 21:30. Instale o app grátis ntfy, toque em + e assine o endereço abaixo.</p>

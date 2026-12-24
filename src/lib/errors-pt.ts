@@ -35,6 +35,15 @@ const SAME: Record<string, string> = {
   'Invalid file path.': 'Caminho de arquivo inválido.',
   'Invalid settings.': 'Ajustes inválidos.',
 
+  // Google's push
+  'That file is not from Firebase. Send google-services.json and the service account key.': 'Esse arquivo não é do Firebase. Envie o google-services.json e a chave da conta de serviço.',
+  'That service account key is incomplete. Create a new one in Firebase.': 'Essa chave da conta de serviço está incompleta. Gere outra no Firebase.',
+  'That google-services.json is incomplete. Download it again.': 'Esse google-services.json está incompleto. Baixe de novo.',
+  'The two files are from different Firebase projects.': 'Os dois arquivos são de projetos diferentes do Firebase.',
+  'Send the two Firebase files first.': 'Envie primeiro os dois arquivos do Firebase.',
+  'No phone has signed up yet. Open the ClipForge app and turn notifications on.': 'Nenhum celular se cadastrou ainda. Abra o app do ClipForge e ligue as notificações.',
+  'Only the owner can set up the push.': 'Só o dono pode configurar o push.',
+
   // Review and posting
   'TikTok takes 5 videos per 24 hours: this one waits for the next free time.': 'O TikTok aceita 5 vídeos a cada 24 horas por este caminho. Este espera a próxima vaga e sai sozinho.',
   'Write what is wrong.': 'Escreva o que está errado.',
@@ -273,6 +282,9 @@ const SHAPED: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^Could not reach (\S+?): (.*)$/s, (m) => `${m[1]} não respondeu: ${m[2]}`],
   [/^No (\w+) account is connected \(Settings > Social posting\)\.$/, (m) => `Nenhuma conta do ${m[1]} conectada (Ajustes, Redes sociais).`],
   [/^TikTok does not allow (\S+) for this account now \(allowed: (.+)\)\.$/, (m) => `O TikTok não aceita ${m[1]} nesta conta agora (aceita: ${m[2]}).`],
+  [/^Register the Android app in Firebase with the package name (\S+) and/, (m) => `No Firebase, registre o app Android com o nome de pacote ${m[1]} e baixe o google-services.json de novo.`],
+  [/^Google refused the service account key: (.*)$/s, (m) => `O Google recusou a chave da conta de serviço: ${m[1]}`],
+  [/^Google did not take the message: (.*)$/s, (m) => `O Google não aceitou a mensagem: ${m[1]}`],
   [/^YouTube (rejected|failed|deleted) the video: (.*)$/s, (m) => `O YouTube ${m[1] === 'rejected' ? 'recusou' : m[1] === 'deleted' ? 'apagou' : 'não processou'} o vídeo: ${m[2]}`],
   [/^Nothing downloadable was found at (.+)\.$/, (m) => `Não achei nada para baixar em ${m[1]}.`],
   [/^Viewx answered (\d+) to the sign-in\.$/, (m) => `A Viewx recusou o login (erro ${m[1]}).`],

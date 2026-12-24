@@ -85,19 +85,26 @@ fun NotifySettingsScreen() = Lit(Accent(28f)) {
         PageTitle("Notificações") { nav.back() }
         Board(gap = 6.dp) {
         Panel("Geral") {
-            Toggle("Receber notificações", p.on && allowed, "Vêm direto do seu servidor, sem outro app no meio") { turn(it) }
+            Toggle("Receber notificações", p.on && allowed, "Vêm do seu servidor, sem outro app no meio") { turn(it) }
             if (p.on && !allowed) Text("O Android está bloqueando. Toque na chave para liberar.", style = Type.Footnote, color = Ink.Warn)
             if (p.on && allowed) {
+                val push = Push.state == Push.State.On
                 Text(
-                    if (unrestricted) "Chegam em até 3 minutos, sem aviso fixo na barra. Com o app aberto, na hora."
+                    if (push) "Chegam na hora pelo push do Google, mesmo com o app fechado ou fora de casa. Vão criptografadas: o Google não lê."
+                    else if (unrestricted) "Chegam em até 3 minutos, sem aviso fixo na barra. Com o app aberto, na hora."
                     else "Chegam em até 15 minutos, ou mais com o celular parado. Para chegarem mais rápido, libere o ClipForge em segundo plano.",
                     style = Type.Footnote, color = Ink.Tertiary,
                 )
-                if (!unrestricted) GlassButton("Liberar em segundo plano", Modifier.fillMaxWidth(), icon = Icons.Alert) {
+                if (!push) Text(
+                    if (Push.state == Push.State.Broken) "O push do Google não respondeu neste celular. Confira se o Google Play Services está ativo e abra o app de novo."
+                    else "Para chegarem na hora, ligue o push do Google no site, em Ajustes › Avisos no celular.",
+                    style = Type.Footnote, color = if (Push.state == Push.State.Broken) Ink.Warn else Ink.Tertiary,
+                )
+                if (!push && !unrestricted) GlassButton("Liberar em segundo plano", Modifier.fillMaxWidth(), icon = Icons.Alert) {
                     runCatching { context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) }
                 }
                 GlassButton("Mandar um exemplo", Modifier.fillMaxWidth(), icon = Icons.Bell) { Notifier.example(context, api, picture) }
-                Text("Fora de casa, chegam com o Tailscale ligado. O que saiu nesse meio tempo chega quando reconectar.", style = Type.Footnote, color = Ink.Tertiary)
+                if (!push) Text("Fora de casa, chegam com o Tailscale ligado. O que saiu nesse meio tempo chega quando reconectar.", style = Type.Footnote, color = Ink.Tertiary)
             }
         }
         if (!p.on || !allowed) return@Board

@@ -774,7 +774,7 @@ measurements; this is what an agent needs on top of it.
       agent carries `ClipForgeApp/`, and `(app)/layout.tsx` then leaves out
       the sidebar and header (`embedded`). `routeFor()` maps a site path to
       the app's screen, or to the studio.
-    - **Notifications** have no FCM (the server is private). `Notification`
+    - **Notifications** poll unless Google's push is set up (entry 34). `Notification`
       has `kind` and `data`; `GET /api/notifications?after=&seen=&wait=`
       long-polls. `data/Notifier.kt`: no foreground
       service, because the owner rejected its permanent notice (APK 1.9.1).
@@ -953,9 +953,28 @@ measurements; this is what an agent needs on top of it.
       search summaries of the official docs (the sites are blocked here) and
       were never called for real: check the first live like. Facebook's docs
       name Video, not Reel.
-    - ntfy gets messages with the app closed through Google's push (FCM) or a
-      permanent service. Ours polls. FCM needs a Firebase project made by the
-      owner; not built.
+34. Google's push for the phone app (server 1.18.0, APK 1.11.0).
+    - `src/services/fcm.ts`, routes `/api/settings/fcm` (the owner's two
+      Firebase files) and `/api/push` (the phone signs up); on the phone
+      `data/Push.kt`. The service account key is a secret: sealed in
+      `appSetting` (`fcm:config`), never returned, never asked for in chat.
+    - The APK has no google-services.json or plugin. It reads the project from
+      the server and calls `FirebaseApp.initializeApp` itself. The Firebase app
+      must be registered as **`app.clipforge.android.debug`** (the build phones
+      get has the `.debug` suffix), or the upload is refused.
+    - Data-only, high priority. The news is AES-256-GCM with a key the phone
+      makes, so Google cannot read it. `PushTest.kt` holds a message sealed by
+      `encryptFor`: change one side, regenerate it.
+    - The server sends only kinds the phone wants, and with "Esperar todas as
+      redes" one message per clip after the last network answered: Android
+      slows down high-priority messages that show nothing.
+    - With the push on, the minute alarm stops; the 15-minute job and the open
+      app still ask the server, and `seen` drops what was already shown.
+    - firebase-messaging stays on 25.x: 26 deprecates `getToken()` for a new
+      registration.
+    - Checked against Google only up to the sign-in, with a made-up account.
+      The first real message needs the owner's project: check it.
+    - 1.17.1 was never published by itself; 1.18.0 contains it.
 
 ## Open items (in rough order of value)
 

@@ -7,7 +7,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
-    <!-- Notifications straight from the owner's server (data/Notifier.kt), and long uploads (data/Work.kt). -->
+    <!-- Notifications from the owner's server (data/Notifier.kt), and long uploads (data/Work.kt). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -48,6 +48,12 @@
             </intent-filter>
         </activity>
         <service android:name=".data.WorkService" android:exported="false" android:foregroundServiceType="dataSync" />
+        <!-- Google's push (data/Push.kt): only once the owner sets up a project, and nothing is measured. -->
+        <service android:name=".data.PushService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+        </service>
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
         <service android:name=".data.NewsJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name=".data.WakeReceiver" android:exported="false" />
         <receiver android:name=".data.BootReceiver" android:exported="false">

@@ -20,8 +20,8 @@ android {
         applicationId = "app.clipforge.android"
         minSdk = 31 // Real backdrop blur (RenderEffect) starts here.
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.10.1"
+        versionCode = 17
+        versionName = "1.11.0"
     }
 
     testOptions.unitTests {
@@ -105,6 +105,7 @@ dependencies {
     implementation(libs.coil.okhttp)
     implementation(libs.haze)
     implementation(libs.okhttp)
+    implementation(libs.firebase.messaging)
     testImplementation(libs.junit)
     // Screenshots of the screens on the JVM (ScreensTest): ./gradlew testDebugUnitTest -Pscreens
     testImplementation("org.robolectric:robolectric:4.15.1")

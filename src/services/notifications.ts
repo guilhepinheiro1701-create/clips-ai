@@ -4,6 +4,7 @@
 import 'server-only';
 import { NotificationLevel, type Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db';
+import { pushNews } from './fcm';
 
 /** What happened. The phone app has a switch for each. "draft" is a TikTok post that waits in its inbox. */
 export type NotificationKind = 'published' | 'draft' | 'failed' | 'review' | 'project' | 'project_failed' | 'render' | 'render_failed' | 'goal' | 'daily' | 'claude';
@@ -32,7 +33,7 @@ export interface NotifyInput {
 
 export class NotificationService {
   async notify(input: NotifyInput) {
-    return prisma.notification
+    const made = await prisma.notification
       .create({
         data: {
           userId: input.userId,
@@ -45,6 +46,9 @@ export class NotificationService {
         },
       })
       .catch(() => null); // Never let a notification failure break the caller.
+    // Not waited for: Google may take seconds to answer.
+    if (made) void pushNews(made);
+    return made;
   }
 
   async list(userId: string, limit = 30) {
