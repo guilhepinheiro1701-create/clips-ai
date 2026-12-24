@@ -8,12 +8,10 @@ package app.clipforge.android.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -28,8 +26,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
@@ -205,10 +201,3 @@ private fun DrawScope.lumi(mood: Mood, p: Pose) = scale(size.minDimension / 120f
 }
 private val Bubbles = listOf(Triple(101f, 33f, 2f), Triple(107f, 25f, 3f), Triple(115f, 13f, 4.6f))
 private val Snores = listOf(path("M94 34h5l-5 5h5"), path("M103 21h7.5l-7.5 7.5h7.5"))
-
-/** Over every tab: one tap away. */
-@Composable
-fun LumiButton(onClick: () -> Unit) = Box(
-    Modifier.pressable(sink = 0.9f, onClick = onClick).floatingGlass(LocalBackdrop.current, Shapes.Pill).size(62.dp).semantics { contentDescription = "Falar com o Lumi" },
-    Alignment.Center,
-) { Lumi(46.dp) }

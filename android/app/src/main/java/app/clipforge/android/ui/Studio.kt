@@ -57,7 +57,6 @@ private val Groups by lazy {
             web(Icons.Chart, "Analytics", "Uso do ClipForge e resultados", "/analytics"),
         )),
         ToolGroup("Estilo e IA", listOf(
-            Tool(Icons.Note, "Lumi", "Pergunte sobre números, posts e campanhas", "lumi"),
             web(Icons.Note, "Modelos de legenda", "Fontes, cores e animação", "/templates"),
             web(Icons.Wand, "Brand Kit", "Logo, cores e marca d'água", "/brand-kit"),
             web(Icons.Cpu, "Aprendizado", "Ensine a IA com exemplos", "/learning"),

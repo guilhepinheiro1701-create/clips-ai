@@ -19,7 +19,6 @@ import { lit, projectHue, useRouteLight } from '@/components/glass/light';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
-import { LumiFloat } from '@/components/lumi/float';
 import { api } from '@/lib/client/api';
 import { localFileUrl } from '@/lib/client/media';
 import { cn, formatRelativeTime } from '@/lib/utils';
@@ -196,8 +195,6 @@ export function AppShell({
 
       {!embedded && docked && <Dock current={pathname} waiting={waiting} />}
 
-      {!embedded && !isEditor && pathname !== '/lumi' && <LumiFloat page={pathname} docked={docked} />}
-
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onSignOut={canSignOut ? () => void signOut() : undefined} />
     </PageCommandsProvider>
   );
@@ -229,7 +226,7 @@ function ProjectLink({ project: p, active }: { project: ProjectCardData; active:
 
 function Dock({ current, waiting }: { current: string; waiting: number }) {
   return (
-    <nav aria-label="Lugares" className="glass-float fixed bottom-[calc(env(safe-area-inset-bottom)+12px)] left-1/2 z-40 flex -translate-x-1/2 gap-0.5 rounded-full p-1.5 lg:hidden">
+    <nav aria-label="Lugares" className="glass-float fixed bottom-[calc(env(safe-area-inset-bottom)+12px)] left-1/2 z-40 flex w-[min(26rem,calc(100%-20px))] -translate-x-1/2 gap-0.5 rounded-[28px] p-1.5 lg:hidden">
       {NAV_ITEMS.filter((i) => i.dock).map((item) => {
         const on = item.href === current;
         return (
@@ -238,13 +235,13 @@ function Dock({ current, waiting }: { current: string; waiting: number }) {
             href={item.href}
             aria-current={on ? 'page' : undefined}
             aria-label={item.href === '/review' && waiting > 0 ? `${item.label}, ${waiting} para revisar` : item.label}
-            className={cn('press relative flex h-[54px] min-w-[46px] items-center justify-center rounded-full px-3 transition-colors', on ? 'bg-primary/15 px-4 text-tint' : 'text-foreground/70')}
+            className={cn('press relative flex h-[56px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-[22px] transition-colors', on ? 'bg-primary/15 text-tint' : 'text-foreground/65')}
           >
             <span className="relative">
               <item.icon className="size-[23px]" />
               {item.href === '/review' && waiting > 0 && <span className="absolute -right-1 -top-0.5 size-2.5 rounded-full bg-primary" aria-hidden />}
             </span>
-            {on && <span className="ml-2 text-[15px] font-medium">{item.label}</span>}
+            <span className="text-[11px] font-medium leading-3">{item.label}</span>
           </Link>
         );
       })}

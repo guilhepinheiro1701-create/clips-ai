@@ -17,7 +17,7 @@ type Of<T extends Card['type']> = Extract<Card, { type: T }>;
 
 export const pictureUrl = (image?: string) => (image ? (/^https?:/.test(image) ? image : localFileUrl(image)) : null);
 
-const NETWORK: Record<string, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook' };
+export const NETWORK: Record<string, string> = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram', facebook: 'Facebook' };
 
 /** A link inside the app, outside it, or nothing. */
 export function Go({ href, className, children }: { href?: string; className?: string; children: React.ReactNode }) {
@@ -81,7 +81,7 @@ export function Share({ card: c }: { card: Of<'share'> }) {
   let from = 0;
   return (
     <div className="flex flex-col items-center gap-5 @sm:flex-row">
-      <svg viewBox="0 0 100 100" className="size-36 shrink-0 -rotate-90" aria-hidden>
+      <svg viewBox="0 0 100 100" className="spin-in size-36 shrink-0 -rotate-90" aria-hidden>
         {items.map((i, n) => {
           const part = (i.value / total) * round;
           const at = from;
@@ -127,11 +127,11 @@ export function Heat({ card: c }: { card: Of<'heat'> }) {
         <table className="w-full table-fixed border-separate border-spacing-[3px] text-center text-[12px] tabular-nums @md:border-spacing-1">
           <thead><tr><td className="w-9 @md:w-14" />{c.columns.map((h) => <th key={h} scope="col" aria-label={h} className="pb-1 font-normal text-foreground/50">{h.split(' às ')[0]}<span className="hidden @md:inline">–{h.split(' às ')[1]}</span></th>)}</tr></thead>
           <tbody>
-            {c.items.map((r) => (
+            {c.items.map((r, day) => (
               <tr key={r.name}>
                 <th scope="row" className="pr-1 text-left text-[13px] font-medium text-muted-foreground">{r.name.slice(0, 3)}</th>
                 {r.values.map((v, i) => (
-                  <td key={i} title={v === null ? 'Nenhum vídeo' : `${r.name}, ${c.columns[i]}: ${times(v)}x o normal`} className={cn('h-9 rounded-lg font-medium', v === null ? 'bg-foreground/[0.04] text-foreground/25' : v >= 1.4 && 'text-primary-foreground')} style={v === null ? undefined : { background: `oklch(0.74 0.15 var(--hue) / ${Math.min(1, 0.1 + 0.55 * v).toFixed(2)})` }}>
+                  <td key={i} title={v === null ? 'Nenhum vídeo' : `${r.name}, ${c.columns[i]}: ${times(v)}x o normal`} className={cn('pop h-9 rounded-lg font-medium', v === null ? 'bg-foreground/[0.04] text-foreground/25' : v >= 1.4 && 'text-primary-foreground')} style={{ '--i': (day + i) / 2, ...(v === null ? {} : { background: `oklch(0.74 0.15 var(--hue) / ${Math.min(1, 0.1 + 0.55 * v).toFixed(2)})` }) } as React.CSSProperties}>
                     {v === null ? '·' : times(v)}
                   </td>
                 ))}

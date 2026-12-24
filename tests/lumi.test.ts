@@ -1,6 +1,6 @@
 /** Lumi's parts that need no model: what it reads first, which orders it hears, what it may do alone, and what it refuses to draw. */
 import { describe, expect, it } from 'vitest';
-import { asksToo, daysIn, orderIn, claimsData, lessonFrom, readAhead, rulesIn } from '@/agent/ahead';
+import { asksToo, daysIn, isHello, orderIn, claimsData, lessonFrom, readAhead, rulesIn } from '@/agent/ahead';
 import { ownCard, toNumber } from '@/agent/draw';
 import { fold, NOTES, search } from '@/agent/knowledge';
 import { cardsFor, unsupported, unsupportedShares, withoutIds } from '@/agent/present';
@@ -32,6 +32,7 @@ describe('reading before answering', () => {
     const r = readAhead('e no tiktok?', 'O que os meus melhores vídeos têm em comum?');
     expect(r[0]).toMatchObject({ tool: 'list_video_analytics', args: { platform: 'tiktok' } });
   });
+  it('puts networks side by side with the totals of all', () => { expect(read('Compara TikTok, YouTube e Instagram numa tabela')).toEqual(['get_metrics', 'list_video_analytics']); });
   it('reads nothing to write hooks or a request', () => {
     expect(read('Me dá 5 ganchos fortes para um corte de futebol')).toEqual([]);
     expect(read('Pede pro claude fazer mais 5 clipes')).toEqual([]);
@@ -57,12 +58,19 @@ describe('orders', () => {
     ['Faz mais 3 clipes do podcast', 'pedir_ao_claude'],
     ['agenda o clipe aprovado para sexta', 'schedule_review_item'],
     ['Monta um plano de posts para esta semana', 'desenhar'],
+    ['Me dá 5 ganchos fortes para um corte de futebol', 'desenhar'],
+    ['Escreve um roteiro de 30 segundos', 'desenhar'],
   ])('%s', (q, tool) => expect(orderIn(q)?.tool).toBe(tool));
-  it.each(['Que horas eu devo postar?', 'Como postar no TikTok', 'Vale a pena fazer clipes de podcast?', 'Me dá 5 ganchos fortes para um corte de futebol', 'Quantos clipes eu favoritei?'])('%s is not one', (q) => expect(orderIn(q)).toBeNull());
+  it.each(['Que horas eu devo postar?', 'Como postar no TikTok', 'Vale a pena fazer clipes de podcast?', 'Quais títulos meus funcionam melhor?', 'Quantos clipes eu favoritei?'])('%s is not one', (q) => expect(orderIn(q)).toBeNull());
   it('hears a question beside the order', () => {
     expect(asksToo('Por que falhou? Posta de novo')).toBe(true);
     expect(asksToo('favorita o meu melhor clipe')).toBe(false);
   });
+});
+
+describe('greetings', () => {
+  it.each(['Oi, tudo bem?', 'bom dia Lumi!', 'Valeu', 'muito obrigado'])('%s asks for nothing', (q) => expect(isHello(q)).toBe(true));
+  it.each(['Oi, como estão minhas views?', 'tudo bem postar hoje?', 'melhor', 'ok, pode agendar'])('%s is a request', (q) => expect(isHello(q)).toBe(false));
 });
 
 describe('learning from the owner', () => {

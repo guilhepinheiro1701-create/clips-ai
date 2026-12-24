@@ -90,7 +90,7 @@ export function Trend({ points, format, label, height = 220, marks = [], range =
       onPointerLeave={() => setAt(null)}
     >
       {width > 0 && (
-        <svg width={width} height={height} className="absolute inset-0 overflow-visible" aria-hidden>
+        <svg width={width} height={height} className="wipe absolute inset-0 overflow-visible" aria-hidden>
           <defs>
             <linearGradient id={fill} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0" stopColor={BODY} stopOpacity=".3" />
@@ -149,7 +149,7 @@ export function Columns({ data, format, label, height = 180, className }: { data
       {data.map((d) => (
         <div key={d.name} className="flex h-full min-w-0 flex-1 flex-col items-center justify-end gap-1.5">
           <span className="text-[13px] font-medium tabular-nums text-muted-foreground">{format(d.value)}</span>
-          <span className="w-full max-w-12 rounded-t-lg rounded-b-[4px] bg-gradient-to-t from-primary/45 to-primary" style={{ height: `${Math.max(d.value ? 2 : 0.6, (d.value / top) * 72)}%` }} />
+          <span className="grow-y w-full max-w-12 rounded-t-lg rounded-b-[4px] bg-gradient-to-t from-primary/45 to-primary" style={{ height: `${Math.max(d.value ? 2 : 0.6, (d.value / top) * 72)}%` }} />
           <span className="w-full truncate text-center text-[12px] leading-4 text-foreground/55">{d.name}</span>
         </div>
       ))}
@@ -162,7 +162,7 @@ export function Meter({ value, hue, tone, className }: { value: number; hue?: nu
   return (
     <span className={cn('block h-2 overflow-hidden rounded-full bg-foreground/[0.08]', className)} style={hue == null ? undefined : ({ '--hue': hue } as React.CSSProperties)} aria-hidden>
       <span
-        className={cn('block h-full rounded-full transition-[width] duration-700 ease-glide', tone === 'good' ? 'bg-success' : tone === 'warn' ? 'bg-warning' : 'bg-primary')}
+        className={cn('grow-x block h-full rounded-full transition-[width] duration-700 ease-glide', tone === 'good' ? 'bg-success' : tone === 'warn' ? 'bg-warning' : 'bg-primary')}
         style={{ width: `${Math.max(value > 0 ? 1.5 : 0, Math.min(1, value) * 100)}%` }}
       />
     </span>

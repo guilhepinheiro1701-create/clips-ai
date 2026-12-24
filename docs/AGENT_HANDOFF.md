@@ -975,6 +975,33 @@ measurements; this is what an agent needs on top of it.
     - Checked against Google only up to the sign-in, with a made-up account.
       The first real message needs the owner's project: check it.
     - 1.17.1 was never published by itself; 1.18.0 contains it.
+35. Lumi's chat rewritten: answers, cards, formatting, its own tab (server
+    1.19.0, APK 1.12.0).
+    - **Nothing shown is ever taken back.** `src/agent/writer.ts` (`Answer`) is
+      the only thing that writes an answer: text and placed cards only grow.
+      What tools read are *offers* (`[[c1]]`); the model places the ones it
+      wants, and `cut`/`bestOffer` place one when it places none. Never go back
+      to showing every card as it is read, or to rewriting a finished answer.
+    - `card.at` is the letter of the text a card stands after. Older messages
+      have none: their cards come first.
+    - `message.doing` is what it does now ("Lendo as views"), null while it
+      writes. Steps are only what was really done; duplicates are not steps.
+    - The model copies whatever its history looks like. Card contents therefore
+      go into the history as a note before the owner's next message, never as
+      Lumi's own words, and `unfake` turns a `[cartão: …]` written as text into
+      a real card. `orderIn` makes requests for a script, hooks, titles or a
+      plan call `desenhar`; without it the 4B model writes a code block.
+    - **Formatting:** `src/lib/agent/markdown.ts` and the app's
+      `data/LumiWords.kt` are the same parser written twice; change both, and
+      their tests. `settled` hides half-written marks while text arrives.
+    - **Cards:** contract in `src/lib/agent/cards.ts`. An installed older app
+      decodes the same JSON: a new card may add fields, but never reuse a name
+      with another shape (`rows` is a list of lists; `lines` uses `items`).
+    - **Writing pace:** `use-reveal.ts` on the site, `rememberWriting` in
+      `ui/LumiWritten.kt`. Cards draw themselves once (`.canvas` in
+      `globals.css`; `LocalDrawn` in the app). Reduced motion is respected.
+    - The floating button is gone on both: Lumi is a tab (route `talk` in the
+      app; `lumi?chat=` only redirects there, for links and notifications).
 
 ## Open items (in rough order of value)
 

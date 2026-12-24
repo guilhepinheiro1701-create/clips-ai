@@ -21,7 +21,7 @@ const LumiFace = ({ className }: { className?: string }) => <span className={cn(
 
 export const NAV_ITEMS: NavItem[] = [
   { href: '/dashboard', label: 'Início', icon: Home, section: 'main', dock: true },
-  { href: '/lumi', label: 'Lumi', icon: LumiFace, section: 'main' },
+  { href: '/lumi', label: 'Lumi', icon: LumiFace, section: 'main', dock: true },
   { href: '/review', label: 'Revisão', icon: ClipboardCheck, section: 'main', dock: true },
   { href: '/analytics', label: 'Métricas', icon: BarChart3, section: 'main', dock: true },
   { href: '/plano', label: 'Agenda', icon: CalendarDays, section: 'main', dock: true },

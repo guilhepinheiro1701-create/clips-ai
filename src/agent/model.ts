@@ -7,6 +7,7 @@ import 'server-only';
 import { env } from '@/lib/env';
 import { prisma } from '@/lib/db';
 import { currentEngine, mainTarget, refreshEngine } from '@/ai/engine';
+import { callsIn } from './writer';
 import { OUT_OF_MEMORY, holdContext, thinkFor } from '@/ai/providers/ollama';
 
 export interface ChatTurn { role: 'system' | 'user' | 'assistant' | 'tool'; content: string; tool_calls?: ToolCall[]; tool_name?: string }
@@ -44,12 +45,26 @@ export async function modelReady(): Promise<{ ready: boolean; model: string; why
   }
 }
 
-export async function chat(messages: ChatTurn[], tools: unknown[], o: { think: boolean; slow: boolean; signal: AbortSignal; onText: (text: string) => void; temperature?: number }): Promise<{ text: string; calls: ToolCall[] }> {
+/** Is the model in memory? If not, the first word takes much longer, and the owner should know why. */
+export async function awake(): Promise<boolean> {
+  try {
+    const { baseUrl, model } = mainTarget();
+    const res = await fetch(`${baseUrl.replace(/\/$/, '')}/api/ps`, { signal: AbortSignal.timeout(2000) });
+    return ((await res.json()) as { models?: Array<{ name?: string; model?: string }> }).models?.some((m) => m.name === model || m.model === model || m.name === `${model}:latest`) ?? true;
+  } catch {
+    return true;
+  }
+}
+
+export async function chat(messages: ChatTurn[], tools: unknown[], o: { think: boolean; slow: boolean; signal: AbortSignal; /** The words so far; false stops the model there. */ onText: (text: string) => boolean | void; onThought?: () => void; temperature?: number }): Promise<{ text: string; calls: ToolCall[] }> {
   await refreshEngine();
   const target = mainTarget();
   const run = async (numGpu: number | undefined) => {
     const quiet = new AbortController();
     let timer = setTimeout(() => quiet.abort(), FIRST_WORD_MS);
+    let text = '';
+    const calls: ToolCall[] = [];
+    let enough = false;
     try {
       const res = await fetch(`${target.baseUrl.replace(/\/$/, '')}/api/chat`, {
         method: 'POST',
@@ -67,16 +82,16 @@ export async function chat(messages: ChatTurn[], tools: unknown[], o: { think: b
         }),
       }).catch((err: Error) => { if (o.signal.aborted || quiet.signal.aborted) throw err; throw new LumiOffline('O Ollama não está respondendo. Veja se ele está ligado.'); });
       if (!res.ok) throw new Error((await res.text().catch(() => '')) || `Ollama ${res.status}`);
-      let text = '';
-      const calls: ToolCall[] = [];
       let pending = '';
       const decoder = new TextDecoder();
       const take = (line: string) => {
         if (!line.trim()) return;
-        const chunk = JSON.parse(line) as { message?: { content?: string; tool_calls?: ToolCall[] }; error?: string };
+        const chunk = JSON.parse(line) as { message?: { content?: string; thinking?: string; tool_calls?: ToolCall[] }; error?: string; done_reason?: string };
         if (chunk.error) throw new Error(chunk.error);
         if (chunk.message?.tool_calls) calls.push(...chunk.message.tool_calls);
-        if (chunk.message?.content) { text += chunk.message.content; o.onText(text); }
+        if (chunk.message?.thinking) o.onThought?.();
+        if (chunk.message?.content) { text += chunk.message.content; if (o.onText(text) === false) enough = true; }
+        if (chunk.done_reason === 'length') text = `${text.trimEnd()}…`;
       };
       for await (const piece of res.body as unknown as AsyncIterable<Uint8Array>) {
         clearTimeout(timer);
@@ -85,10 +100,14 @@ export async function chat(messages: ChatTurn[], tools: unknown[], o: { think: b
         const lines = pending.split('\n');
         pending = lines.pop() ?? '';
         lines.forEach(take);
+        if (enough) { quiet.abort(); break; }
       }
+      if (enough) return { text: text.trim(), calls };
       take(pending);
-      return { text: text.trim(), calls };
+      return { text: text.trim(), calls: calls.length ? calls : callsIn(text) };
     } catch (err) {
+      // Leaving the stream early makes it fail; that was asked for.
+      if (enough) return { text: text.trim(), calls };
       if (quiet.signal.aborted && !o.signal.aborted) throw new Error('O modelo parou de responder. Tente de novo.');
       throw err;
     } finally {

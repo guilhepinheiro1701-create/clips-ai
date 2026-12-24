@@ -71,11 +71,11 @@ const text = (description: string) => ({ type: 'string', description });
 /** What Lumi has beyond the MCP tools. */
 export const OWN_TOOLS = [
   own('consultar_estudo', 'Procura no estudo sobre redes sociais, SEO, ganchos, retenção, títulos, horários, monetização, direitos autorais, Viewx e uso do ClipForge.', { assunto: text('O assunto, em poucas palavras.') }, ['assunto']),
-  own('desenhar', 'Desenha um cartão na conversa: gráfico (barras, linha, pizza), tabela, plano com tarefas, comparação de dois lados, prós e contras, ou textos prontos para copiar (ganchos, títulos, legendas). Use só números que vieram das ferramentas ou do dono.', {
-    tipo: { type: 'string', enum: ['barras', 'linha', 'pizza', 'tabela', 'plano', 'comparar', 'pros_contras', 'textos'] },
+  own('desenhar', 'Desenha um cartão na conversa, no lugar certo da resposta. Escolha o tipo pelo que o dono precisa ver: textos (ganchos, títulos, legendas para copiar), plano (tarefas), roteiro (vídeo por tempo), post (título, legenda e hashtags juntos), passos (como fazer), comparar (dois lados), antes_depois, pros_contras, prioridade (ideias por impacto e esforço), opcoes (o dono escolhe com um toque), linha_do_tempo, funil, medidor, barras, colunas, linha, linhas (várias séries), pizza, tabela. Só números que vieram das ferramentas ou do dono.', {
+    tipo: { type: 'string', enum: ['textos', 'plano', 'roteiro', 'post', 'passos', 'comparar', 'antes_depois', 'pros_contras', 'prioridade', 'opcoes', 'linha_do_tempo', 'funil', 'medidor', 'barras', 'colunas', 'linha', 'linhas', 'pizza', 'tabela'] },
     titulo: text('Título curto.'),
-    unidade: { type: 'string', enum: ['whole', 'pct', 'brl', 'sec', 'times'], description: 'Para barras, linha e pizza.' },
-    itens: { type: 'array', description: 'Barras e pizza: [nome, número]. Linha: [data AAAA-MM-DD, número]. Tabela: cada linha, a primeira com os nomes das colunas. Plano: [tarefa, quando]. Comparar: primeira linha ["", lado A, lado B], depois [o quê, valor A, valor B]. Pros_contras: ["pro" ou "contra", frase]. Textos: [texto, por que funciona].', items: { type: 'array', items: { type: 'string' } } },
+    unidade: { type: 'string', enum: ['whole', 'pct', 'brl', 'sec', 'times'], description: 'Para os que têm números.' },
+    itens: { type: 'array', description: 'Barras, colunas, pizza e funil: [nome, número]. Linha: [data AAAA-MM-DD, número]. Tabela: cada linha, a primeira com os nomes das colunas. Plano: [tarefa, quando]. Comparar: primeira linha ["", lado A, lado B], depois [o quê, valor A, valor B]. Pros_contras: ["pro" ou "contra", frase]. Textos: [texto, por que funciona]. Roteiro: ["0-3s", fala, o que aparece]. Post: ["titulo", ...], ["legenda", ...], ["hashtags", ...], ["rede", ...]. Passos: [passo, detalhe]. Antes_depois: [o quê, antes, agora]. Prioridade: [ideia, impacto 1 a 5, esforço 1 a 5]. Opcoes: [opção, explicação]. Linha_do_tempo: [quando, o quê]. Medidor: [nome, valor, máximo]. Linhas: a primeira ["", série A, série B], depois [data, valor A, valor B].', items: { type: 'array', items: { type: 'string' } } },
   }, ['tipo', 'titulo', 'itens']),
   own('lembrar', 'Guarda algo que o dono contou sobre si, o canal ou como prefere as coisas, para as próximas conversas.', { fato: text('Uma frase completa.') }, ['fato']),
   own('aprender', 'Guarda uma lição quando o dono corrige você ou diz como quer as coisas, para não errar de novo.', { licao: text('Uma regra curta e completa, com o certo escrito. Ex.: "Posts do TikTok vão como rascunho: não contam como publicados."') }, ['licao']),
@@ -116,6 +116,24 @@ const WORDS: Record<string, [string, string?]> = {
   create_learning_preset: ['Preparando', 'Criar um aprendizado'], add_learning_example: ['Preparando', 'Ensinar com um exemplo'], set_neuron: ['Preparando', 'Mudar um neurônio'], set_preset_params: ['Preparando', 'Mudar o aprendizado'],
 };
 export const doing = (name: string) => WORDS[name]?.[0] ?? 'Consultando o app';
+/** The same step once it is over: "Lendo as views" becomes "Li as views". */
+const OVER: Record<string, [string, string]> = {
+  Lendo: ['Li', 'ler'], Vendo: ['Vi', 'ver'], Buscando: ['Busquei', 'buscar'], Procurando: ['Procurei', 'procurar'], Consultando: ['Consultei', 'consultar'], Desenhando: ['Desenhei', 'desenhar'], Guardando: ['Guardei', 'guardar'], Aprendendo: ['Aprendi', 'aprender'], Escrevendo: ['Escrevi', 'escrever'],
+  Analisando: ['Analisei', 'analisar'], Comparando: ['Comparei', 'comparar'], Montando: ['Montei', 'montar'], Preparando: ['Preparei', 'preparar'], Avaliando: ['Avaliei', 'avaliar'], Calculando: ['Calculei', 'calcular'], Simulando: ['Simulei', 'simular'], Achando: ['Achei', 'achar'], Atualizando: ['Atualizei', 'atualizar'], Marcando: ['Marquei', 'marcar'],
+};
+export function over(label: string, ok: boolean): string {
+  const [verb = '', ...rest] = label.split(' ');
+  const [past, base] = OVER[verb] ?? [verb, verb.toLowerCase()];
+  return [ok ? past : `Não consegui ${base}`, ...rest].join(' ');
+}
+/** Several things at once, in one line: "Lendo as views e os números dos vídeos". */
+export function together(labels: string[]): string {
+  const all = [...new Set(labels)];
+  const [first = '', ...more] = all;
+  const verb = first.split(' ')[0]!;
+  const rest = more.map((l) => (l.startsWith(`${verb} `) ? l.slice(verb.length + 1) : `${l.charAt(0).toLowerCase()}${l.slice(1)}`));
+  return rest.length ? `${[first, ...rest.slice(0, -1)].join(', ')} e ${rest.at(-1)}` : first;
+}
 export const asking = (name: string) => WORDS[name]?.[1] ?? 'Fazer esta mudança';
 
 export const ARG_WORDS: Record<string, string> = {

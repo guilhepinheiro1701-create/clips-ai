@@ -34,6 +34,8 @@ function readFor(message: string, q: string): Read[] {
   if (WRITE_FOR_ME.test(q) || /\bclaude\b/.test(q)) return [];
   const last = fold(message);
   const platform = NETWORKS.find((n) => last.includes(n)) ?? NETWORKS.find((n) => q.includes(n));
+  // Networks side by side: the totals of all of them, not the videos of the first.
+  if (NETWORKS.filter((n) => last.includes(n)).length > 1 || /\b(compar\w*|entre|cada|por|qual) (as |minhas |uma das )*redes?\b/.test(q)) return [{ tool: 'get_metrics', args: { days: Math.max(30, daysIn(q)) } }, { tool: 'list_video_analytics', args: { sort: 'against_usual', days: 30, limit: 6 } }];
   const on = platform ? { platform } : {};
   const days = daysIn(q);
   const mine = MINE.test(q) || THEIRS.test(q);
@@ -124,6 +126,16 @@ const ORDERS: Array<{ words: RegExp; tool: string; how: string }> = [
 ];
 const QUESTION = /^(e |mas |entao |em |a |de )?(como|que|qual|quais|quando|quanto|quantos|quantas|por que|porque|o que|quem|onde|devo|posso|vale|sera)\b/;
 
+/** Things asked for that are a card and not a paragraph. */
+const ASKS_FOR = /\b(me da|me de|cria|crie|criar|escreve|escreva|faz|faca|fazer|monta|monte|montar|sugere|sugira|quero|preciso|gera|gere|manda|bola|pensa em)\b/;
+const MADE: Array<[RegExp, string]> = [
+  [/\broteiros?\b|\bscript\b/, 'roteiro'],
+  [/\b(ganchos|titulos|legendas|descricoes|hashtags)\b/, 'textos'],
+  [/\b(plano|planejamento|checklist|lista de tarefas)\b/, 'plano'],
+  [/\bpasso a passo\b/, 'passos'],
+  [/\bpros e contras\b/, 'pros_contras'],
+];
+
 /** What the owner told Lumi to do, when it is an order and not a question about one. */
 export function orderIn(message: string, answered = false): { tool: string; how: string } | null {
   const parts = fold(message).split(/[?!.\n]+/).map((x) => x.trim()).filter(Boolean);
@@ -134,8 +146,14 @@ export function orderIn(message: string, answered = false): { tool: string; how:
     const o = ORDERS.find((x) => x.words.test(part));
     if (o) return { tool: o.tool, how: o.how };
   }
+  const drawn = ASKS_FOR.test(fold(message)) && !/\bclaude\b/.test(fold(message)) ? MADE.find(([words]) => words.test(fold(message))) : undefined;
+  if (drawn) return { tool: 'desenhar', how: `com tipo ${drawn[1]} e os itens já escritos por você` };
   return answered && parts.some((p) => CORRECTS.test(p) && !QUESTION.test(p)) ? { tool: 'aprender', how: LEARN } : null;
 }
 
 /** Does the message also ask something, beside giving an order? */
 export const asksToo = (message: string) => fold(message).split(/[?!.\n]+/).some((x) => QUESTION.test(x.trim())) || message.includes('?');
+
+const HELLO = /^(?:(?:oi+|ola|opa|e ai|eai|hey|bom dia|boa tarde|boa noite|tudo (?:bem|bom|certo|joia)|como vai|(?:com )?voce|lumi|obrigad[oa]|muito|valeu|vlw|brigad[oa]|show|beleza|legal|massa|top|perfeito|ate (?:mais|amanha|logo)|tchau|kk+|(?:ha)+)[\s,.!?]*)+$/;
+/** Only a greeting or thanks: nothing to read, nothing to draw. */
+export const isHello = (message: string) => HELLO.test(fold(message).trim());

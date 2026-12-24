@@ -71,7 +71,7 @@ class PagesTest {
                     Box(Modifier.fillMaxSize()) {
                         Wallpaper()
                         content()
-                        if (tab) { if (isWide()) Box(Modifier.align(Alignment.CenterStart)) { Rail(Tab.Home, 3) {} } else Box(Modifier.align(Alignment.BottomCenter)) { Dock(Tab.Home, 3) {} }; Box(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = if (isWide()) 14.dp else 84.dp)) { LumiButton {} } }
+                        if (tab) { if (isWide()) Box(Modifier.align(Alignment.CenterStart)) { Rail(Tab.Home, 3) {} } else Box(Modifier.align(Alignment.BottomCenter)) { Dock(Tab.Home, 3) {} } }
                     }
                 }
             }
@@ -126,6 +126,24 @@ class PagesTest {
             }
         }
     }
+    @Test @Config(qualifiers = "w360dp-h4700dp-xhdpi") fun lumiNew() = shoot("lumi-new") {
+        Lit(LumiAccent) {
+            androidx.compose.foundation.layout.Column(Modifier.padding(16.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)) {
+                Written("## Resumo do mês\n\nVocê fez **473 mil views**, com o ==TikTok na frente== e ~~sem~~ `queda`.\n\n| Rede | Views | Tendência |\n|---|---|---|\n| TikTok | 261.000 | subindo |\n| Instagram | 174.000 | parado |\n\n1. Poste às **18h**\n2. Repita o formato\n   - gancho em 2 segundos\n- [x] Agendar o corte\n- [ ] Responder comentários\n\n> 💡 *Dica:* Se não tem clipes com esse gancho, **faça um novo**.\n\n> [!cuidado] Não repita o vídeo.\n\n> Quem segura 3 segundos, segura o vídeo.\n\n---\n\n```\nO lance que calou o Maracanã\n#futebol\n```\n[cartão: Título: \"Por que o meu pai só paga com dinheiro?\"]")
+                json.decodeFromString<List<LumiCard>>("""[{"type":"lines","title":"Views por dia, por rede","columns":["TikTok","Instagram","YouTube"],"items":[{"name":"01/12","values":[9000,6000,3500]},{"name":"02/12","values":[9900,6700,null]},{"name":"03/12","values":[12000,6100,3100]},{"name":"04/12","values":[11200,7200,2900]}]},
+{"type":"columns","title":"Por dia da semana","items":[{"name":"Seg","value":12000},{"name":"Ter","value":9000},{"name":"Qua","value":15000},{"name":"Qui","value":11000},{"name":"Sex","value":21000},{"name":"Sáb","value":18000},{"name":"Dom","value":14000}]},
+{"type":"funnel","title":"Do alcance ao seguidor","items":[{"name":"Alcance","value":473000},{"name":"Assistiram tudo","value":120000},{"name":"Seguiram","value":900}]},
+{"type":"gauge","title":"Metas do mês","items":[{"name":"Views na Viewx","value":710000,"max":1000000},{"name":"Posts","value":18,"max":30}]},
+{"type":"change","title":"Antes e agora","items":[{"name":"Views","before":361000,"now":473000},{"name":"Seguidores novos","before":1200,"now":900}]},
+{"type":"timeline","title":"Sua semana","items":[{"when":"Segunda","text":"Gravar dois cortes","note":"Do podcast de domingo"},{"when":"Quarta","text":"Postar o melhor às 18h"}]},
+{"type":"steps","title":"Como melhorar o gancho","items":[{"text":"Comece no lance","note":"Sem vinheta."},{"text":"Escreva a pergunta na tela"}]},
+{"type":"script","title":"Roteiro de 30 segundos","items":[{"when":"0-3s","text":"Ninguém esperava isso do Neymar.","note":"close no rosto"},{"when":"3-20s","text":"Mostra a jogada inteira."}]},
+{"type":"post","title":"Post pronto","platform":"tiktok","text":"O lance que calou o Maracanã","body":"Ninguém acreditou no que ele fez aos 43.","tags":["#futebol","#neymar","#maracana","#gol"]},
+{"type":"choices","title":"Por onde começamos?","items":[{"text":"Melhorar os ganchos","note":"Efeito mais rápido"},{"text":"Escolher campanha da Viewx"}]},
+{"type":"matrix","title":"O que vale fazer primeiro","items":[{"name":"Texto no primeiro segundo","gain":5,"effort":1},{"name":"Série semanal","gain":4,"effort":4},{"name":"Trocar a capa","gain":2,"effort":1},{"name":"Gravar em estúdio","gain":2,"effort":5}]}]""").forEach { LumiCardView(it, {}) { _, _ -> } }
+            }
+        }
+    }
     @Test @Config(qualifiers = "w360dp-h560dp-xhdpi") fun lumiMoods() = shoot("lumi-moods") {
         Lit(LumiAccent) {
             androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().padding(16.dp), androidx.compose.foundation.layout.Arrangement.spacedBy(20.dp)) {
@@ -136,8 +154,8 @@ class PagesTest {
     @Test fun lumiHello() = shoot("lumi-hello") {
         Lit(LumiAccent) { Box(Modifier.fillMaxSize().padding(16.dp)) { Hello(LumiState(true, true, null, emptyList(), listOf("Como foram as minhas views este mês?", "O que os meus melhores vídeos têm em comum?", "Vale a pena entrar em qual campanha da Viewx?")), null) {} } }
     }
-    @Test fun lumi() { LumiMemory.state = LumiState(true, true, null, emptyList(), listOf("Como foram as minhas views este mês?", "O que os meus melhores vídeos têm em comum?", "Vale a pena entrar em qual campanha da Viewx?")); shoot("lumi") { LumiScreen(null) } }
-    @Test @Config(qualifiers = LAND) fun lumiWide() { LumiMemory.state = LumiState(true, true, null, emptyList(), listOf("Como foram as minhas views este mês?")); shoot("lumi-wide") { LumiScreen(null) } }
+    @Test fun lumi() { LumiMemory.state = LumiState(true, true, null, emptyList(), listOf("Como foram as minhas views este mês?", "O que os meus melhores vídeos têm em comum?", "Vale a pena entrar em qual campanha da Viewx?")); shoot("lumi", tab = true) { LumiScreen() } }
+    @Test @Config(qualifiers = LAND) fun lumiWide() { LumiMemory.state = LumiState(true, true, null, emptyList(), listOf("Como foram as minhas views este mês?")); shoot("lumi-wide", tab = true) { LumiScreen() } }
 
     @Test fun review() = shoot("review") { ReviewFlow("1", o) }
     @Test fun quick() = shoot("quick") { ReviewFlow(null, o) }

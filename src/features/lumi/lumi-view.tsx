@@ -1,6 +1,6 @@
 'use client';
 
-/** Lumi's own page: the conversation, the earlier ones, and what it knows. */
+/** Lumi's own section: the conversation, the earlier ones, and what it knows. */
 import { useCallback, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { BookOpen, MessageSquare, Plus, RefreshCw, Trash2 } from 'lucide-react';
@@ -35,7 +35,7 @@ export function LumiView() {
     <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_280px]">
       <div className="flex min-w-0 flex-col">
         <div className="flex items-center gap-1">
-          <h1 className="mr-auto pl-1 text-[22px] font-semibold tracking-[-0.02em]">Lumi</h1>
+          <h1 className="mr-auto min-w-0 truncate pl-1 text-[22px] font-semibold tracking-[-0.02em]">{chats.find((c) => c.id === chat)?.title ?? 'Lumi'}</h1>
           <Button variant="ghost" size="icon" aria-label="O que o Lumi sabe" onClick={() => setPanel('knows')}><BookOpen /></Button>
           <Button variant="ghost" size="icon" className="xl:hidden" aria-label="Conversas" onClick={() => setPanel('chats')}><MessageSquare /></Button>
           <Button variant="ghost" size="icon" aria-label="Nova conversa" onClick={() => pick(null)}><Plus /></Button>

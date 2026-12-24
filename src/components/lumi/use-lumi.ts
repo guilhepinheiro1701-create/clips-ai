@@ -22,7 +22,8 @@ export function useLumi(chatId: string | null, onChat: (id: string | null) => vo
   const shown = useRef<string | null>(null);
   const reading = useRef<AbortController | null>(null);
 
-  const put = useCallback((m: AgentMessageDto) => setMessages((all) => all.map((x) => (x.id === m.id ? m : x))), []);
+  /** The newest state of a message. One that is over never goes back to being written. */
+  const put = useCallback((m: AgentMessageDto) => setMessages((all) => all.map((x) => (x.id !== m.id || (x.status !== 'running' && m.status === 'running') ? x : m))), []);
 
   /** Read an answer while it is written. A dropped connection is picked up again: the answer lives on the server. */
   const follow = useCallback(async (id: string) => {
@@ -55,7 +56,8 @@ export function useLumi(chatId: string | null, onChat: (id: string | null) => vo
   const load = useCallback(async (id: string) => {
     const c = await api.get<{ messages: AgentMessageDto[] }>(`/api/agent/chats/${id}`);
     if (shown.current !== id) return;
-    setMessages(c.messages);
+    // A question asked while this was on its way is newer than what came back.
+    setMessages((all) => (all.length > c.messages.length ? all : c.messages));
     const open = c.messages.find((m) => m.status === 'running');
     if (open) void follow(open.id);
   }, [follow]);
@@ -81,10 +83,13 @@ export function useLumi(chatId: string | null, onChat: (id: string | null) => vo
     return () => clearInterval(t);
   }, [owed, chatId, load]);
 
-  const send = useCallback(async (text: string, o: { page?: string; think?: boolean } = {}): Promise<boolean> => {
+  const send = useCallback(async (text: string, o: { think?: boolean } = {}): Promise<boolean> => {
     setSending(true);
+    const from = shown.current;
     try {
-      const r = await api.post<{ chatId: string; user: AgentMessageDto; answer: AgentMessageDto }>('/api/agent/ask', { text, ...(shown.current ? { chatId: shown.current } : {}), ...o });
+      const r = await api.post<{ chatId: string; user: AgentMessageDto; answer: AgentMessageDto }>('/api/agent/ask', { text, ...(from ? { chatId: from } : {}), ...o });
+      // Another conversation was opened meanwhile: the answer waits in its own.
+      if (shown.current !== from) return true;
       shown.current = r.chatId;
       setMessages((all) => [...all, r.user, r.answer]);
       onChat(r.chatId);

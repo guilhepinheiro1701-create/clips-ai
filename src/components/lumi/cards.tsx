@@ -3,20 +3,29 @@
 /** The cards Lumi puts in a conversation (lib/agent/cards.ts), in the app's own glass. */
 import Link from 'next/link';
 import { ArrowUpRight, Check, ChevronRight, ExternalLink, Send, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Poster, Status } from '@/components/glass';
-import { Meter, Trend, dayName } from '@/components/glass/charts';
+import { Columns, Meter, Trend, dayName } from '@/components/glass/charts';
 import { Button } from '@/components/ui/button';
 import { UNIT, type Card } from '@/lib/agent/cards';
 import { compact } from '@/lib/words';
 import { cn } from '@/lib/utils';
+import { Change, Choices, Funnel, Gauge, Lines, Matrix, PostCard, Script, StepsCard, Timeline } from './drawings';
 import { Gallery, Go, Heat, Lesson, People, Share, Texts, Versus, VerdictCard, Week, pictureUrl } from './pictures';
 
 export type Tap = (action: 'yes' | 'no' | 'check', item?: number) => Promise<void>;
 
+/** Rises when it is first seen, and then what is inside draws itself (`.canvas` in globals.css). */
 export function CardView({ card, onTap }: { card: Card; onTap: Tap }) {
+  const box = useRef<HTMLElement>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const watch = new IntersectionObserver(([e]) => { if (e!.isIntersecting) { setSeen(true); watch.disconnect(); } }, { rootMargin: '0px 0px -24px' });
+    watch.observe(box.current!);
+    return () => watch.disconnect();
+  }, []);
   return (
-    <section className="glass min-w-0 p-4 sm:p-5">
+    <section ref={box} data-in={seen || undefined} className="canvas glass min-w-0 p-4 sm:p-5">
       {card.title && <h3 className="mb-3 text-[13px] font-medium leading-[18px] text-muted-foreground">{card.title}</h3>}
       <Body card={card} onTap={onTap} />
     </section>
@@ -31,7 +40,7 @@ function Body({ card: c, onTap }: { card: Card; onTap: Tap }) {
           {c.items.map((i, n) => (
             <div key={n} className="flex min-w-0 flex-col">
               <dt className="order-2 text-[13px] leading-[18px] text-muted-foreground [overflow-wrap:anywhere]">{i.label}</dt>
-              <dd className="text-[24px] font-semibold leading-8 tracking-[-0.02em] tabular-nums">{i.value}</dd>
+              <dd className="text-[24px] font-semibold leading-8 tracking-[-0.02em] tabular-nums"><Count value={i.value} /></dd>
               {i.note && <dd className="order-3 text-[12px] leading-4 text-foreground/50">{i.note}</dd>}
             </div>
           ))}
@@ -89,6 +98,17 @@ function Body({ card: c, onTap }: { card: Card; onTap: Tap }) {
           })}
         </ul>
       );
+    case 'columns': return <Columns data={c.items} format={c.unit === 'whole' ? compact : UNIT[c.unit]} label={c.title} />;
+    case 'lines': return <Lines card={c} />;
+    case 'funnel': return <Funnel card={c} />;
+    case 'gauge': return <Gauge card={c} />;
+    case 'change': return <Change card={c} />;
+    case 'timeline': return <Timeline card={c} />;
+    case 'steps': return <StepsCard card={c} />;
+    case 'script': return <Script card={c} />;
+    case 'post': return <PostCard card={c} />;
+    case 'choices': return <Choices card={c} />;
+    case 'matrix': return <Matrix card={c} />;
     case 'gallery': return <Gallery card={c} />;
     case 'people': return <People card={c} />;
     case 'share': return <Share card={c} />;
@@ -151,6 +171,33 @@ function Body({ card: c, onTap }: { card: Card; onTap: Tap }) {
   }
 }
 
+/** A number that runs up to itself, whatever is written around it. */
+function Count({ value }: { value: string }) {
+  const el = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const node = el.current;
+    const m = /\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:,\d+)?/.exec(value);
+    const card = el.current?.closest('.canvas');
+    // Dates, times and "3 de 5" are not amounts.
+    if (!m || !card || /\d[/:]\d| de /.test(value) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const to = Number(m[0].replace(/\./g, '').replace(',', '.'));
+    const digits = m[0].split(',')[1]?.length ?? 0;
+    let frame = 0;
+    let start = 0;
+    const run = (now: number) => {
+      if (!el.current) return;
+      if (!card.hasAttribute('data-in')) { frame = requestAnimationFrame(run); return; }
+      start ||= now;
+      const k = Math.min(1, (now - start) / 800);
+      el.current.textContent = k === 1 ? value : value.replace(m[0], (to * (1 - (1 - k) ** 3)).toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits }));
+      if (k < 1) frame = requestAnimationFrame(run);
+    };
+    frame = requestAnimationFrame(run);
+    return () => { cancelAnimationFrame(frame); if (node) node.textContent = value; };
+  }, [value]);
+  return <span ref={el}>{value}</span>;
+}
+
 function Choose({ yes, icon: Icon, onTap }: { yes: string; icon: typeof Check; onTap: Tap }) {
   const [busy, setBusy] = useState(false);
   const tap = (a: 'yes' | 'no') => { setBusy(true); void onTap(a).finally(() => setBusy(false)); };
@@ -172,7 +219,7 @@ function Line({ card: c }: { card: Extract<Card, { type: 'line' }> }) {
   const line = c.points.map((_, i) => at(i)).join(' ');
   return (
     <figure role="img" aria-label={`${c.title}: ${c.points.map((p) => `${p.date}, ${UNIT[c.unit](p.value)}`).slice(0, 20).join('; ')}`}>
-      <svg viewBox="0 0 300 100" preserveAspectRatio="none" className="h-36 w-full" aria-hidden>
+      <svg viewBox="0 0 300 100" preserveAspectRatio="none" className="wipe h-36 w-full" aria-hidden>
         <polygon points={`0,96 ${line} 300,96`} className="fill-primary/15" />
         <polyline points={line} fill="none" stroke="oklch(0.84 0.10 var(--hue))" strokeWidth="2.5" vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
       </svg>

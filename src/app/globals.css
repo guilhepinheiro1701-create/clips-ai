@@ -325,6 +325,44 @@
     animation: shimmer 1.8s infinite;
   }
 
+  /* A word of an answer as it is written. */
+  .word-in {
+    animation: word-in 420ms ease-out both;
+  }
+  /* What Lumi is doing now: a light that passes over the words. */
+  .shine {
+    color: transparent;
+    background: linear-gradient(100deg, rgb(255 255 255 / 0.5) 35%, rgb(255 255 255 / 0.98) 50%, rgb(255 255 255 / 0.5) 65%) 100% 0 / 260% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    animation: shine 2.1s linear infinite;
+  }
+
+  /* A card of Lumi's: it rises when first seen (data-in), then its parts draw themselves one after the other. */
+  .canvas {
+    opacity: 0;
+  }
+  .canvas[data-in] {
+    animation: canvas-in 560ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+  }
+  .canvas[data-in] :is(li, dl > div, tbody > tr) {
+    animation: rise 460ms cubic-bezier(0.2, 0.9, 0.25, 1) both;
+    animation-delay: calc(140ms + 60ms * var(--n, 0));
+  }
+  .canvas :nth-child(2) { --n: 1; }
+  .canvas :nth-child(3) { --n: 2; }
+  .canvas :nth-child(4) { --n: 3; }
+  .canvas :nth-child(5) { --n: 4; }
+  .canvas :nth-child(6) { --n: 5; }
+  .canvas :nth-child(n + 7) { --n: 6; }
+  .canvas[data-in] .grow-x { transform-origin: left; animation: grow-x 780ms 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .canvas[data-in] .grow-mid { animation: grow-x 700ms 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .canvas[data-in] .grow-y { transform-origin: bottom; animation: grow-y 700ms calc(180ms + 50ms * var(--n, 0)) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .canvas[data-in] .wipe { animation: wipe 1000ms 200ms cubic-bezier(0.4, 0, 0.2, 1) backwards; }
+  .canvas[data-in] .ring-in { animation: ring-in 1000ms 200ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+  .canvas[data-in] .spin-in { animation: spin-in 900ms 120ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .canvas[data-in] .pop { animation: pop 420ms calc(200ms + 55ms * var(--i, 0)) cubic-bezier(0.3, 1.5, 0.5, 1) both; }
+
   /* A scroll area that fades at its edges rather than cutting content dead. */
   .fade-edges-x {
     -webkit-mask-image: linear-gradient(to right, transparent, black 12px, black calc(100% - 12px), transparent);
@@ -358,3 +396,14 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
 }
+
+@keyframes word-in { from { opacity: 0; filter: blur(3px); } }
+@keyframes shine { to { background-position: -60% 0; } }
+@keyframes canvas-in { from { opacity: 0; transform: translateY(18px) scale(0.975); } to { opacity: 1; } }
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+@keyframes grow-x { from { transform: scaleX(0); } }
+@keyframes grow-y { from { transform: scaleY(0); } }
+@keyframes wipe { from { clip-path: inset(-20% 100% -20% 0); } to { clip-path: inset(-20% -5% -20% -5%); } }
+@keyframes ring-in { from { stroke-dasharray: 0 400; } }
+@keyframes spin-in { from { opacity: 0; transform: rotate(-230deg) scale(0.8); } }
+@keyframes pop { from { opacity: 0; scale: 0.4; } }

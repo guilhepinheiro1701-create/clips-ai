@@ -1,6 +1,14 @@
 /** A conversation with Lumi. The answer is written on the server, so leaving the screen never loses it. */
 package app.clipforge.android.ui
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,26 +25,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import app.clipforge.android.data.*
 import kotlinx.coroutines.CancellationException
@@ -49,15 +51,19 @@ object LumiMemory {
     var state by mutableStateOf<LumiState?>(null)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun LumiScreen(asked: String?) = Lit(LumiAccent) {
+fun LumiScreen() = Lit(LumiAccent) {
     val api = LocalApi.current
     val app = LocalApp.current
-    val nav = LocalNav.current
     val sheets = LocalSheets.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
-    var chat by rememberSaveable { mutableStateOf(asked ?: LumiMemory.chat) }
+    // Kept through a restart of the app too; a notification or a link may ask for another one at any time.
+    var kept by rememberSaveable { mutableStateOf(LumiMemory.chat) }
+    LaunchedEffect(Unit) { if (LumiMemory.chat == null) LumiMemory.chat = kept }
+    val chat = LumiMemory.chat
+    var on by remember { mutableStateOf<String?>(null) }
     var messages by remember { mutableStateOf<List<LumiMessage>>(emptyList()) }
     var following by remember { mutableStateOf<String?>(null) }
     var text by rememberSaveable { mutableStateOf("") }
@@ -67,14 +73,14 @@ fun LumiScreen(asked: String?) = Lit(LumiAccent) {
     val list = rememberLazyListState()
     val state = LumiMemory.state
 
-    fun put(m: LumiMessage) { messages = messages.map { if (it.id == m.id) m else it } }
+    fun put(m: LumiMessage) { messages = messages.map { if (it.id != m.id || !it.running && m.running) it else m } }
     suspend fun load() {
         app.attempt({ problem = it }) { LumiMemory.state = api.lumi(); problem = null }
-        val id = chat ?: return
-        app.attempt({ problem = it; if (messages.isEmpty()) { chat = null; LumiMemory.chat = null } }) {
+        val id = LumiMemory.chat ?: return
+        app.attempt({ problem = it; if (messages.isEmpty() && LumiMemory.chat == id) LumiMemory.chat = null }) {
             val fresh = api.lumiChat(id)
             // Not over an answer being read live, which is newer.
-            if (chat == id && following == null) { messages = fresh; following = fresh.find { it.running }?.id }
+            if (LumiMemory.chat == id && following == null && !sending) { messages = fresh; following = fresh.find { it.running }?.id }
         }
     }
     // Claude answers in its own time.
@@ -88,13 +94,18 @@ fun LumiScreen(asked: String?) = Lit(LumiAccent) {
         }
         following = null
     }
+    // Another conversation: nothing of the last one stays.
+    LaunchedEffect(chat) { kept = chat; if (on != chat) { on = chat; messages = emptyList(); following = null } }
     // Stay at the end while it writes, unless the reader went up.
-    val atEnd by remember { derivedStateOf { list.layoutInfo.let { l -> (l.visibleItemsInfo.lastOrNull()?.index ?: 0) >= l.totalItemsCount - 2 } } }
-    val last = messages.lastOrNull()
-    LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.scrollToItem(messages.size) }
-    LaunchedEffect(last?.text?.length, last?.cards?.size, last?.status) { if (messages.isNotEmpty() && atEnd && !list.isScrollInProgress) list.scrollToItem(messages.size) }
+    var stick by remember { mutableStateOf(true) }
+    LaunchedEffect(list) { snapshotFlow { list.isScrollInProgress }.collect { moving -> if (!moving) stick = !list.canScrollForward } }
+    LaunchedEffect(messages.size) { if (messages.isNotEmpty()) { stick = true; list.scrollToItem(messages.size) } }
+    LaunchedEffect(list) {
+        snapshotFlow { list.layoutInfo.visibleItemsInfo.lastOrNull()?.let { it.index to it.offset + it.size } to list.canScrollForward }
+            .collect { (_, more) -> if (more && stick && !list.isScrollInProgress && messages.isNotEmpty()) list.scrollToItem(messages.size) }
+    }
 
-    fun open(id: String?) { chat = id; LumiMemory.chat = id; messages = emptyList(); following = null }
+    fun open(id: String?) { LumiMemory.chat = id }
     fun ask(what: String) {
         val say = what.trim()
         if (say.isEmpty() || sending || following != null) return
@@ -104,37 +115,45 @@ fun LumiScreen(asked: String?) = Lit(LumiAccent) {
         app.act {
             try {
                 val r = api.lumiAsk(say, chat, think)
-                messages = messages + r.user + r.answer
-                chat = r.chatId; LumiMemory.chat = r.chatId
-                following = r.answer.id
+                // Another conversation was opened meanwhile: the answer waits in its own.
+                if (LumiMemory.chat == chat) {
+                    messages = messages + r.user + r.answer
+                    on = r.chatId; LumiMemory.chat = r.chatId
+                    following = r.answer.id
+                }
             } catch (e: Exception) { text = say; throw e } finally { sending = false }
         }
     }
 
-    Column(Modifier.fillMaxSize().imePadding()) {
+    val typing = WindowInsets.isImeVisible
+    Column(Modifier.fillMaxSize().padding(start = LocalRail.current).imePadding()) {
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp, vertical = 8.dp),
             Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
         ) {
-            RoundButton(Icons.Back, "Voltar") { nav.back() }
-            Text("Lumi", Modifier.weight(1f).padding(start = 6.dp).semantics { heading() }, style = Type.Title)
+            Text(state?.chats?.find { it.id == chat }?.title?.ifBlank { null } ?: "Lumi", Modifier.weight(1f).padding(start = 6.dp).semantics { heading() }, style = Type.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             RoundButton(Icons.Star, "O que o Lumi sabe") { sheets.show("O que o Lumi sabe") { Knows(api) } }
             RoundButton(Icons.Clock, "Conversas") { sheets.show("Conversas") { Chats(chat, { sheets.hide(); open(it) }) { id -> app.act { api.lumiForget(id); if (id == chat) open(null); LumiMemory.state = api.lumi() } } } }
             RoundButton(Icons.Plus, "Nova conversa") { open(null) }
         }
         val side = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal).asPaddingValues()
+        Box(Modifier.weight(1f)) {
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().padding(side), list, PaddingValues(16.dp, 8.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(22.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            Modifier.fillMaxSize().padding(side), list, PaddingValues(16.dp, 8.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(22.dp), horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             if (messages.isEmpty()) item("hello") {
                 if (chat != null && problem == null) Box(Modifier.fillMaxWidth().padding(top = 80.dp), Alignment.Center) { Lumi(96.dp, mood = Mood.Thinking) }
                 else Hello(state, problem) { ask(it) }
             }
-            items(messages, { it.id }) { m -> Message(m) { card, action, item -> app.act { put(api.lumiTap(m.id, LumiTap(card, action, item))) } } }
+            items(messages, { it.id }) { m -> Message(m, if (sending || following != null) null else { say -> ask(say) }) { card, action, item -> app.act { put(api.lumiTap(m.id, LumiTap(card, action, item))) } } }
             if (messages.isNotEmpty()) item("end") { Spacer(Modifier.height(1.dp)) }
         }
+            androidx.compose.animation.AnimatedVisibility(messages.isNotEmpty() && !stick && list.canScrollForward, Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp), enter = fadeIn(), exit = fadeOut()) {
+                RoundButton(Icons.Down, "Ir para o fim", floating = true, size = 44.dp) { scope.launch { stick = true; list.animateScrollToItem(messages.size) } }
+            }
+        }
         val off = state != null && !(state.available && state.ready)
-        Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp).glass().padding(8.dp)) {
+        Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = if (isWide() || typing) 10.dp else 92.dp).glass().padding(8.dp)) {
             val field: @Composable (Modifier) -> Unit = { shape ->
                 BasicTextField(
                     text, { text = it.take(4000) }, shape.semantics { contentDescription = "Mensagem para o Lumi" }, enabled = !off, textStyle = Type.Body.copy(color = Ink.Primary), maxLines = if (isWide()) 3 else 6,
@@ -195,55 +214,64 @@ internal fun Hello(state: LumiState?, problem: String?, onAsk: (String) -> Unit)
 }
 
 @Composable
-internal fun Message(m: LumiMessage, onTap: (Int, String, Int?) -> Unit) {
+internal fun Message(m: LumiMessage, onSay: ((String) -> Unit)? = null, onTap: (Int, String, Int?) -> Unit) {
     val accent = LocalAccent.current
     if (m.role == "user") return Box(Modifier.widthIn(max = 720.dp).fillMaxWidth(), Alignment.CenterEnd) {
         Text(m.text, Modifier.padding(start = 48.dp).clip(RoundedCornerShape(22.dp, 22.dp, 8.dp, 22.dp)).background(accent.color.copy(alpha = 0.2f)).padding(horizontal = 16.dp, vertical = 11.dp), style = Type.Subhead)
     }
-    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+    val at = rememberWriting(m.text, m.running && m.doing == null)
+    val shown = wordEnd(m.text, at)
+    val writing = shown < m.text.length
+    val open = m.running || writing
+    Column(Modifier.widthIn(max = 720.dp).fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
             if (m.role == "claude") Text("Resposta do Claude", style = Type.Subhead, color = accent.light)
             else {
                 val step = m.steps.lastOrNull()
-                val busy = m.running && m.text.isEmpty()
                 Lumi(
-                    if (busy) 58.dp else 38.dp, still = !m.running,
-                    mood = when { !m.running -> Mood.Idle; !busy -> Mood.Talking; step?.status == "running" && step.tool in Learning -> Mood.Learning; else -> Mood.Thinking },
+                    38.dp, still = !open,
+                    mood = when { !open -> Mood.Idle; writing || m.text.isNotEmpty() && m.doing == null -> Mood.Talking; step?.status == "running" && step.tool in Learning -> Mood.Learning; else -> Mood.Thinking },
                 )
-                when {
-                    m.running && m.text.isEmpty() -> Text(if (step?.status == "running") "${step.label}…" else if (step != null) "Juntando tudo…" else "Pensando…", style = Type.Subhead, color = Ink.Secondary)
-                    m.steps.isNotEmpty() -> Text(m.steps.map { it.label }.distinct().joinToString(" · "), style = Type.Footnote, color = Ink.Tertiary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (m.running && m.text.isEmpty()) Doing(m.doing ?: "Pensando") else if (!m.running && m.steps.isNotEmpty()) Steps(m.steps)
+            }
+        }
+        m.parts(shown).forEach { p ->
+            when (p) {
+                is LumiPart.Shown -> key("c${p.card}") { LumiCardView(m.cards[p.card], onSay) { action, item -> onTap(p.card, action, item) } }
+                is LumiPart.Said -> key("t${p.from}") {
+                    // Selecting is for words that stand still.
+                    if (open) Written(p.text, cut = p.last, fresh = if (p.last) at - shown else null) else SelectionContainer { Written(p.text) }
                 }
             }
         }
-        m.cards.forEachIndexed { i, c -> LumiCardView(c) { action, item -> onTap(i, action, item) } }
-        if (m.text.isNotEmpty()) SelectionContainer { Written(m.text) }
-        m.note?.let { Text(it, style = Type.Footnote, color = if (m.status == "failed") Ink.Bad else Ink.Warn) }
+        if (m.running && !writing && m.text.isNotEmpty()) m.doing?.let { Doing(it) }
+        if (!open) m.note?.let { Text(it, style = Type.Footnote, color = if (m.status == "failed") Ink.Bad else Ink.Warn) }
     }
 }
 
+/** What it is doing at this moment, with a light passing over the words. */
 @Composable
-internal fun Written(text: String) {
-    val go = openLink()
-    val blocks = remember(text) { Words.blocks(text) }
-    val link = LocalAccent.current.light
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        blocks.forEach { b ->
-            val words = remember(b, link) { styled(b.spans, link, go) }
-            if (b.mark == null) Text(words, style = Type.Body)
-            else Row(Modifier.padding(start = 4.dp)) { Text(b.mark, Modifier.width(24.dp), style = Type.Body, color = link); Text(words, Modifier.weight(1f), style = Type.Body) }
-        }
-    }
+private fun Doing(words: String) {
+    val pass by rememberInfiniteTransition(label = "doing").animateFloat(-0.4f, 1.4f, infiniteRepeatable(tween(1_900, easing = LinearEasing)), label = "light")
+    var width by remember { mutableIntStateOf(1) }
+    Text(
+        "$words…", Modifier.onSizeChanged { width = it.width }.semantics { liveRegion = LiveRegionMode.Polite },
+        style = Type.Subhead.copy(brush = Brush.linearGradient(listOf(Ink.Tertiary, Ink.Primary, Ink.Tertiary), Offset(width * (pass - 0.3f), 0f), Offset(width * (pass + 0.3f), 0f))),
+    )
 }
 
-private fun styled(spans: List<Span>, color: Color, go: (String) -> Unit): AnnotatedString = buildAnnotatedString {
-    spans.forEach { s ->
-        when (s) {
-            is Span.Plain -> append(s.text)
-            is Span.Bold -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(s.text) }
-            is Span.Soft -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(s.text) }
-            is Span.Code -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = Color.White.copy(alpha = 0.1f))) { append(s.text) }
-            is Span.Link -> withLink(LinkAnnotation.Clickable(s.url, TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline))) { go(s.url) }) { append(s.text) }
+/** What was done for this answer: one line, opened by a tap. */
+@Composable
+private fun Steps(steps: List<LumiStep>) {
+    val each = remember(steps) { steps.distinctBy { it.label to (it.status == "failed") } }
+    var open by rememberSaveable { mutableStateOf(false) }
+    val first = each.find { it.status != "failed" } ?: each.first()
+    Column(Modifier.animateContentSize().then(if (each.size > 1) Modifier.pressable(label = "O que foi lido", sink = 0.99f) { open = !open } else Modifier).padding(vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
+        (if (open) each else listOf(first)).forEach { s ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (s.status == "failed") Icons.Close else Icons.Check, null, Modifier.size(14.dp), if (s.status == "failed") Ink.Bad else LocalAccent.current.light)
+                Text(s.label + if (!open && each.size > 1) " e mais ${each.size - 1}" else "", style = Type.Footnote, color = Ink.Tertiary)
+            }
         }
     }
 }

@@ -22,6 +22,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -37,16 +39,22 @@ import app.clipforge.android.data.lumiNumber
 import app.clipforge.android.data.routeFor
 import java.time.LocalDate
 
-private val Known = setOf("figures", "line", "bars", "table", "list", "progress", "plan", "confirm", "claude", "gallery", "people", "share", "versus", "heat", "calendar", "texts", "verdict", "lesson")
+private val Known = setOf("figures", "line", "bars", "table", "list", "progress", "plan", "confirm", "claude", "gallery", "people", "share", "versus", "heat", "calendar", "texts", "verdict", "lesson",
+    "columns", "lines", "funnel", "gauge", "change", "timeline", "steps", "script", "post", "choices", "matrix")
 
 @Composable
-fun LumiCardView(card: LumiCard, onTap: (action: String, item: Int?) -> Unit) {
+fun LumiCardView(card: LumiCard, onSay: ((String) -> Unit)? = null, onTap: (action: String, item: Int?) -> Unit) {
     if (card.type !in Known) return
-    Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(12.dp)) {
+    val drawn = rememberDrawn()
+    CompositionLocalProvider(LocalDrawn provides drawn) {
+    Column(
+        Modifier.fillMaxWidth().graphicsLayer { val p = drawn.value.part(0f, 0.45f); alpha = p; translationY = (1f - p) * 20.dp.toPx(); scaleX = 0.97f + 0.03f * p; scaleY = scaleX }.glass().padding(18.dp),
+        Arrangement.spacedBy(12.dp),
+    ) {
         card.title?.takeIf { it.isNotBlank() }?.let { Text(it, style = Type.Footnote, color = Ink.Secondary) }
         when (card.type) {
-            "figures" -> card.items.chunked(2).forEach { pair ->
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
+            "figures" -> card.items.chunked(2).forEachIndexed { n, pair ->
+                Row(Modifier.rise(n).fillMaxWidth(), Arrangement.spacedBy(14.dp)) {
                     pair.forEach { i ->
                         Column(Modifier.weight(1f)) {
                             Text(i.words, style = Type.Title)
@@ -72,7 +80,7 @@ fun LumiCardView(card: LumiCard, onTap: (action: String, item: Int?) -> Unit) {
                 }
             }
             "table" -> Table(card)
-            "list" -> card.items.forEach { Item(it) }
+            "list" -> card.items.forEachIndexed { n, i -> Box(Modifier.rise(n)) { Item(i) } }
             "progress" -> card.items.forEach { i ->
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -92,17 +100,27 @@ fun LumiCardView(card: LumiCard, onTap: (action: String, item: Int?) -> Unit) {
             "texts" -> LumiTexts(card)
             "verdict" -> LumiVerdict(card)
             "lesson" -> LumiLesson(card) { onTap("no", null) }
-            "plan" -> Column { card.items.forEachIndexed { n, i -> Task(i) { onTap("check", n) } } }
+            "plan" -> Column { card.items.forEachIndexed { n, i -> Box(Modifier.rise(n)) { Task(i) { onTap("check", n) } } } }
             "confirm" -> Confirm(card, onTap)
             "claude" -> Request(card, onTap)
+            "columns" -> LumiColumns(card)
+            "lines" -> LumiLines(card)
+            "funnel" -> LumiFunnel(card)
+            "gauge" -> LumiGauge(card)
+            "change" -> LumiChange(card)
+            "timeline" -> LumiTimeline(card)
+            "steps" -> LumiSteps(card)
+            "script" -> LumiScript(card)
+            "post" -> LumiPost(card)
+            "choices" -> LumiChoices(card, onSay)
+            "matrix" -> LumiMatrix(card)
         }
+    }
     }
 }
 
 @Composable
-private fun Meter(value: Double) = Box(Modifier.fillMaxWidth().height(8.dp).clip(Shapes.Pill).background(Color.White.copy(alpha = 0.08f))) {
-    Box(Modifier.fillMaxWidth(value.toFloat().coerceIn(0f, 1f)).fillMaxHeight().clip(Shapes.Pill).background(LocalAccent.current.color))
-}
+private fun Meter(value: Double) = Bar(value, LocalAccent.current.color)
 
 @Composable
 private fun Item(i: LumiItem) {
@@ -212,14 +230,17 @@ private fun LumiLine(c: LumiCard) {
     val top = c.points.maxOf { it.value }.coerceAtLeast(1e-9)
     fun day(d: String) = runCatching { LocalDate.parse(d.take(10)).format(ptBr("d MMM")) }.getOrDefault(d)
     fun say(i: Int) = "${day(c.points[i].date)} · ${lumiNumber(c.points[i].value, c.unit)}"
+    val drawn = LocalDrawn.current
     val peak = c.points.indices.maxBy { c.points[it].value }
     Canvas(Modifier.fillMaxWidth().height(130.dp).semantics { contentDescription = "Maior: ${say(peak)}. Último: ${say(c.points.lastIndex)}" }) {
         fun at(i: Int) = Offset(size.width * i / (c.points.size - 1), size.height * (1f - 0.92f * (c.points[i].value / top).toFloat()))
         val line = Path().apply { c.points.indices.forEach { i -> at(i).let { if (i == 0) moveTo(it.x, it.y) else lineTo(it.x, it.y) } } }
         val area = Path().apply { addPath(line); lineTo(size.width, size.height); lineTo(0f, size.height); close() }
+        clipRect(right = size.width * drawn.value.part(0.15f, 0.85f) + 5.dp.toPx(), top = -5.dp.toPx()) {
         drawPath(area, Brush.verticalGradient(listOf(accent.color.copy(alpha = 0.32f), Color.Transparent)))
         drawPath(line, accent.light, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
         drawCircle(accent.light, 4.dp.toPx(), at(peak))
+        }
     }
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
         Text(day(c.points.first().date), style = Type.Caption, color = Ink.Tertiary)

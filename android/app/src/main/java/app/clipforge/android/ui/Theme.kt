@@ -43,7 +43,7 @@ object Ink {
     val Bad = Color(0xFFFF8A85)
 }
 
-private fun oklch(light: Float, chroma: Float, hue: Float): Color {
+internal fun oklch(light: Float, chroma: Float, hue: Float): Color {
     val turn = Math.toRadians(hue.toDouble())
     return Color(light, (chroma * cos(turn)).toFloat(), (chroma * sin(turn)).toFloat(), 1f, ColorSpaces.Oklab).convert(ColorSpaces.Srgb)
 }

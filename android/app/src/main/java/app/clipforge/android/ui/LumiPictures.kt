@@ -1,9 +1,6 @@
 /** Lumi's richer cards: covers, faces, shares, a week, a map of hours, texts to copy (components/lumi/pictures.tsx). */
 package app.clipforge.android.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -48,7 +45,7 @@ internal fun LumiGallery(c: LumiCard) {
     val go = openLink()
     Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
         c.items.forEachIndexed { n, i ->
-            Column(Modifier.width(128.dp).then(i.href?.let { Modifier.pressable(label = i.title) { go(it) } } ?: Modifier), Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.rise(n).width(128.dp).then(i.href?.let { Modifier.pressable(label = i.title) { go(it) } } ?: Modifier), Arrangement.spacedBy(2.dp)) {
                 Box {
                     LumiPicture(i.image, Modifier.fillMaxWidth().aspectRatio(9f / 14f))
                     if (i.words.isNotEmpty()) Text(
@@ -72,7 +69,7 @@ internal fun LumiPeople(c: LumiCard) {
         c.items.forEachIndexed { n, p ->
             val place = p.place ?: (n + 1)
             Row(
-                Modifier.fillMaxWidth().clip(Shapes.Inner).then(if (p.mine) Modifier.background(accent.soft) else Modifier).heightIn(min = 54.dp).padding(horizontal = 6.dp),
+                Modifier.rise(n).fillMaxWidth().clip(Shapes.Inner).then(if (p.mine) Modifier.background(accent.soft) else Modifier).heightIn(min = 54.dp).padding(horizontal = 6.dp),
                 Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
             ) {
                 Text("$place", Modifier.widthIn(min = 24.dp), style = Type.Subhead, color = if (place <= 3) accent.light else Ink.Tertiary, textAlign = TextAlign.Center)
@@ -92,14 +89,16 @@ internal fun LumiPeople(c: LumiCard) {
 internal fun LumiShare(c: LumiCard) {
     val accent = LocalAccent.current
     val items = c.items.sortedByDescending { it.number }
+    val drawn = LocalDrawn.current
     val total = items.sumOf { it.number }.takeIf { it > 0 } ?: 1.0
     fun shade(i: Int) = if (i == 0) accent.light else lerp(accent.color, Ink.Night, ((i - 1) * 0.2f).coerceAtMost(0.7f))
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
         Canvas(Modifier.size(104.dp).clearAndSetSemantics { }) {
             val w = 14.dp.toPx()
+            val turn = drawn.value.part(0.1f, 0.8f)
             var from = -90f
             items.forEachIndexed { i, x ->
-                val part = (x.number / total * 360).toFloat()
+                val part = (x.number / total * 360).toFloat() * turn
                 drawArc(shade(i), from, (part - if (items.size > 1) 3f else 0f).coerceAtLeast(0.5f), false, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), style = Stroke(w))
                 from += part
             }
@@ -148,8 +147,8 @@ internal fun LumiHeat(c: LumiCard) {
             Spacer(Modifier.width(32.dp))
             c.columns.forEach { Text(it.substringBefore(" às "), Modifier.weight(1f), style = Type.Caption, color = Ink.Tertiary, textAlign = TextAlign.Center, maxLines = 1) }
         }
-        c.items.forEach { r ->
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        c.items.forEachIndexed { n, r ->
+            Row(Modifier.rise(n), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(r.name.take(3), Modifier.width(32.dp), style = Type.Footnote, color = Ink.Secondary)
                 r.values.forEachIndexed { i, v ->
                     Box(
@@ -192,13 +191,13 @@ internal fun LumiTexts(c: LumiCard) {
     var copied by remember { mutableStateOf(-1) }
     LaunchedEffect(copied) { if (copied >= 0) { kotlinx.coroutines.delay(1_600); copied = -1 } }
     c.items.forEachIndexed { n, t ->
-        Row(Modifier.fillMaxWidth().clip(Shapes.Inner).background(Color.White.copy(alpha = 0.06f)).padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.rise(n).fillMaxWidth().clip(Shapes.Inner).background(Color.White.copy(alpha = 0.06f)).padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(vertical = 6.dp), Arrangement.spacedBy(3.dp)) {
                 Text(t.text, style = Type.Subhead)
                 t.note?.let { Text(it, style = Type.Footnote, color = Ink.Secondary) }
             }
             RoundButton(if (copied == n) Icons.Check else Icons.Copy, if (copied == n) "Copiado" else "Copiar: ${t.text}", size = 44.dp, tint = if (copied == n) Ink.Good else Ink.Secondary) {
-                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Lumi", t.text))
+                copy(context, t.text)
                 copied = n
             }
         }

@@ -5,6 +5,7 @@ import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -19,6 +20,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -34,6 +36,7 @@ import dev.chrisbanes.haze.hazeSource
 
 enum class Tab(val route: String, val label: String, val icon: ImageVector, val accent: Accent) {
     Home("home", "Início", Icons.Home, Accent.Home),
+    Lumi("talk", "Lumi", Icons.Note, LumiAccent),
     Review("review", "Revisão", Icons.Review, Accent(345f)),
     Metrics("metrics", "Métricas", Icons.Chart, Accent(190f)),
     Calendar("calendar", "Agenda", Icons.Calendar, Accent(252f)),
@@ -71,7 +74,7 @@ fun Modifier.shared(key: String, shape: Shape = Shapes.Inner): Modifier {
     }
 }
 
-@OptIn(ExperimentalSharedTransitionApi::class)
+@OptIn(ExperimentalSharedTransitionApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun Main(backdrop: HazeState) {
     val app = LocalApp.current
@@ -114,8 +117,9 @@ fun Main(backdrop: HazeState) {
                             tab(Tab.Home) { Home(overview) }
                             tab(Tab.Review) { ReviewScreen(overview) }
                             tab(Tab.Calendar) { CalendarScreen(overview) }
+                            tab(Tab.Lumi) { LumiScreen() }
                             tab(Tab.Metrics) { MetricsScreen() }
-                            // Projects open from Home (the dock keeps five tabs).
+                            // Projects open from Home (the dock keeps six tabs).
                             screen("projects") { Lit(Accent(165f)) { ProjectsScreen(overview) } }
                             tab(Tab.Ranking) { RankingScreen() }
                             screen("quick-review") { ReviewFlow(null, overview) }
@@ -128,7 +132,14 @@ fun Main(backdrop: HazeState) {
                             screen("alerts") { AlertsScreen() }
                             screen("modes") { ModesScreen() }
                             screen("notify-settings") { NotifySettingsScreen() }
-                            screen("lumi?chat={chat}") { LumiScreen(it.arguments?.getString("chat")?.ifEmpty { null }) }
+                            // A link or a notification names a conversation; it opens in Lumi's own tab.
+                            screen("lumi?chat={chat}") { from ->
+                                LaunchedEffect(Unit) {
+                                    from.arguments?.getString("chat")?.ifEmpty { null }?.let { LumiMemory.chat = it }
+                                    nav.back()
+                                    nav.openTab(Tab.Lumi)
+                                }
+                            }
                             screen("tools") { ToolsScreen() }
                             screen("studio?path={path}&title={title}") { StudioScreen(it.arguments?.getString("path") ?: "/", it.arguments?.getString("title").orEmpty()) }
                         }
@@ -136,13 +147,10 @@ fun Main(backdrop: HazeState) {
                 }
             }
             val waiting = overview.review?.count { it.needsOwner } ?: 0
-            // Lumi, over every tab.
+            // Writing to Lumi, the keyboard takes the place of the dock.
+            val typing = tab == Tab.Lumi && WindowInsets.isImeVisible
             AnimatedVisibility(
-                tab != null, Modifier.align(Alignment.BottomEnd).safeDrawingPadding().padding(end = 14.dp, bottom = if (wide) 14.dp else 84.dp),
-                enter = scaleIn(Motion.settle()) + fadeIn(), exit = scaleOut(tween(180)) + fadeOut(tween(160)),
-            ) { LumiButton { nav.navigate("lumi") } }
-            AnimatedVisibility(
-                tab != null && !wide, Modifier.align(Alignment.BottomCenter),
+                tab != null && !wide && !typing, Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically(Motion.settle()) { it } + fadeIn(), exit = slideOutVertically(tween(260, easing = Motion.Out)) { it } + fadeOut(),
             ) { Dock(place, waiting, nav::openTab) }
             AnimatedVisibility(
@@ -171,7 +179,7 @@ internal fun Rail(current: Tab, waiting: Int, onOpen: (Tab) -> Unit) {
                 Arrangement.spacedBy(3.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
             ) {
                 Box {
-                    Icon(tab.icon, null, Modifier.size(21.dp), if (on) accent.light else Ink.Secondary)
+                    TabIcon(tab, on, 21.dp)
                     if (tab == Tab.Review && waiting > 0) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-3).dp).size(9.dp).clip(Shapes.Pill).background(accent.color))
                 }
                 Text(tab.label, style = Type.Caption, fontSize = 10.5.sp, color = if (on) accent.light else Ink.Tertiary, maxLines = 1, softWrap = false)
@@ -186,26 +194,29 @@ private val AnimatedContentTransitionScope<NavBackStackEntry>.toTab get() = Tab.
 internal fun Dock(current: Tab, waiting: Int, onOpen: (Tab) -> Unit) {
     val accent = LocalAccent.current
     Row(
-        Modifier.navigationBarsPadding().padding(bottom = 12.dp).floatingGlass(LocalBackdrop.current, Shapes.Pill).padding(6.dp),
+        Modifier.navigationBarsPadding().padding(start = 10.dp, end = 10.dp, bottom = 12.dp).widthIn(max = 460.dp).fillMaxWidth().floatingGlass(LocalBackdrop.current, RoundedCornerShape(28.dp)).padding(6.dp),
         Arrangement.spacedBy(2.dp), Alignment.CenterVertically,
     ) {
         Tab.entries.forEach { tab ->
             val on = tab == current
             val fill by animateColorAsState(accent.color.copy(alpha = if (on) 0.16f else 0f), tween(240), label = "dock")
-            Row(
-                Modifier.pressable(role = Role.Tab, sink = 0.94f) { onOpen(tab) }
+            Column(
+                Modifier.weight(1f).pressable(role = Role.Tab, sink = 0.94f) { onOpen(tab) }
                     .semantics { selected = on; contentDescription = if (tab == Tab.Review && waiting > 0) "${tab.label}, $waiting para revisar" else tab.label }
-                    .clip(Shapes.Pill).background(fill).height(54.dp).widthIn(min = 44.dp).padding(horizontal = if (on) 14.dp else 10.dp), // five tabs and a Portuguese label fit a 360 dp phone
-                Arrangement.Center, Alignment.CenterVertically,
+                    .clip(RoundedCornerShape(22.dp)).background(fill).height(56.dp),
+                Arrangement.spacedBy(4.dp, Alignment.CenterVertically), Alignment.CenterHorizontally,
             ) {
                 Box {
-                    Icon(tab.icon, null, Modifier.size(23.dp), if (on) accent.light else Ink.Secondary)
+                    TabIcon(tab, on, 23.dp)
                     if (tab == Tab.Review && waiting > 0) Box(Modifier.align(Alignment.TopEnd).offset(4.dp, (-3).dp).size(9.dp).clip(Shapes.Pill).background(accent.color))
                 }
-                AnimatedVisibility(on, enter = expandHorizontally(Motion.settle()) + fadeIn(), exit = shrinkHorizontally(Motion.settle()) + fadeOut()) {
-                    Text(tab.label, Modifier.padding(start = 8.dp), style = Type.Subhead, color = accent.light, maxLines = 1, softWrap = false)
-                }
+                Text(tab.label, style = Type.Caption, fontSize = 10.5.sp, lineHeight = 12.sp, color = if (on) accent.light else Ink.Secondary, maxLines = 1, softWrap = false)
             }
         }
     }
 }
+
+/** Lumi has a face instead of an icon. */
+@Composable
+private fun TabIcon(tab: Tab, on: Boolean, size: Dp) =
+    if (tab == Tab.Lumi) Lumi(size, still = true) else Icon(tab.icon, null, Modifier.size(size), if (on) LocalAccent.current.light else Ink.Secondary)

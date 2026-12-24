@@ -1,0 +1,137 @@
+import { describe, expect, it } from 'vitest';
+import type { Card } from '@/lib/agent/cards';
+import { Answer, bestOffer, callsIn, looping, spoken } from '@/agent/writer';
+import { ownCard } from '@/agent/draw';
+import { over, together } from '@/agent/tools';
+
+const bars = (title: string): Card => ({ type: 'bars', title, unit: 'whole', items: [{ name: 'a', value: 1 }] });
+const confirm: Card = { type: 'confirm', title: 'Postar?', tool: 'post_clip', lines: [], status: 'waiting' } as unknown as Card;
+/** Feeds the text a few letters at a time, as the model does, and returns every view on the way. */
+function live(a: Answer, text: string, sure = false): string[] {
+  const seen: string[] = [];
+  for (let i = 4; i < text.length + 4; i += 4) { a.write(text.slice(0, i), sure); seen.push(a.view().text); }
+  return seen;
+}
+const grows = (seen: string[]) => seen.every((t, i) => !i || t.startsWith(seen[i - 1]!.trimEnd()));
+const LONG = 'Suas views subiram bastante no período que você perguntou, e quem puxou foi o TikTok, como já vinha acontecendo nas semanas anteriores a esta, com folga.';
+
+describe('what the owner sees of an answer', () => {
+  it('only grows, letter by letter, whatever is in it', () => {
+    const a = new Answer('como vão as views?', () => '');
+    a.offer([bars('Por rede'), { ...bars('Dias'), type: 'line' } as Card]);
+    const seen = live(a, `${LONG} E mais.\n\n[[c1]]\n\nVeja a [Agenda](/plano) e o **horário**.\n\n- um\n- dois\n\n[[c9]]\n\nFim.`);
+    expect(grows(seen)).toBe(true);
+    expect(seen.join('')).not.toMatch(/\[\[|\u0001|c9/);
+    a.close(true); a.finish();
+    expect(a.view().text).toContain('Fim.');
+    expect(a.view().cards).toHaveLength(1);
+  });
+
+  it('does not show thinking aloud before a call, nor a short answer until it is over', () => {
+    const a = new Answer('x', () => '');
+    expect(live(a, 'Vou olhar os números dos seus vídeos para responder isso direito.').join('')).toBe('');
+    a.close(false);
+    a.write('São 3.', true); a.close(true); a.finish();
+    expect(a.view().text).toBe('São 3.');
+  });
+
+  it('puts a card where the model named it, once', () => {
+    const a = new Answer('x', () => '');
+    expect(a.offer([bars('Por rede'), bars('Duração')])).toContain('[[c2]] barras: Duração');
+    a.write('Primeiro.\n\n[[c2]]\n\nDepois.\n\n[[c2]]', true); a.close(true); a.finish();
+    const v = a.view();
+    expect(v.text).toBe('Primeiro.\n\nDepois.');
+    expect(v.cards.map((c) => [('title' in c ? c.title : ''), c.at])).toEqual([['Duração', 'Primeiro.'.length]]);
+  });
+
+  it('chooses the card that answers the question when none was named, and no more than one', () => {
+    const offers: Card[] = [bars('Por duração'), { type: 'heat', title: 'Horários', unit: 'views', cells: [] } as unknown as Card];
+    expect(bestOffer('Qual o melhor horário para postar?', offers)).toBe(1);
+    const a = new Answer('Qual o melhor horário para postar?', () => '');
+    a.offer(offers);
+    a.write('Às 18h.\n\nPoste antes do jantar.', true); a.close(true); a.finish();
+    expect(a.view().cards).toMatchObject([{ type: 'heat', at: 'Às 18h.'.length }]);
+  });
+
+  it('keeps what waits for a tap at the end, and never loses a drawn card', () => {
+    const a = new Answer('x', () => '');
+    a.add(confirm); a.add({ type: 'texts', title: 'Ganchos', items: [] } as unknown as Card);
+    a.write('Aqui vão.\n\nEscolha um.', true); a.close(true); a.finish();
+    expect(a.view().cards.map((c) => c.type)).toEqual(['texts', 'confirm']);
+    expect(a.view().cards[1]!.at).toBe(a.view().text.length);
+  });
+
+  it('turns cards written as words into a card to copy from', () => {
+    const a = new Answer('x', () => '');
+    const seen = live(a, `${LONG}\n\n[cartão: Gancho que funciona (458x o normal): "Der errado, meu pai paga"]\n[cartão: Título: "Por que o meu pai?"]\n\nFim da história.`);
+    expect(grows(seen)).toBe(true);
+    a.close(true); a.finish();
+    expect(a.view().text).toBe(`${LONG}\n\nFim da história.`);
+    expect(a.view().cards).toMatchObject([{ type: 'texts', at: LONG.length, items: [{ text: 'Der errado, meu pai paga', note: 'Gancho que funciona (458x o normal)' }, { text: 'Por que o meu pai?', note: 'Título' }] }]);
+  });
+
+  it('answers with words even when the model only drew', () => {
+    const a = new Answer('x', () => '');
+    a.add(bars('A')); a.finish('Aqui está.');
+    expect(a.view()).toMatchObject({ text: 'Aqui está.', cards: [{ title: 'A' }] });
+  });
+
+  it('keeps cards in their order while more arrive', () => {
+    const a = new Answer('x', () => '');
+    a.add(bars('A')); a.write(`${LONG} E segue.\n\nMais um parágrafo aqui embaixo.`, false);
+    const first = a.view().cards;
+    a.close(true); a.add(bars('B'));
+    expect(first).toHaveLength(1);
+    expect(a.view().cards.map((c) => 'title' in c && c.title)).toEqual(['A', 'B']);
+  });
+});
+
+describe('words of the machine', () => {
+  it('are taken out, whole or cut', () => {
+    expect(spoken('<think>hum</think>Oi <tool_call>{"name":')).toBe('Oi ');
+    expect(spoken('Oi<|im_end|>')).toBe('Oi');
+  });
+  it('are run when they were meant as calls', () => {
+    expect(callsIn('<tool_call>{"name":"get_metrics","arguments":{"days":7}}</tool_call>')).toEqual([{ function: { name: 'get_metrics', arguments: { days: 7 } } }]);
+    expect(callsIn('<function=x>\n<parameter=a>\n3\n</parameter>\n</function>')).toEqual([{ function: { name: 'x', arguments: { a: 3 } } }]);
+  });
+  it('stops a model that says the same line for ever', () => {
+    const line = 'Poste mais vezes por semana no mesmo horário.\n';
+    expect(looping(line + 'Outra coisa bem diferente aqui.\n' + line)).toBe(true);
+    expect(looping('| a | b |\n|---|---|\n| 1 | 2 |\n')).toBe(false);
+  });
+});
+
+describe('steps', () => {
+  it('say what is being done, together, and what was done', () => {
+    expect(together(['Lendo as views', 'Lendo os números dos vídeos', 'Lendo as views'])).toBe('Lendo as views e os números dos vídeos');
+    expect(over('Lendo as views', true)).toBe('Li as views');
+    expect(over('Lendo as views', false)).toBe('Não consegui ler as views');
+  });
+});
+
+describe('the new drawings', () => {
+  const draw = (tipo: string, itens: unknown[], evidence = '') => ownCard({ tipo, titulo: 'T', itens }, evidence);
+  it('take the shape their page expects', () => {
+    expect(draw('roteiro', [['0-3s', 'Olha isso', 'close no rosto']])).toMatchObject({ type: 'script', items: [{ when: '0-3s', text: 'Olha isso', note: 'close no rosto' }] });
+    // As the model really sent it: every scene in one text, the last one cut short.
+    const packed = `["0-3s", "Fala: 'Ninguém esperava.'", "Visual: Close no rosto."], ["3-10s", "Fala: 'Ele marcou [número] gols.'", "Visual: Montagem."], ["10-20s", "Fala: 'Mas o`;
+    const scenes = [{ when: '0-3s', text: 'Ninguém esperava.', note: 'Close no rosto.' }, { when: '3-10s', text: 'Ele marcou [número] gols.', note: 'Montagem.' }];
+    for (const itens of [packed, [packed], [[packed]]]) expect(draw('roteiro', itens as unknown[][])).toMatchObject({ items: [...scenes, { when: '10-20s' }] });
+    expect(draw('roteiro', ['["0-3s","Oi","rosto"]', '["3-9s","Tchau"]'] as unknown as unknown[][])).toMatchObject({ items: [{ when: '0-3s', text: 'Oi', note: 'rosto' }, { when: '3-9s', text: 'Tchau' }] });
+    expect(draw('roteiro', ['0-3s', 'Oi', 'rosto', '3-9s', 'Tchau'] as unknown as unknown[][])).toMatchObject({ items: [{ when: '0-3s', text: 'Oi', note: 'rosto' }, { when: '3-9s', text: 'Tchau' }] });
+    expect(draw('textos', ['Um [valor] só', 'Neymar: o fim'] as unknown as unknown[][])).toMatchObject({ items: [{ text: 'Um [valor] só' }, { text: 'Neymar: o fim' }] });
+    expect(draw('post', [['titulo', 'Gol'], ['legenda', 'Que gol'], ['hashtags', '#gol futebol'], ['rede', 'TikTok']])).toMatchObject({ type: 'post', text: 'Gol', body: 'Que gol', tags: ['#gol', '#futebol'], platform: 'tiktok' });
+    expect(draw('passos', [['1. Abra a Agenda', 'lá em cima']])).toMatchObject({ type: 'steps', items: [{ text: 'Abra a Agenda' }] });
+    expect(draw('prioridade', [['Série', 9, 0]])).toMatchObject({ type: 'matrix', items: [{ gain: 5 }] });
+    expect(draw('opcoes', [['A'], ['B']])).toMatchObject({ type: 'choices' });
+    expect(draw('linha_do_tempo', [['Hoje', 'Gravar']])).toMatchObject({ type: 'timeline', items: [{ when: 'Hoje' }] });
+  });
+  it('refuse numbers nobody read', () => {
+    expect(() => draw('antes_depois', [['Views', 5000, 9000]])).toThrow(/não vieram/);
+    expect(draw('antes_depois', [['Views', 5000, 9000]], 'views 5000 e 9000')).toMatchObject({ type: 'change', items: [{ before: 5000, now: 9000 }] });
+    expect(draw('funil', [['Curtidas', 50], ['Views', 900]], '50 900')).toMatchObject({ type: 'funnel', items: [{ name: 'Views' }, { name: 'Curtidas' }] });
+    expect(draw('linhas', [['', 'TikTok', 'YouTube'], ['01/12', 300, 400], ['02/12', 300, 400]], '300 400')).toMatchObject({ type: 'lines', columns: ['TikTok', 'YouTube'], items: [{ values: [300, 400] }, {}] });
+    expect(draw('medidor', [['Meta', 700, 1000]], '700 1000')).toMatchObject({ type: 'gauge', items: [{ value: 700, max: 1000 }] });
+  });
+});

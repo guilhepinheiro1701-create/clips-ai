@@ -35,6 +35,7 @@ const CARDS: Record<string, (r: Json, args: Json) => Card[]> = {
       { label: 'Posts', value: whole(r.posts ?? 0) },
       ...(isNum(r.viewsPerPost) ? [{ label: 'Por post', value: compact(r.viewsPerPost) }] : []),
     ] },
+    ...(isNum(r.previous) && r.previous > 0 ? [{ type: 'change' as const, title: `Estes ${r.days} dias e os ${r.days} antes`, unit: 'whole' as const, items: [{ name: 'Views', before: r.previous, now: r.total ?? 0 }] }] : []),
     ...(list(r.daily).length > 2 ? [{ type: 'line' as const, title: 'Views por dia', unit: 'whole' as const, points: list(r.daily).map((d) => ({ date: d.date, value: d.views })) }] : []),
     ...(list(r.byChannel).filter((c) => c.views).length > 1 ? [{ type: 'share' as const, title: 'Views por rede', unit: 'whole' as const, items: list(r.byChannel).filter((c) => c.views).map((c) => ({ name: network(c.platform), value: c.views })) }] : []),
   ],
@@ -170,7 +171,7 @@ const SHORTER: Record<string, (r: Json) => Json> = {
     const days = list(r.daily);
     const best = [...days].sort((a, b) => b.views - a.views)[0];
     const sum = (part: Json[]) => part.reduce((s, d) => s + (d.views ?? 0), 0);
-    return { days: r.days, total_views: r.total, per_day: r.perDay, posts: r.posts, views_per_post: r.viewsPerPost, the_period_before: r.previous ?? 'não se sabe', by_network: list(r.byChannel).map((c) => `${network(c.platform)}: ${whole(c.views)} views, ${whole((c.share ?? 0) * 100)}% do total`), last_7_days: sum(days.slice(-7)), the_7_days_before: days.length >= 14 ? sum(days.slice(-14, -7)) : null, best_day: best && { date: best.date, views: best.views } };
+    return { days: r.days, total_views: r.total, per_day: r.perDay, posts: r.posts, views_per_post: r.viewsPerPost, the_period_before: r.previous ?? 'não se sabe', by_network: list(r.byChannel).map((c) => `${network(c.platform)}: ${whole(c.views)} views, ${whole((c.share ?? 0) * 100)}% do total${c.posts ? `, ${c.posts} posts, ${whole(c.views / c.posts)} views por post` : ''}`), last_7_days: sum(days.slice(-7)), the_7_days_before: days.length >= 14 ? sum(days.slice(-14, -7)) : null, best_day: best && { date: best.date, views: best.views } };
   },
   list_video_analytics: (r) => ({
     total: r.total,
