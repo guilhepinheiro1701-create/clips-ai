@@ -220,3 +220,26 @@ fun saveVideo(context: Context, api: Api, url: String, title: String, then: ((Ur
         null
     }
 }
+
+/** Save a file the server writes in the phone's Downloads. */
+fun saveDocument(context: Context, api: Api, path: String, title: String, ending: String, type: String) {
+    val app = context.applicationContext
+    val name = title.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").trim().take(80).ifEmpty { "clipe" }
+    Transfers.start(app, "$name.$ending", "Montando o arquivo", "Salvo em Downloads") {
+        val store = app.contentResolver
+        val uri = store.insert(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, "$name.$ending")
+            put(MediaStore.Downloads.MIME_TYPE, type)
+            put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/ClipForge")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }) ?: throw ApiError("O Android não deixou criar o arquivo.")
+        try {
+            api.download(path, { store.openOutputStream(uri) ?: throw IOException("O arquivo não abriu.") }) { step("Baixando", it) }
+            store.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+        } catch (e: Throwable) {
+            store.delete(uri, null, null)
+            throw e
+        }
+        null
+    }
+}

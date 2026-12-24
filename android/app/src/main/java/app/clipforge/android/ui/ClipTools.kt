@@ -39,7 +39,7 @@ fun ClipToolsPanel(clip: Clip, onClip: (Clip) -> Unit, pause: () -> Unit) {
     fun again() = app.act { onClip(api.clip(clip.id)) }
 
     Panel("Editar") {
-        ActionRow(Icons.Wand, "Editor completo", "Legenda, camadas, efeitos, sons, enquadramento e cortes") { pause(); nav.navigate(studioRoute("/clips/${clip.id}", clip.title)) }
+        ActionRow(Icons.Wand, "Editor completo", "Legenda, camadas, efeitos, sons, enquadramento e cortes") { pause(); nav.navigate("editor/${clip.id}") }
         ActionRow(Icons.Scissors, "Ajustar o corte", "${clock(clip.start)} até ${clock(clip.end)} do vídeo") { pause(); sheets.show("Ajustar o corte") { TrimSheet(clip, onClip) } }
         ActionRow(Icons.Edit, "Editar os textos", "Título, descrição, gancho e hashtags. A IA pode reescrever") { sheets.show("Textos do clipe") { ClipTextSheet(clip, onClip) } }
         Segments(listOf("9:16" to "9:16", "1:1" to "1:1", "16:9" to "16:9"), clip.aspectRatio) { ratio ->

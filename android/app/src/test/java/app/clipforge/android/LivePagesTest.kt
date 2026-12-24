@@ -9,9 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.rememberNavController
 import app.clipforge.android.data.*
 import app.clipforge.android.ui.*
@@ -53,8 +52,12 @@ class LivePagesTest {
         settle()
         taps.forEach { t ->
             repeat(20) { if (compose.onAllNodesWithText(t).fetchSemanticsNodes().isEmpty()) settle(500) }
-            compose.onAllNodesWithText(t).onFirst().performClick(); settle(900)
+            compose.onAllNodesWithText(t).onFirst().run { runCatching { performScrollTo() }; performClick() }; settle(900)
         }
+        save(name)
+    }
+
+    private fun save(name: String) {
         val view = compose.activity.window.decorView.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
         fun hide(v: android.view.View) { if (v is android.view.TextureView) v.visibility = android.view.View.INVISIBLE; if (v is android.view.ViewGroup) (0 until v.childCount).forEach { hide(v.getChildAt(it)) } }
         hide(view)
@@ -84,6 +87,44 @@ class LivePagesTest {
     @Test fun settingsAccount() = shoot("settings-account") { SettingsPart("account") }
     @Test fun plan() = shoot("plan") { CalendarScreen(o, "campaigns") }
     @Test fun post() = shoot("post") { PostScreen(o.recent!!.first().id, null, o) }
+
+    // The editor, one shot a tool, on the clip `-Pclip=` names.
+    private val clip get() = System.getProperty("clip").orEmpty().ifEmpty { runBlocking { api.clips(false, "recent", 1).items.first().id } }
+    @Test @Config(qualifiers = "w384dp-h832dp-xhdpi") fun editorLines() = shoot("editor-lines") { EditorScreen(clip) }
+    @Test @Config(qualifiers = "w384dp-h2600dp-xhdpi") fun editorCaptions() = shoot("editor-captions", "Legenda") { EditorScreen(clip) }
+    @Test @Config(qualifiers = "w384dp-h2400dp-xhdpi") fun editorFrame() = shoot("editor-frame", "Quadro") { EditorScreen(clip) }
+    @Test @Config(qualifiers = "w384dp-h4200dp-xhdpi") fun editorLayers() = shoot("editor-layers", "Camadas") { EditorScreen(clip) }
+    @Test @Config(qualifiers = "w384dp-h2800dp-xhdpi") fun editorSound() = shoot("editor-sound", "Som") { EditorScreen(clip) }
+    @Test @Config(qualifiers = "w384dp-h2600dp-xhdpi") fun editorText() = shoot("editor-text", "Texto") { EditorScreen(clip) }
+    @Test @Config(qualifiers = "w384dp-h2400dp-xhdpi") fun editorScore() = shoot("editor-score", "Nota") { EditorScreen(clip) }
+    @Test @Config(qualifiers = "w832dp-h384dp-land-xhdpi") fun editorWide() = shoot("editor-wide", "Quadro") { EditorScreen(clip) }
+
+    /** What a finger does, and what comes back. Nothing here is saved. */
+    @Test @Config(qualifiers = "w384dp-h1400dp-xhdpi") fun editorWorks() {
+        shoot("editor-works") { EditorScreen(clip) }
+        fun wait(what: String, ok: () -> Boolean) { repeat(40) { if (ok()) return; settle(250) }; error("Não aconteceu: $what") }
+        fun seen(text: String) = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+        val lines = compose.onAllNodesWithText(" falas", substring = true).onFirst().fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Text].first().text.substringBefore(' ').toInt()
+        val bar = compose.onNodeWithContentDescription("Linha do tempo")
+        bar.performTouchInput { down(androidx.compose.ui.geometry.Offset(centerX + 60.dp.toPx(), height - 12.dp.toPx())); repeat(4) { moveBy(androidx.compose.ui.geometry.Offset(-12.dp.toPx(), 0f)); advanceEventTime(16) }; up() }
+        settle(600)
+        check(!seen("0:00 / ")) { "A agulha não andou" }
+        compose.onNodeWithContentDescription("Dividir a fala na agulha").performClick()
+        wait("dividir") { seen("${lines + 1} falas") }
+        compose.onNodeWithContentDescription("Desfazer").performClick()
+        wait("desfazer") { seen("$lines falas") }
+        compose.onNodeWithContentDescription("Fala anterior").performClick(); compose.onNodeWithContentDescription("Fala anterior").performClick(); settle(400)
+        // The start edge, pulled in: lines go with it.
+        bar.performTouchInput { down(androidx.compose.ui.geometry.Offset(centerX - 8.dp.toPx(), height - 12.dp.toPx())); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(12.dp.toPx(), 0f)); advanceEventTime(16) }; up() }
+        wait("aparar") { !seen("$lines falas") }
+        compose.onNodeWithContentDescription("Desfazer").performClick()
+        wait("voltar") { seen("$lines falas") }
+        compose.onAllNodesWithText("Camadas").onFirst().performClick(); settle(600)
+        compose.onAllNodesWithText("Texto").onLast().performScrollTo().performClick()
+        wait("camada") { seen("Novo texto") }
+        settle(2500)
+        save("editor-works")
+    }
 
     private fun preset() = runBlocking {
         val list = api.read("learning").list("profiles")

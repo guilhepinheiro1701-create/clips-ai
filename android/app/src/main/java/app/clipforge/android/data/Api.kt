@@ -232,6 +232,19 @@ class Api(val base: HttpUrl) {
     suspend fun slowly(method: String, path: String, body: JsonObject? = null): JsonObject =
         json.decodeFromString(long(request(path).method(method, if (method == "GET") null else (body?.toString() ?: "").toRequestBody(JSON)).build()))
     suspend fun sendFile(path: String, file: Picked, body: RequestBody): JsonObject = json.decodeFromString(long(raw(path, file, body)))
+    /** A picture drawn for this request, not one kept on the server. */
+    suspend fun picture(path: String, body: JsonObject): ByteArray = suspendCancellableCoroutine { waiting ->
+        val call = http.newCall(request(path).post(body.toString().toRequestBody(JSON)).build())
+        waiting.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) { if (waiting.isActive) waiting.resumeWithException(ApiError(OFFLINE)) }
+            override fun onResponse(call: Call, response: Response) {
+                val answer = runCatching { response.use { if (it.isSuccessful) it.body!!.bytes() else { read(it); throw ApiError(LOST) } } }
+                if (waiting.isActive) waiting.resumeWith(answer.recoverCatching { throw if (it is IOException) ApiError(OFFLINE) else it })
+            }
+        })
+    }
+    suspend fun sendText(path: String, text: String, type: String): JsonObject = json.decodeFromString(long(request(path).post(text.toRequestBody(type.toMediaType())).build()))
 
     private suspend inline fun <reified T> get(path: String): T = json.decodeFromString(call(request(path).build()))
 

@@ -126,6 +126,7 @@ fun Main(backdrop: HazeState) {
                             screen("review/{id}") { ReviewFlow(it.arguments!!.getString("id")!!, overview) }
                             screen("project/{id}") { ProjectScreen(it.arguments!!.getString("id")!!) }
                             screen("clip/{id}") { ClipScreen(it.arguments!!.getString("id")!!, overview) }
+                            screen("editor/{id}") { EditorScreen(it.arguments!!.getString("id")!!) }
                             screen("new") { NewProjectScreen() }
                             screen("library") { LibraryScreen() }
                             screen("clips?favorites={favorites}") { ClipsScreen(it.arguments?.getString("favorites") == "true") }
