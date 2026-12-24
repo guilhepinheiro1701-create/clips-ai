@@ -8,10 +8,11 @@ package app.clipforge.android.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 enum class Mood { Idle, Thinking, Learning, Talking, Happy, Sleeping }
 
@@ -91,6 +93,9 @@ fun Lumi(size: Dp, modifier: Modifier = Modifier, mood: Mood = Mood.Idle, still:
         lumi(mood, pose(mood, clock - start[0]))
     }
 }
+
+/** Lumi at one moment, for the cards that draw every frame by themselves (live/Pen.kt). [side] is in pixels. */
+internal fun DrawScope.lumiAt(mood: Mood, seconds: Float, side: Float) = scale(side / size.minDimension, Offset.Zero) { lumi(mood, pose(mood, seconds)) }
 
 private fun path(d: String) = PathParser().parsePathString(d).toPath()
 private val Body = path("M60 27C85 27 97 46 97 69C97 94 82 109 60 109C38 109 23 94 23 69C23 46 35 27 60 27Z")
@@ -201,3 +206,22 @@ private fun DrawScope.lumi(mood: Mood, p: Pose) = scale(size.minDimension / 120f
 }
 private val Bubbles = listOf(Triple(101f, 33f, 2f), Triple(107f, 25f, 3f), Triple(115f, 13f, 4.6f))
 private val Snores = listOf(path("M94 34h5l-5 5h5"), path("M103 21h7.5l-7.5 7.5h7.5"))
+
+/** The way to Lumi from the top of every tab: its face and its name. It looks up now and then. */
+@Composable
+fun LumiPill(modifier: Modifier = Modifier) {
+    val nav = LocalNav.current
+    var awake by remember { mutableStateOf(false) }
+    // Alive for a few seconds at a time: moving for ever would draw the whole screen, glass and all, all day.
+    LaunchedEffect(Unit) { while (true) { delay(5_000); awake = true; delay(3_400); awake = false } }
+    CompositionLocalProvider(LocalAccent provides LumiAccent) {
+        Row(
+            modifier.pressable(label = "Falar com o Lumi") { nav.openLumi() }.height(44.dp).glass(Shapes.Pill)
+                .background(LumiAccent.color.copy(alpha = 0.10f), Shapes.Pill).padding(start = 5.dp, end = 15.dp),
+            Arrangement.spacedBy(7.dp), Alignment.CenterVertically,
+        ) {
+            Box(Modifier.shared("lumi", Shapes.Pill)) { Lumi(34.dp, mood = if (awake) Mood.Happy else Mood.Idle, still = !awake) }
+            Text("Lumi", style = Type.Headline, color = LumiAccent.light, maxLines = 1, softWrap = false)
+        }
+    }
+}

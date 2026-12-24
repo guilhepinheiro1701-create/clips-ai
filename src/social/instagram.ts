@@ -60,7 +60,7 @@ export const instagram: Connector = {
     return `${DIALOG}?${q}`;
   },
 
-  async exchange(cfg, { code }) {
+  async exchange(cfg, { code, not }) {
     const q = new URLSearchParams({
       client_id: cfg.clientId,
       client_secret: cfg.clientSecret,
@@ -73,7 +73,7 @@ export const instagram: Connector = {
     const { data } = await request<{
       data?: Array<{ name: string; instagram_business_account?: { id: string; username: string; name?: string; profile_picture_url?: string } }>;
     }>(`${GRAPH}/me/accounts?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(tokens.accessToken)}`);
-    const ig = data.data?.find((p) => p.instagram_business_account)?.instagram_business_account;
+    const ig = data.data?.find((p) => p.instagram_business_account && p.instagram_business_account.id !== not)?.instagram_business_account;
     if (!ig) {
       throw new Error(
         'No Instagram Business or Creator account was found. Link the Instagram account to a Facebook Page, and pick that Page when Facebook asks.',

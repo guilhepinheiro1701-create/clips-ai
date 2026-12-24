@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import app.clipforge.android.Overview
 import app.clipforge.android.data.*
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeSource
 
 /** The owner's turn. "fix_requested" is Claude's, and "approved" waits for a time to post. */
 val ReviewItem.needsOwner get() = status == "pending"
@@ -53,7 +52,7 @@ fun ReviewScreen(o: Overview) {
         item("head", { GridItemSpan(maxLineSpan) }) {
             val wide = isWide()
             Column {
-                if (!wide) LargeTitle("Revisão")
+                if (!wide) LargeTitle("Revisão") { LumiPill() }
                 fun label(name: String, status: String) = items.count { it.status == status }.let { if (it > 0) "$name  $it" else name }
                 val ready = items.count { it.needsOwner && it.render?.file != null }
                 val start = { app.quickPrivacy = null; nav.navigate("quick-review") }
@@ -67,6 +66,7 @@ fun ReviewScreen(o: Overview) {
                     parts(Modifier.weight(1f))
                     sift()
                     if (ready > 0) GlassButton("Revisar · $ready", look = Look.Solid, icon = Icons.Play, onClick = start)
+                    LumiPill()
                 } else {
                     parts(Modifier)
                     if (items.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(10.dp, Alignment.End), Alignment.CenterVertically) {
@@ -184,7 +184,7 @@ fun DetailFrame(
     val nav = LocalNav.current
     val under = remember { HazeState() }
     if (isWide()) {
-        CompositionLocalProvider(LocalBackdrop provides under) {
+        CompositionLocalProvider(LocalBackdrop provides null) {
             Row(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp, vertical = 10.dp), Arrangement.spacedBy(16.dp)) {
                 media?.invoke(Modifier.fillMaxHeight().widthIn(max = 420.dp).aspectRatio(9f / 16f, matchHeightConstraintsFirst = true))
                 Column(Modifier.weight(1f).fillMaxHeight(), Arrangement.spacedBy(8.dp)) {
@@ -200,7 +200,7 @@ fun DetailFrame(
         return@Lit
     }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().hazeSource(under)) {
+        Blurred(under, Modifier.fillMaxSize()) {
             Column(
                 Modifier.fillMaxSize().fadeTop(statusBarHeight()).verticalScroll(rememberScrollState()).padding(screenPadding(112.dp)).padding(top = 52.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterHorizontally,

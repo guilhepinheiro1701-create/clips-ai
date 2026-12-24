@@ -22,7 +22,10 @@ fun AutoUpdate() {
     val app = LocalApp.current
     val api = LocalApi.current
     val context = LocalContext.current
-    WhileVisible(api, EVERY) { Updater.run(context, api, install = Updater.autoInstall(context)) }
+    WhileVisible(api, EVERY) { Updater.run(context, api, install = false) }
+    // Android closes the app to replace it. Doing that while it is being used looks like a crash: it waits until the
+    // owner leaves.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (Updater.state is UpdateState.Ready && Updater.autoInstall(context)) Updater.install(context) }
     // Back from Android's "allow installs" page: go on with the install.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (Updater.state is UpdateState.NeedsPermission && context.packageManager.canRequestPackageInstalls()) Updater.install(context)
@@ -33,7 +36,10 @@ fun AutoUpdate() {
             is UpdateState.NeedsPermission -> app.tell("O ClipForge ${state.version} está pronto. Permita que o ClipForge instale as atualizações.", action = "Permitir") {
                 context.startActivity(Updater.permissionIntent(context))
             }
-            is UpdateState.Ready -> if (!Updater.autoInstall(context)) app.tell("O ClipForge ${state.version} está pronto para instalar.", action = "Instalar") { Updater.install(context) }
+            is UpdateState.Ready -> app.tell(
+                if (Updater.autoInstall(context)) "O ClipForge ${state.version} entra quando você sair do app." else "O ClipForge ${state.version} está pronto para instalar.",
+                action = "Instalar agora",
+            ) { Updater.install(context) }
             is UpdateState.Failed -> app.tell(state.message, bad = true)
             else -> {}
         }
@@ -62,7 +68,7 @@ fun UpdatesCard() {
             is UpdateState.Failed -> state.message to Ink.Bad
         }
         Status(line, ink, lines = 4)
-        Segments(listOf(true to "Instalar sozinho", false to "Perguntar antes"), auto) { auto = it; Updater.setAutoInstall(context, it) }
+        Segments(listOf(true to "Instalar ao sair", false to "Perguntar antes"), auto) { auto = it; Updater.setAutoInstall(context, it) }
         when (state) {
             is UpdateState.Ready -> GlassButton("Instalar ${state.version}", Modifier.fillMaxWidth(), Look.Solid, Icons.Check) { Updater.install(context) }
             is UpdateState.NeedsPermission -> GlassButton("Permitir instalações", Modifier.fillMaxWidth(), Look.Solid, Icons.Check) {
@@ -71,7 +77,7 @@ fun UpdatesCard() {
             else -> GlassButton(
                 "Procurar atualizações", Modifier.fillMaxWidth(), icon = Icons.Retry,
                 busy = state == UpdateState.Checking || state is UpdateState.Downloading,
-            ) { scope.launch { Updater.run(context, api, install = auto) } }
+            ) { scope.launch { Updater.run(context, api, install = false) } }
         }
     }
 }

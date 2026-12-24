@@ -181,13 +181,14 @@ fun ColumnScope.Schedule(plan: PostPlan) {
 // --- Days -------------------------------------------------------------------
 
 @Composable
-fun MonthHeader(month: YearMonth, modifier: Modifier = Modifier, earliest: YearMonth? = null, onMonth: (YearMonth) -> Unit) {
+fun MonthHeader(month: YearMonth, modifier: Modifier = Modifier, earliest: YearMonth? = null, onToday: (() -> Unit)? = null, onMonth: (YearMonth) -> Unit) {
     Row(modifier.fillMaxWidth().padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(month.format(ptBr("MMMM yyyy")), Modifier.weight(1f), style = Type.Headline)
         @Composable fun step(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, by: Long, on: Boolean = true) =
             Box(Modifier.pressable(on, label, sink = 0.88f) { onMonth(month.plusMonths(by)) }.size(48.dp), Alignment.Center) {
                 Icon(icon, label, Modifier.size(21.dp), if (on) Ink.Primary else Ink.Primary.copy(alpha = 0.2f))
             }
+        if (onToday != null) Text("Hoje", Modifier.pressable(label = "Ir para hoje", onClick = onToday).padding(horizontal = 14.dp, vertical = 12.dp), style = Type.Subhead, color = LocalAccent.current.light)
         step(Icons.Back, "Mês anterior", -1, earliest == null || month > earliest)
         step(Icons.Forward, "Próximo mês", 1)
     }

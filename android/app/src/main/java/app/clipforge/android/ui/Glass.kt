@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -36,9 +37,19 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
 
-/** What a floating pane blurs: everything drawn under it. */
-val LocalBackdrop = staticCompositionLocalOf<HazeState> { error("No backdrop") }
+/**
+ * What a floating pane blurs: everything drawn under it. Null inside that very area ([Blurred]): a pane cannot blur
+ * the picture it is part of. Asked to, the graphics card draws a layer that holds itself, for ever, and the app
+ * dies without a Kotlin error.
+ */
+val LocalBackdrop = staticCompositionLocalOf<HazeState?> { null }
+
+/** Content that panes outside it may blur, and panes inside it never do. */
+@Composable
+fun Blurred(state: HazeState, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =
+    Box(modifier.hazeSource(state)) { CompositionLocalProvider(LocalBackdrop provides null) { content() } }
 
 /** Whose light the room is in. The screen in front sets it; the wallpaper, the dock and the sheets follow. */
 val LocalLight = staticCompositionLocalOf<MutableState<Accent>> { error("No light") }
@@ -104,8 +115,9 @@ private val Floating = HazeStyle(
  * A pane that floats over moving content, and truly blurs it. Panes sit inside larger blurred areas (a sheet
  * blurs the dock too); left alone, haze refuses to draw those.
  */
-fun Modifier.floatingGlass(backdrop: HazeState, shape: Shape) =
-    clip(shape).hazeEffect(backdrop, Floating) { canDrawArea = { true } }.border(0.75.dp, Edge, shape)
+fun Modifier.floatingGlass(backdrop: HazeState?, shape: Shape) = clip(shape)
+    .then(if (backdrop == null) Modifier.background(Ink.Raised.copy(alpha = 0.96f)) else Modifier.hazeEffect(backdrop, Floating) { canDrawArea = { true } })
+    .border(0.75.dp, Edge, shape)
 
 /** Pressing sinks the thing pressed, at once, and springs back. */
 fun Modifier.pressable(enabled: Boolean = true, label: String? = null, role: Role = Role.Button, sink: Float = 0.97f, onClick: () -> Unit) = composed {

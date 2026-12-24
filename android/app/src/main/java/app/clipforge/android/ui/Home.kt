@@ -48,16 +48,17 @@ fun Home(o: Overview) {
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 2.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             Pip(38.dp)
-            Text("ClipForge", Modifier.weight(1f).semantics { heading() }, style = Type.Title)
-            RoundButton(Icons.Plus, "Novo projeto") { nav.navigate("new") }
+            // A narrow phone keeps the mark and gives the room to Lumi.
+            if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 380) Text("ClipForge", Modifier.weight(1f).semantics { heading() }, style = Type.Headline, maxLines = 1, softWrap = false) else Spacer(Modifier.weight(1f))
+            LumiPill()
             Box {
-                RoundButton(Icons.Bell, if (o.unread > 0) "Avisos, ${o.unread} novos" else "Avisos") { nav.navigate("alerts") }
+                Box(Modifier.swing(o.unread)) { RoundButton(Icons.Bell, if (o.unread > 0) "Avisos, ${o.unread} novos" else "Avisos") { nav.navigate("alerts") } }
                 if (o.unread > 0) Box(Modifier.align(Alignment.TopEnd).padding(11.dp).size(9.dp).clip(Shapes.Pill).background(Accent(28f).color))
             }
             RoundButton(Icons.Settings, "Ajustes") { sheets.show("Ajustes") { Settings() } }
         }
         if (o.dashboard == null) {
-            Loading(o.problem) { app.act { app.refresh() } }
+            if (o.problem == null) Skeleton() else Loading(o.problem) { app.act { app.refresh() } }
             return@Column
         }
         o.problem?.let { Status("Mostrando o que havia antes. $it", Ink.Warn, Modifier.fillMaxWidth().padding(horizontal = 6.dp), lines = 4) }
@@ -142,13 +143,16 @@ private fun Hero(items: List<ReviewItem>, posts: List<Post>) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.spacedBy(Gap)) {
         if (waiting.isEmpty()) GlassButton("Ver projetos", Modifier.weight(1f), Look.Solid, Icons.Projects) { nav.navigate("projects") }
         else GlassButton("Começar a revisar", Modifier.weight(1f), Look.Solid, Icons.Play) { app.reviewFilter = "pending"; nav.navigate("review/${waiting.first().id}") }
-        RoundButton(Icons.Calendar, "Abrir agenda", tint = accent.light, size = 56.dp) { nav.openTab(Tab.Calendar) }
+        RoundButton(Icons.Plus, "Novo projeto", tint = accent.light, size = 56.dp) { nav.navigate("new") }
     }
 }
 
 /** The next few posters, held like cards: the first in front, the others behind it on either side. */
 @Composable
 private fun Fan(posters: List<String?>, size: Float = 1f) {
+    // Dealt from one pile when the page opens.
+    val open = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { open.animateTo(1f, androidx.compose.animation.core.spring(0.62f, 130f)) }
     Box(Modifier.fillMaxSize().graphicsLayer { scaleX = size; scaleY = size }, Alignment.Center) {
         posters.forEachIndexed { i, key ->
             val turn = when (i) { 0 -> 0f; 1 -> -1f; else -> 1f }
@@ -156,7 +160,7 @@ private fun Fan(posters: List<String?>, size: Float = 1f) {
             Poster(
                 key,
                 Modifier.zIndex(-back).requiredSize(104.dp, 184.dp).graphicsLayer {
-                    translationX = turn * 58.dp.toPx(); translationY = back * 8.dp.toPx(); rotationZ = turn * 9f
+                    translationX = turn * 58.dp.toPx() * open.value; translationY = back * 8.dp.toPx(); rotationZ = turn * 9f * open.value
                     scaleX = 1f - back * 0.14f; scaleY = scaleX
                     shadowElevation = 22.dp.toPx(); shape = Shapes.Inner; clip = true
                 },
@@ -250,7 +254,7 @@ private fun Week(posts: List<Post>) {
             days.zip(counts).forEachIndexed { i, (day, n) ->
                 Column(Modifier.weight(1f), Arrangement.spacedBy(9.dp), Alignment.CenterHorizontally) {
                     Box(
-                        Modifier.size(28.dp, if (n == 0) 4.dp else 14.dp + 54.dp * (n / most.toFloat())).clip(RoundedCornerShape(if (n == 0) 2.dp else 8.dp))
+                        Modifier.size(28.dp, if (n == 0) 4.dp else (14.dp + 54.dp * (n / most.toFloat())) * grown(i)).clip(RoundedCornerShape(if (n == 0) 2.dp else 8.dp))
                             .background(if (n == 0) Color.White.copy(alpha = 0.12f) else accent.color),
                     )
                     Text(day.format(ptBr("EEEEE")), style = Type.Caption, color = if (i == 0) Ink.Primary else Ink.Tertiary)

@@ -37,6 +37,7 @@ fun Modifier.full(): Modifier = this.then(Full)
 @Composable
 fun Board(modifier: Modifier = Modifier, gap: Dp = 12.dp, column: Dp = 290.dp, content: @Composable () -> Unit) {
     val wide = isWide()
+    val come = arrival()
     Layout(content, modifier.fillMaxWidth()) { parts, constraints ->
         val space = gap.roundToPx()
         val columns = if (wide) ((constraints.maxWidth + space) / (column.roundToPx() + space)).coerceIn(1, 3) else 1
@@ -52,7 +53,11 @@ fun Board(modifier: Modifier = Modifier, gap: Dp = 12.dp, column: Dp = 290.dp, c
             if (across) bottoms.fill(next) else bottoms[at] = next
             Triple(it, at * (width + space), y)
         }
-        layout(constraints.maxWidth, (bottoms.max() - space).coerceAtLeast(0)) { placed.forEach { (it, x, y) -> it.place(x, y) } }
+        layout(constraints.maxWidth, (bottoms.max() - space).coerceAtLeast(0)) {
+            placed.forEachIndexed { i, (it, x, y) ->
+                it.placeWithLayer(x, y) { val t = turnOf(come.value, i); alpha = t; translationY = (1f - t) * 26.dp.toPx(); scaleX = 0.97f + 0.03f * t; scaleY = scaleX }
+            }
+        }
     }
 }
 

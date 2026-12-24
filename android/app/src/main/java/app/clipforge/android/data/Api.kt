@@ -205,6 +205,8 @@ class Api(val base: HttpUrl) {
     suspend fun signUpPush(device: PushDevice) { send<JsonObject, _>("PUT", "push", device) }
     suspend fun dropPush(token: String) { send<JsonObject, _>("DELETE", "push", buildJsonObject { put("token", token) }) }
 
+    suspend fun tellCrashes(reports: List<CrashReport>) { send<JsonObject, _>("POST", "app/crashes", CrashReports(reports)) }
+
     suspend fun alerts() = get<Alerts>("notifications")
     suspend fun readAlerts() { send<JsonObject, _>("PATCH", "notifications", buildJsonObject { }) }
     suspend fun clearAlerts() { send<JsonObject, Unit>("DELETE", "notifications", null) }

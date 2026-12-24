@@ -551,8 +551,9 @@ measurements; this is what an agent needs on top of it.
       in the notice (PATCH status back to pending); Skip; note; Ask for
       fixes. TikTok privacy, when a clip has none, is asked once per quick
       review (`AppModel.quickPrivacy`). Notices can carry one action button.
-    - Not run on a phone (no emulator here): compile, unit tests and the
-      server path (copy made, served, listed) were checked.
+    - Not run on a phone at the time: compile, unit tests and the server
+      path (copy made, served, listed) were checked. Entry 37 says how to
+      run an emulator.
 
 18. Viewx tab, doubled (server 1.12.5, APK 1.4.0). The owner asked for a
     simulator, goals, the system's own maths for views gained over a chosen
@@ -949,6 +950,11 @@ measurements; this is what an agent needs on top of it.
       search summaries of the official docs (the sites are blocked here) and
       were never called for real: check the first live like. Facebook's docs
       name Video, not Reel.
+    - **Another account of the owner** may like too (`src/services/self-like.ts`,
+      1.21.0): connected with its own OAuth, kept apart from the posting
+      accounts, off until switched on, and it waits 2 minutes after the post
+      is live (retries later when the video cannot be found yet). YouTube,
+      Instagram and Facebook; TikTok has no such API.
 34. Google's push for the phone app (server 1.18.0, APK 1.11.0).
     - `src/services/fcm.ts`, routes `/api/settings/fcm` (the owner's two
       Firebase files) and `/api/push` (the phone signs up); on the phone
@@ -1029,6 +1035,50 @@ measurements; this is what an agent needs on top of it.
       montage, clip editing, the review queue, and the app's API client,
       transfers, updater, draft and scene. Not read line by line: the clip
       picking algorithm, ffmpeg graph building, analytics, most site screens.
+
+37. Crashes, live surfaces and rest mode (server 1.21.0, APK 1.14.0).
+    - **The crash.** A glass pane inside the area it blurs made the graphics
+      card draw a layer holding itself: a native crash with no Kotlin trace,
+      sometimes with no touch at all. `LocalBackdrop` is now null inside
+      `Blurred()` (`ui/Glass.kt`) and such a pane is drawn solid. Never put
+      `hazeEffect` under its own `hazeSource`. Also: 32 MB ceiling for the
+      player's buffer, `largeHeap`, wide `configChanges`.
+    - **Crash reports.** `data/Crashes.kt` writes down exceptions and
+      Android's own exit reasons and sends them at the next start to
+      `POST /api/app/crashes`; read them with MCP `list_app_crashes`. Start
+      there when the owner says the app fell.
+    - **Emulator.** Android 17 runs here without KVM: `emulator -accel off
+      -gpu swiftshader_indirect -no-window -cores 4 -memory 4096`, animations
+      off, then `cmd package compile -m speed -f <package>` after each
+      install or the app takes a minute to open. `am start … --es route X`
+      opens a screen. With `-feature -ReadColorBufferDma` the system itself
+      aborts when leaving an app (`GoldfishMapper`); that is not ours.
+      Robolectric does not catch what only the graphics card does: try new
+      screens on the emulator.
+    - **Lumi** left the dock: `LumiPill()` in the header of every tab, route
+      `talk`. The website has the same pill.
+    - **Outside the app** (`live/`): `Pulse` is one snapshot of everything,
+      cached; `Face` is a card drawn on a canvas by `Pen`, used by widgets,
+      gallery and rest mode alike (add a card there and it shows in all);
+      `Widgets` has 22 widgets (21 faces and the turning one), pictures in
+      `drawable-nodpi/widget_*.webp` made from the `preview-*` test shots.
+      RemoteViews take only allowed classes: no plain `View`.
+      A last day still at zero views is not counted yet and is left out.
+    - **Live notification** (`LiveNote.kt`): off by default, the owner turns
+      it on (they once asked for no permanent notification). ProgressStyle on
+      API 36, MetricStyle on 37 by reflection, promoted through the extra
+      `android.requestPromotedOngoing`. Checked on Android 17: promoted, chip
+      with countdown, buttons. Not seen on Samsung's Now Bar itself.
+    - **Rest mode** (`ui/Rest.kt`): on its side and untouched for a minute, or
+      by the moon button. Settings › Modo descanso.
+    - **Lumi's cards** (`src/agent/lift.ts`): a call or JSON the model typed
+      as words becomes its card, and a list of hooks, a script, steps or a
+      plan the owner asked for becomes `texts`, `script`, `steps`, `plan`, as
+      it streams. `plain()` turns HTML, LaTeX and broken marks into the
+      Markdown both apps draw. The shape no longer depends on the model.
+    - **Movement** (`ui/Moves.kt`): `counted` (numbers), `grown` (bars),
+      `drawnTo` (charts), `arrival` (panes of `Board` in turn), `Skeleton`.
+      Each runs once and stops.
 
 ## Open items (in rough order of value)
 

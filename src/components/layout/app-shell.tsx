@@ -16,6 +16,7 @@ import { LogOut, Menu, Plus, Search } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Pip, Poster, Ring } from '@/components/glass';
 import { lit, projectHue, useRouteLight } from '@/components/glass/light';
+import { Lumi } from '@/components/lumi/lumi';
 import { Button } from '@/components/ui/button';
 import { Kbd } from '@/components/ui/kbd';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
@@ -178,6 +179,7 @@ export function AppShell({
             <Link href="/dashboard" aria-label="ClipForge, início" className="mr-auto rounded-full">
               <Pip size={38} />
             </Link>
+            <LumiPill />
             <Button variant="ghost" size="icon" onClick={() => setPaletteOpen(true)} aria-label="Buscar"><Search /></Button>
             <NotificationBell />
             <Button variant="ghost" size="icon" onClick={() => setMenuOpen(true)} aria-label="Abrir o menu"><Menu /></Button>
@@ -197,6 +199,20 @@ export function AppShell({
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onSignOut={canSignOut ? () => void signOut() : undefined} />
     </PageCommandsProvider>
+  );
+}
+
+/** The way to Lumi from the top of every page: its face and its name, as on the phone. */
+function LumiPill({ className }: { className?: string }) {
+  return (
+    <Link
+      href="/lumi"
+      style={lit(72)}
+      className={cn('press glass flex h-11 items-center gap-1.5 rounded-full bg-primary/10 pl-1.5 pr-4 text-[15px] font-semibold text-tint', className)}
+    >
+      <Lumi size={34} still />
+      Lumi
+    </Link>
   );
 }
 

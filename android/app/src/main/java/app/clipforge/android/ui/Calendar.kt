@@ -40,15 +40,14 @@ fun CalendarScreen(o: Overview, start: String = "calendar") {
     ) {
         LargeTitle("Agenda") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            LumiPill()
             RoundButton(Icons.Plus, "Postar um clipe") { nav.navigate("post") { launchSingleTop = true } }
-            RoundButton(Icons.FastForward, "Modos de postagem") { nav.navigate("modes") { launchSingleTop = true } }
-            if (part == "calendar" && (day != LocalDate.now() || month != YearMonth.now())) Text(
-                "Hoje",
-                Modifier.pressable { day = LocalDate.now(); month = YearMonth.now() }.glass(Shapes.Pill).padding(horizontal = 18.dp, vertical = 13.dp), style = Type.Subhead,
-            )
             }
         }
-        Segments(listOf("calendar" to "Calendário", "campaigns" to "Campanhas", "goals" to "Projeção"), part) { part = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Segments(listOf("calendar" to "Calendário", "campaigns" to "Campanhas", "goals" to "Projeção"), part, Modifier.weight(1f)) { part = it }
+            RoundButton(Icons.FastForward, "Modos de postagem") { nav.navigate("modes") { launchSingleTop = true } }
+        }
         if (part != "calendar") {
             val p = plan
             if (p == null) Loading(planProblem) { app.act { loadPlan() } } else if (part == "campaigns") PlanCampaigns(p) else PlanGoals(p)
@@ -56,7 +55,7 @@ fun CalendarScreen(o: Overview, start: String = "calendar") {
         }
         if (o.posts == null) { Loading(o.problem) { app.act { app.refresh() } }; return@Column }
         val theMonth = @Composable { Column(Modifier.glass().padding(if (isWide()) 8.dp else 12.dp)) {
-            MonthHeader(month) { month = it; day = if (it == YearMonth.now()) LocalDate.now() else it.atDay(1) }
+            MonthHeader(month, onToday = if (day != LocalDate.now() || month != YearMonth.now()) ({ day = LocalDate.now(); month = YearMonth.now() }) else null) { month = it; day = if (it == YearMonth.now()) LocalDate.now() else it.atDay(1) }
             val marks = remember(days) { days.mapValues { (_, posts) -> posts.map { it.color } } }
             MonthGrid(month, day, marks) { day = it }
         } }

@@ -9,6 +9,7 @@
  */
 import type { Card } from '@/lib/agent/cards';
 import { fold } from './knowledge';
+import { lift, plain } from './lift';
 import { withoutIds } from './present';
 
 export const isAction = (c: Card) => c.type === 'confirm' || c.type === 'claude' || c.type === 'lesson';
@@ -101,6 +102,9 @@ export class Answer {
   /** Cards the model wrote as words, by where the first of them stands in the draft. */
   private written = new Map<number, number>();
 
+  /** Cards made of what the model typed in this round (lift.ts), by their key. */
+  private lifted = new Map<string, number>();
+
   constructor(private question: string, private evidence: () => string) {}
 
   // --- Cards ---
@@ -158,6 +162,7 @@ export class Answer {
     this.open = false;
     this.cut = null;
     this.written.clear();
+    this.lifted.clear();
   }
   get empty(): boolean { return !this.kept.replace(new RegExp(MARK, 'g'), '').trim(); }
 
@@ -165,7 +170,7 @@ export class Answer {
     let t = spoken(this.draft);
     // A half-written word may still turn out to be a link, an id or the name of a card.
     if (!whole) t = t.slice(0, Math.max(t.lastIndexOf(' '), t.lastIndexOf('\n')) + 1).replace(/\[{1,2}[^\]\n]*$/, '');
-    t = this.unfake(t);
+    t = this.unfake(lift(t, { whole, question: this.question, evidence: this.evidence(), has: (type) => this.has(type) }, (key, card) => this.put(key, card)));
     if (!this.cut) {
       // After the first paragraph, unless the model names a card there itself.
       const m = [...t.matchAll(/[^:\s]\s*\n\s*\n\s*(?=\S\S)/g)].find((x) => !/^\s*(#|\*\*[^*]+\*\*:?\s*$)/.test(t.slice(t.lastIndexOf('\n', x.index) + 1, x.index + 1)));
@@ -187,6 +192,18 @@ export class Answer {
       this.placed.set(n, this.cards.length - 1);
       return mark;
     });
+  }
+
+  /** Did the model draw one itself? Then the list beside it is only words. */
+  private has(type: Card['type']): boolean {
+    const own = new Set(this.lifted.values());
+    return this.queue.some((c) => c.type === type) || this.cards.some((c, i) => c.type === type && !own.has(i));
+  }
+  private put(key: string, card: Card): string {
+    const known = this.lifted.get(key);
+    if (known === undefined) { const mark = this.place(card); this.lifted.set(key, this.cards.length - 1); return mark; }
+    this.cards[known] = card;
+    return `\n\n\u0001${known}\u0001\n\n`;
   }
 
   /** Texts it wrote as cards become one card to copy from; a card of nothing goes away. */
@@ -231,7 +248,7 @@ export class Answer {
 
   private tidy(text: string): string {
     const evidence = this.evidence();
-    return withoutIds(text)
+    return withoutIds(plain(text))
       .replace(/ ?\(`?(?:avg_watch_pct|engagement_pct|against_usual|avg_watch_sec|views_per_post)`?\)/g, '')
       .replace(/\*?`?\bagainst_usual\b`?\*?/g, 'desempenho contra o normal')
       .replace(/`?\bavg_watch_pct\b`?/g, 'retenção')

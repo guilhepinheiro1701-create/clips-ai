@@ -88,6 +88,19 @@ class PagesTest {
     }
 
     @Test fun home() = shoot("home", true) { Home(o) }
+    private fun rest(name: String, at: Int, face: String = "") = shoot(name) { Rest(Sample.pulse, RestPrefs(), emptyMap(), still = true, first = at) {} }
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") fun rest0() = rest("rest-0", 0)
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") fun rest1() = rest("rest-1", 2)
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") fun rest2() = rest("rest-2", 5)
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") fun rest3() = rest("rest-3", 11)
+    private fun pulse() = RuntimeEnvironment.getApplication().let { c ->
+        c.getSharedPreferences("server", 0).edit().putString("address", "http://127.0.0.1:1/").commit()
+        kotlinx.coroutines.runBlocking { Store.write(c, "http://127.0.0.1:1/", "pulse", app.clipforge.android.live.Pulse.serializer(), Sample.pulse) }
+    }
+    @Test @Config(qualifiers = "w384dp-h3000dp-xhdpi") fun widgetsPage() { pulse(); shoot("widgets") { WidgetsScreen() } }
+    @Test @Config(qualifiers = "w384dp-h2300dp-xhdpi") fun livePage() { pulse(); shoot("live") { LiveSettingsScreen() } }
+    @Test @Config(qualifiers = "w384dp-h2600dp-xhdpi") fun restPage() { pulse(); shoot("rest-settings") { RestSettingsScreen() } }
+
     @Test @Config(qualifiers = LAND) fun homeWide() = shoot("home-wide", true) { Home(o) }
     private val talk = listOf(
         LumiMessage("1", role = "user", text = "Como foram as minhas views este mês, e o que faço agora?"),

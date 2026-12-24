@@ -73,7 +73,7 @@ export const facebook: Connector = {
     return `${DIALOG}?${q}`;
   },
 
-  async exchange(cfg, { code }) {
+  async exchange(cfg, { code, not }) {
     const q = new URLSearchParams({ client_id: cfg.clientId, client_secret: cfg.clientSecret, redirect_uri: cfg.redirectUri, code });
     const { data: short } = await request<TokenAnswer>(`${GRAPH}/oauth/access_token?${q}`);
     // A Page token got from a long-lived user token never expires.
@@ -88,7 +88,7 @@ export const facebook: Connector = {
     const { data } = await request<{ data?: Page[] }>(
       `${GRAPH}/me/accounts?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(user.access_token)}`,
     );
-    const page = pickPage(data.data ?? []);
+    const page = pickPage((data.data ?? []).filter((p) => p.id !== not));
     if (!page) {
       throw new Error(
         'No Facebook Page came back. Reels can only be posted to a Page: create one (or get admin on it) and pick it when Facebook asks.',

@@ -109,7 +109,7 @@ fun GoalCard(g: VxGoalProgress) {
             Tag(if (g.onTrack) "No ritmo" else "Atrás", if (g.onTrack) Ink.Good else Ink.Warn)
         }
         Box(Modifier.fillMaxWidth().height(8.dp).clip(Shapes.Pill).background(Color.White.copy(alpha = 0.08f))) {
-            Box(Modifier.fillMaxWidth(g.progress.toFloat().coerceIn(0f, 1f)).fillMaxHeight().clip(Shapes.Pill).background(if (g.onTrack) Ink.Good else accent.color))
+            Box(Modifier.fillMaxWidth(g.progress.toFloat().coerceIn(0f, 1f) * grown()).fillMaxHeight().clip(Shapes.Pill).background(if (g.onTrack) Ink.Good else accent.color))
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             Text("${if (g.kind == "position") "Agora" else "Feito"} ${if (g.kind == "position" && g.current <= 0) "—" else fmt(g.current)}", style = Type.Footnote, color = Ink.Secondary)
@@ -127,11 +127,11 @@ fun GoalCard(g: VxGoalProgress) {
 fun PlatformBars(by: Map<String, Double>) {
     val total = by.values.sum().takeIf { it > 0 } ?: return
     Column(Modifier.fillMaxWidth().padding(top = 4.dp), Arrangement.spacedBy(6.dp)) {
-        by.entries.sortedByDescending { it.value }.forEach { (p, v) ->
+        by.entries.sortedByDescending { it.value }.forEachIndexed { n, (p, v) ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(platformName(p).let { if (it == p) p.replaceFirstChar(Char::uppercase) else it }, Modifier.width(78.dp), style = Type.Caption, color = Ink.Secondary)
                 Box(Modifier.weight(1f).height(6.dp).clip(Shapes.Pill).background(Color.White.copy(alpha = 0.06f))) {
-                    Box(Modifier.fillMaxWidth((v / total).toFloat()).fillMaxHeight().clip(Shapes.Pill).background(LocalAccent.current.color))
+                    Box(Modifier.fillMaxWidth((v / total).toFloat() * grown(n)).fillMaxHeight().clip(Shapes.Pill).background(LocalAccent.current.color))
                 }
                 Text(compact(v), Modifier.width(52.dp), style = Type.Caption, color = Ink.Tertiary)
             }

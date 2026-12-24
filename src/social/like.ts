@@ -5,8 +5,8 @@
  * (/{ig-user}/likes) and a Facebook Page (/{object}/likes). TikTok gives apps
  * none, and driving its site or app instead is what gets accounts banned.
  *
- * One like, by the account that posted, and only after the owner switched it
- * on for that network: YouTube's developer policies want the user's specific
+ * One like by the account that posted, and one by a single extra account of the
+ * owner's (./fans.ts), each only after the owner switched it on for that network: YouTube's developer policies want the user's specific
  * consent before an app likes anything for them.
  */
 import 'server-only';
@@ -21,6 +21,9 @@ export const LIKE_SCOPES: Partial<Record<Platform, string>> = {
   facebook: 'pages_manage_engagement',
 };
 export const LIKE_PLATFORMS = Object.keys(LIKE_SCOPES) as Platform[];
+
+/** A network can say "published" before the video opens for others: nobody likes it sooner than this. */
+export const LIKE_AFTER_MS = 2 * 60_000;
 
 const PREFIX = 'selflike:';
 /** Per network, when it was switched on: older posts are left alone. */

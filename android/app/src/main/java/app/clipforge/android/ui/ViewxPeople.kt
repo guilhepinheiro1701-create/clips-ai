@@ -58,7 +58,7 @@ private fun Line(lead: @Composable () -> Unit, title: String, modifier: Modifier
 
 @Composable
 private fun Bar(share: Double, modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(8.dp).clip(Shapes.Pill).background(Color.White.copy(alpha = 0.08f))) {
-    Box(Modifier.fillMaxWidth(share.toFloat().coerceIn(0.01f, 1f)).fillMaxHeight().clip(Shapes.Pill).background(LocalAccent.current.color))
+    Box(Modifier.fillMaxWidth((share.toFloat() * grown()).coerceIn(0.01f, 1f)).fillMaxHeight().clip(Shapes.Pill).background(LocalAccent.current.color))
 }
 
 // --- People ------------------------------------------------------------------------------
@@ -122,7 +122,8 @@ private fun Race(f: VxCompare) {
         val top = all.max().coerceAtLeast(1.0)
         val from = all.min().let { if (it > top * 0.5) it * 0.95 else 0.0 }
         val times = points.map { Instant.parse(it.at).toEpochMilli() }
-        Canvas(Modifier.fillMaxWidth().height(110.dp).semantics { contentDescription = "Views de @${f.clipper.username} de ${day(points.first().at)} até hoje" }) {
+        val drawn = grown()
+        Canvas(Modifier.fillMaxWidth().height(110.dp).drawnTo(drawn).semantics { contentDescription = "Views de @${f.clipper.username} de ${day(points.first().at)} até hoje" }) {
             fun line(color: Color, of: (VxCurve) -> Double?) {
                 val path = Path()
                 var started = false

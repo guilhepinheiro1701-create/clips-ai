@@ -26,6 +26,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.IntentCompat
 import app.clipforge.android.data.*
+import app.clipforge.android.live.Live
 import app.clipforge.android.ui.*
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -36,7 +37,7 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
 class ClipForgeApp : Application(), SingletonImageLoader.Factory {
-    override fun onCreate() { super.onCreate(); Push.start(this) }
+    override fun onCreate() { super.onCreate(); Crashes.watch(this); Push.start(this) }
 
     /** Posters come from ClipForge too, so they need the same login. */
     override fun newImageLoader(context: PlatformContext) = ImageLoader.Builder(context)
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
         setContent { ClipForgeTheme { Root(model) } }
         if (savedInstanceState == null) take(intent)
         Notifier.apply(this)
+        Live.apply(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -63,12 +65,12 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStart() { super.onStart(); Notifier.opened(this) }
-    override fun onStop() { super.onStop(); Notifier.closed(this) }
+    override fun onStop() { super.onStop(); Notifier.closed(this); Live.now(this) }
 
     /** Opened by one of our notifications, or by another app sharing a video or a link. */
     private fun take(intent: Intent) {
         // The activity is exported (it is the launcher): only the app's own screens can be asked for.
-        intent.getStringExtra(Notifier.ROUTE)?.takeIf { it.matches(Regex("(home|review|calendar|metrics|projects|notify-settings|(clip|project)/[a-z0-9]+|lumi\\?chat=[a-z0-9]*)")) }?.let { model.goTo = it }
+        intent.getStringExtra(Notifier.ROUTE)?.takeIf { it.matches(Regex("(home|review|calendar|metrics|ranking|talk|new|projects|notify-settings|live-settings|rest-settings|widgets|rest|(clip|project)/[a-z0-9]+|lumi\\?chat=[a-z0-9]*)")) }?.let { model.goTo = it }
         if (intent.action != Intent.ACTION_SEND) return
         val file = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { it.scheme == "content" }
         val link = intent.getStringExtra(Intent.EXTRA_TEXT)?.let(::firstLink)
@@ -94,8 +96,8 @@ private fun Root(model: AppModel) {
                 CompositionLocalProvider(LocalBackdrop provides screen) {
                     Crossfade(session, animationSpec = tween(360, easing = Motion.Out), label = "session") { now ->
                         when (now) {
-                            Session.NoServer -> Box(Modifier.fillMaxSize().hazeSource(screen)) { Wallpaper(); Lit(Accent.Home) { Connect() } }
-                            is Session.SignIn -> Box(Modifier.fillMaxSize().hazeSource(screen)) { Wallpaper(); Lit(Accent.Home) { SignIn(now.api) } }
+                            Session.NoServer -> Blurred(screen, Modifier.fillMaxSize()) { Wallpaper(); Lit(Accent.Home) { Connect() } }
+                            is Session.SignIn -> Blurred(screen, Modifier.fillMaxSize()) { Wallpaper(); Lit(Accent.Home) { SignIn(now.api) } }
                             is Session.Ready -> CompositionLocalProvider(LocalApi provides now.api) { Main(screen) }
                         }
                     }

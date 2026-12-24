@@ -24,6 +24,7 @@ import {
   parseReturnUrl,
   saveConfig,
   startConnect,
+  switchFan,
   tick,
 } from '@/social/service';
 import { setLike } from '@/social/like';
@@ -295,12 +296,50 @@ describe('liking our own posts', () => {
     db.tables.socialPost = rows().map((r) => ({ ...r, accountId: account.id }));
   };
 
+  const later = (minutes: number) => vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + minutes * 60_000 });
+  afterEach(() => vi.useRealTimers());
+
+  it('likes from the other account too, which can never post and starts switched off', async () => {
+    await setup();
+    const start = await startConnect(USER, 'youtube', undefined, true);
+    const asked = new URL(start.authorizeUrl).searchParams;
+    expect(asked.get('scope')).toContain('force-ssl');
+    expect(asked.get('scope')).not.toContain('upload');
+    const channel = (id: string) => (url: string) => (url.includes('/token') ? { json: { access_token: `at-${id}`, refresh_token: 'r', expires_in: 86400 } } : { json: { items: [{ id, snippet: { title: 'Outra' } }] } });
+    stubFetch(channel('UC-other'));
+    await finishConnect(USER, `http://127.0.0.1/?code=c&state=${asked.get('state')}`);
+    expect(db.tables.socialAccount).toHaveLength(1);
+    const calls = stubFetch(() => ({}));
+    later(3);
+    await tick();
+    expect(calls).toEqual([]);
+    vi.useRealTimers();
+    await switchFan(USER, 'youtube', true);
+    later(3);
+    await tick();
+    await tick();
+    expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like']);
+    expect(db.tables.socialPost![0]!.options).toMatchObject({ fan: { done: true } });
+    expect(db.tables.socialPost![0]!.options).not.toHaveProperty('like');
+  });
+
+  it('refuses the posting account as the other one', async () => {
+    const main = await connectYoutube();
+    const state = new URL((await startConnect(USER, 'youtube', undefined, true)).authorizeUrl).searchParams.get('state');
+    stubFetch((url) => (url.includes('/token') ? { json: { access_token: 'a', expires_in: 86400 } } : { json: { items: [{ id: main.externalId, snippet: { title: 'A mesma' } }] } }));
+    await expect(finishConnect(USER, `http://127.0.0.1/?code=c&state=${state}`)).rejects.toThrow(/account that posts/);
+  });
+
   it('likes nothing until it is switched on, then only new posts, once', async () => {
     await setup();
     const calls = stubFetch(() => ({}));
     await tick();
     expect(calls).toEqual([]);
     await setLike(USER, 'youtube', true);
+    // Two minutes to open for everybody before anyone likes it.
+    await tick();
+    expect(calls).toEqual([]);
+    later(3);
     await tick();
     await tick();
     expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like']);
@@ -311,6 +350,7 @@ describe('liking our own posts', () => {
     await setup();
     await setLike(USER, 'youtube', true);
     const calls = stubFetch(() => ({ status: 403, json: { error: { message: 'Insufficient Permission' } } }));
+    later(3);
     await tick();
     await tick();
     expect(calls).toHaveLength(1);

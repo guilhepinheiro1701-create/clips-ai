@@ -10,6 +10,8 @@
 
     <!-- Notifications from the owner's server (data/Notifier.kt), and long uploads (data/Work.kt). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- The live notification the owner can switch on (live/LiveNote.kt): Android's Live Updates, Samsung's Now Bar. -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -18,6 +20,7 @@
     <application
         android:name=".ClipForgeApp"
         android:allowBackup="false"
+        android:largeHeap="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
@@ -32,7 +35,7 @@
 
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode|density|fontScale|colorMode|layoutDirection|touchscreen"
             android:exported="true"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
@@ -62,6 +65,97 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
+        </receiver>
+        <!-- The home-screen widgets (live/Widgets.kt), and what keeps them and the live notification fresh. -->
+        <service android:name=".live.LiveJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+        <receiver android:name=".live.LiveReceiver" android:exported="false" />
+        <receiver android:name=".live.ViewsWidget" android:exported="true" android:label="@string/widget_views">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_views" />
+        </receiver>
+        <receiver android:name=".live.TodayWidget" android:exported="true" android:label="@string/widget_today">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_today" />
+        </receiver>
+        <receiver android:name=".live.NetworksWidget" android:exported="true" android:label="@string/widget_networks">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_networks" />
+        </receiver>
+        <receiver android:name=".live.GrowthWidget" android:exported="true" android:label="@string/widget_growth">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_growth" />
+        </receiver>
+        <receiver android:name=".live.NextWidget" android:exported="true" android:label="@string/widget_next">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_next" />
+        </receiver>
+        <receiver android:name=".live.DayWidget" android:exported="true" android:label="@string/widget_day">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_day" />
+        </receiver>
+        <receiver android:name=".live.WeekWidget" android:exported="true" android:label="@string/widget_week">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_week" />
+        </receiver>
+        <receiver android:name=".live.ReviewWidget" android:exported="true" android:label="@string/widget_review">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_review" />
+        </receiver>
+        <receiver android:name=".live.StarWidget" android:exported="true" android:label="@string/widget_star">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_star" />
+        </receiver>
+        <receiver android:name=".live.TopWidget" android:exported="true" android:label="@string/widget_top">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_top" />
+        </receiver>
+        <receiver android:name=".live.PlaceWidget" android:exported="true" android:label="@string/widget_place">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_place" />
+        </receiver>
+        <receiver android:name=".live.RivalsWidget" android:exported="true" android:label="@string/widget_rivals">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_rivals" />
+        </receiver>
+        <receiver android:name=".live.MoneyWidget" android:exported="true" android:label="@string/widget_money">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_money" />
+        </receiver>
+        <receiver android:name=".live.GoalsWidget" android:exported="true" android:label="@string/widget_goals">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_goals" />
+        </receiver>
+        <receiver android:name=".live.AdviceWidget" android:exported="true" android:label="@string/widget_advice">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_advice" />
+        </receiver>
+        <receiver android:name=".live.HeatWidget" android:exported="true" android:label="@string/widget_heat">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_heat" />
+        </receiver>
+        <receiver android:name=".live.LumiWidget" android:exported="true" android:label="@string/widget_lumi">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_lumi" />
+        </receiver>
+        <receiver android:name=".live.WorkWidget" android:exported="true" android:label="@string/widget_work">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_work" />
+        </receiver>
+        <receiver android:name=".live.OutWidget" android:exported="true" android:label="@string/widget_out">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_out" />
+        </receiver>
+        <receiver android:name=".live.SummaryWidget" android:exported="true" android:label="@string/widget_summary">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_summary" />
+        </receiver>
+        <receiver android:name=".live.KeysWidget" android:exported="true" android:label="@string/widget_keys">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_keys" />
+        </receiver>
+        <receiver android:name=".live.TurningWidget" android:exported="true" android:label="@string/widget_turning">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_turning" />
         </receiver>
         <receiver android:name=".data.InstallReceiver" android:exported="false" />
     </application>

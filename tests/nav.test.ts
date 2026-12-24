@@ -34,7 +34,7 @@ describe('sidebar active route', () => {
     expect(activeHref('/projects/new', items)).toBe('/projects/new');
   });
 
-  it('keeps the dock to the six places of the phone', () => {
-    expect(NAV_ITEMS.filter((i) => i.dock).map((i) => i.label)).toEqual(['Início', 'Lumi', 'Revisão', 'Métricas', 'Agenda', 'Viewx']);
+  it('keeps the dock to the five places of the phone (Lumi has its pill at the top)', () => {
+    expect(NAV_ITEMS.filter((i) => i.dock).map((i) => i.label)).toEqual(['Início', 'Revisão', 'Métricas', 'Agenda', 'Viewx']);
   });
 });

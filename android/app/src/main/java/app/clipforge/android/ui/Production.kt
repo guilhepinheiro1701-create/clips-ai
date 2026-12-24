@@ -102,11 +102,12 @@ internal fun Columns(list: List<Pair<String, Double>>, description: String) {
         Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "$description: " + list.joinToString { "${it.first} ${whole(it.second)}" } },
         Arrangement.spacedBy(8.dp), Alignment.Bottom,
     ) {
-        list.forEach { (name, value) ->
+        list.forEachIndexed { n, (name, value) ->
+            val high = grown(n)
             Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp), Alignment.CenterHorizontally) {
                 Text(whole(value), style = Type.Caption, color = Ink.Secondary, maxLines = 1)
                 Canvas(Modifier.fillMaxWidth().widthIn(max = 44.dp).height(110.dp)) {
-                    val h = (value / top * size.height).toFloat().coerceAtLeast(2.dp.toPx())
+                    val h = (value / top * size.height * high).toFloat().coerceAtLeast(2.dp.toPx())
                     drawRoundRect(color.copy(alpha = if (value == top) 1f else 0.6f), Offset(0f, size.height - h), Size(size.width, h), CornerRadius(7.dp.toPx()))
                 }
                 Text(name, style = Type.Caption, color = Ink.Tertiary, maxLines = 1, softWrap = false, textAlign = TextAlign.Center)

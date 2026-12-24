@@ -114,7 +114,11 @@ fun WhileVisible(key: Any?, every: Long, block: suspend () -> Unit) {
     val latest by rememberUpdatedState(block)
     LaunchedEffect(key, every) {
         owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) { latest(); delay(every) }
+            while (true) {
+                // It runs with nobody touching anything: one bad answer waits for the next turn, never ends the app.
+                try { latest() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { app.clipforge.android.data.Crashes.caught(e) }
+                delay(every)
+            }
         }
     }
 }

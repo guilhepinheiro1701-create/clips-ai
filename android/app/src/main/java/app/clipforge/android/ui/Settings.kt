@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.clipforge.android.Overview
 import app.clipforge.android.data.*
+import app.clipforge.android.live.Face
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -53,6 +54,9 @@ fun SettingsScreen(overview: Overview) = Lit(Accent(210f)) {
             Group {
                 PartRow(Icons.FastForward, 20f, "Modos de postagem", "Manual, Regrado ou Sem leis") { nav.navigate("modes") }
                 PartRow(Icons.Bell, 28f, "Notificações do app", "O que avisar, como juntar, silêncio") { nav.navigate("notify-settings") }
+                PartRow(Icons.Overview, 190f, "Widgets", "${Face.entries.size + 1} cards para a tela inicial") { nav.navigate("widgets") }
+                PartRow(Icons.Clock, 225f, "Ao vivo e Now Bar", "Contagem e números na barra do celular") { nav.navigate("live-settings") }
+                PartRow(Icons.Moon, 300f, "Modo descanso", "Celular deitado passando os números") { nav.navigate("rest-settings") }
                 PartRow(Icons.Trophy, 85f, "Viewx", "Conta, intervalo e custos") { nav.openTab(Tab.Ranking) }
             }
         }
@@ -197,6 +201,31 @@ private fun Social() {
     }
 }
 
+/** The owner's second account on a network: it only likes what the first one posted. */
+@Composable
+private fun OtherAccount(id: String, like: JsonObject, s: Setting, onChange: () -> Unit, connect: () -> Unit) {
+    val fan = like.obj("fan")
+    if (fan == null) {
+        ActionRow(Icons.Heart, "Curtir com outra conta minha", when (id) {
+            "youtube" -> "Entre com a sua outra conta do Google. Ela só curte, nada é postado nela."
+            "instagram" -> "Business ou Creator, ligada a uma Página sua. Ela só curte."
+            else -> "A Meta só deixa Páginas curtirem: escolha outra Página sua."
+        }, onClick = connect)
+        return
+    }
+    val name = fan.str("handle")?.let { "@" + it.trimStart('@') } ?: fan.str("name").orEmpty()
+    val on = fan.flag("on") == true
+    Toggle("Curtir com $name", on, "Ela curte cada vídeo novo 2 minutos depois de postar.", enabled = !s.busy) { to -> s.run { change("PUT", "social/likes", jsonOf("platform" to id, "on" to to, "fan" to true)); onChange(); null } }
+    if (fan.flag("granted") == false) {
+        Say("Falta a permissão ${like.str("permission")}. Conecte a outra conta de novo e aceite tudo.", Ink.Warn)
+        GlassButton("Conectar de novo", Modifier.fillMaxWidth(), icon = Icons.External, busy = s.busy, onClick = connect)
+    } else if (on) {
+        (fan.num("liked") ?: 0.0).toInt().takeIf { it > 0 }?.let { Say(if (it == 1) "1 vídeo curtido." else "$it vídeos curtidos.", Ink.Tertiary) }
+        fan.str("problem")?.let { Say("A última curtida falhou: $it", Ink.Warn) }
+    }
+    ActionRow(Icons.Close, "Remover $name", "O login dela é apagado") { s.run { change("DELETE", "social/likes?platform=$id"); onChange(); null } }
+}
+
 @Composable
 private fun Network(p: JsonObject, accounts: List<JsonObject>, access: JsonObject?, like: JsonObject?, s: Setting, onChange: () -> Unit) {
     val app = LocalApp.current
@@ -211,8 +240,8 @@ private fun Network(p: JsonObject, accounts: List<JsonObject>, access: JsonObjec
     // Survives the trip to the browser and back.
     var pending by rememberSaveable { mutableStateOf<String?>(null) }
     var pasted by rememberSaveable { mutableStateOf("") }
-    fun connect(metrics: Boolean) = s.run {
-        val r = change("POST", "social/oauth/start", jsonOf("platform" to id, "metrics" to metrics))
+    fun connect(metrics: Boolean, fan: Boolean = false) = s.run {
+        val r = change("POST", "social/oauth/start", jsonOf("platform" to id, "metrics" to metrics, "fan" to fan))
         pending = r.str("redirectUri"); pasted = ""
         r.str("authorizeUrl")?.let { runCatching { links.openUri(it) }.onFailure { app.tell("Nenhum navegador abriu o link.", true) } }
         null
@@ -252,7 +281,7 @@ private fun Network(p: JsonObject, accounts: List<JsonObject>, access: JsonObjec
         }
         if (accounts.isNotEmpty() && like != null) {
             val on = like.flag("on") == true
-            Toggle("Curtir meus próprios posts", on, "A conta curte cada vídeo novo logo depois de postar.", enabled = !s.busy) { to -> s.run { change("PUT", "social/likes", jsonOf("platform" to id, "on" to to)); onChange(); null } }
+            Toggle("Curtir meus próprios posts", on, "A conta curte cada vídeo novo 2 minutos depois de postar.", enabled = !s.busy) { to -> s.run { change("PUT", "social/likes", jsonOf("platform" to id, "on" to to)); onChange(); null } }
             if (on && like.flag("granted") == false) {
                 Say(if (id == "youtube") "Falta sua permissão no Google. Conecte de novo e aceite a parte de gerenciar o YouTube." else "Falta a permissão. Adicione ${like.str("permission")} ao seu app no Meta for Developers e conecte de novo. Sem isso o login é recusado; se acontecer, desligue esta chave.", Ink.Warn)
                 GlassButton("Conectar de novo", Modifier.fillMaxWidth(), icon = Icons.External, busy = s.busy) { connect(false) }
@@ -261,6 +290,7 @@ private fun Network(p: JsonObject, accounts: List<JsonObject>, access: JsonObjec
                 like.str("problem")?.let { Say("A última curtida falhou: $it", Ink.Warn) }
             }
         }
+        if (accounts.isNotEmpty() && like != null) OtherAccount(id, like, s, onChange) { connect(false, fan = true) }
         if (accounts.isNotEmpty()) access.str("problem")?.let { Say("Métricas: " + if ("can no longer be read" in it) "o login salvo não abre mais. Conecte a conta de novo." else it, Ink.Warn) }
         ActionRow(Icons.Tools, "App de desenvolvedor", if (form) "Fechar" else if (ready) "Pronto. Toque para mudar" else "Preencha para conectar") { form = !form }
         if (form) {

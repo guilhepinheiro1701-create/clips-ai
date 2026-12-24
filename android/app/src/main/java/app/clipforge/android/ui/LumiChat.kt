@@ -125,13 +125,15 @@ fun LumiScreen() = Lit(LumiAccent) {
         }
     }
 
-    val typing = WindowInsets.isImeVisible
-    Column(Modifier.fillMaxSize().padding(start = LocalRail.current).imePadding()) {
+    val nav = LocalNav.current
+    Column(Modifier.fillMaxSize().imePadding()) {
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).padding(horizontal = 16.dp, vertical = 8.dp),
             Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
         ) {
-            Text(state?.chats?.find { it.id == chat }?.title?.ifBlank { null } ?: "Lumi", Modifier.weight(1f).padding(start = 6.dp).semantics { heading() }, style = Type.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            RoundButton(Icons.Back, "Voltar") { nav.back() }
+            Box(Modifier.shared("lumi", Shapes.Pill)) { Lumi(38.dp, mood = if (following != null) Mood.Thinking else Mood.Idle, still = following == null) }
+            Text(state?.chats?.find { it.id == chat }?.title?.ifBlank { null } ?: "Lumi", Modifier.weight(1f).semantics { heading() }, style = Type.Title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             RoundButton(Icons.Star, "O que o Lumi sabe") { sheets.show("O que o Lumi sabe") { Knows(api) } }
             RoundButton(Icons.Clock, "Conversas") { sheets.show("Conversas") { Chats(chat, { sheets.hide(); open(it) }) { id -> app.act { api.lumiForget(id); if (id == chat) open(null); LumiMemory.state = api.lumi() } } } }
             RoundButton(Icons.Plus, "Nova conversa") { open(null) }
@@ -153,7 +155,7 @@ fun LumiScreen() = Lit(LumiAccent) {
             }
         }
         val off = state != null && !(state.available && state.ready)
-        Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = if (isWide() || typing) 10.dp else 92.dp).glass().padding(8.dp)) {
+        Column(Modifier.widthIn(max = 720.dp).align(Alignment.CenterHorizontally).windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp).glass().padding(8.dp)) {
             val field: @Composable (Modifier) -> Unit = { shape ->
                 BasicTextField(
                     text, { text = it.take(4000) }, shape.semantics { contentDescription = "Mensagem para o Lumi" }, enabled = !off, textStyle = Type.Body.copy(color = Ink.Primary), maxLines = if (isWide()) 3 else 6,

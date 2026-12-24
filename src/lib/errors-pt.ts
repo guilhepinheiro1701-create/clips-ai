@@ -73,6 +73,7 @@ const SAME: Record<string, string> = {
   'Facebook Reels can be at most 90 seconds long.': 'O Reel do Facebook pode ter no máximo 90 segundos.',
   'Instagram Reels must be at least 3 seconds long.': 'O Reel do Instagram precisa ter pelo menos 3 segundos.',
   'Instagram Reels can be at most 15 minutes long.': 'O Reel do Instagram pode ter no máximo 15 minutos.',
+  'That is the account that posts. Sign in with the other one to like from it.': 'Essa é a conta que posta. Entre com a outra para curtir por ela.',
   'This Google account has no YouTube channel.': 'Esta conta do Google não tem canal no YouTube.',
   'YouTube no longer has this video.': 'O YouTube não tem mais este vídeo.',
   'The saved login can no longer be read (AUTH_SECRET changed?). Connect the account again.': 'O login salvo não abre mais. Conecte a conta de novo.',

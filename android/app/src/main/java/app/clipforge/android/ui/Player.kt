@@ -77,13 +77,15 @@ class ClipPlayer(val exo: ExoPlayer) {
 }
 
 @OptIn(UnstableApi::class)
-private fun open(context: Context, footage: Footage): ClipPlayer {
+private fun open(context: Context, footage: Footage, silent: Boolean = false): ClipPlayer {
     // Through the same client as the API, kept on the phone as it arrives (Media).
     val source = Media.source(context)
     // A clip is short: fetch all of it ahead rather than just enough to start.
     // After a stall, wait for 8 s in hand before going on, so a slow link
     // pauses once instead of stuttering every second.
-    val load = DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 180_000, 2_000, 8_000).build()
+    val load = DefaultLoadControl.Builder().setBufferDurationsMs(60_000, 180_000, 2_000, 8_000)
+        // What waits is in the app's own memory: without a ceiling a long source video fills it and the app falls.
+        .setTargetBufferBytes(32 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build()
     val exo = ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(source)).setLoadControl(load).build()
     val item = MediaItem.Builder().setUri(footage.url)
     if (footage.startSec != null && footage.endSec != null) item.setClippingConfiguration(
@@ -92,7 +94,9 @@ private fun open(context: Context, footage: Footage): ClipPlayer {
     )
     exo.setMediaItem(item.build())
     exo.repeatMode = Player.REPEAT_MODE_ONE
-    exo.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+    exo.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), !silent)
+    // Only the picture: whatever the owner is listening to goes on.
+    if (silent) exo.trackSelectionParameters = exo.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
     exo.setHandleAudioBecomingNoisy(true)
     return ClipPlayer(exo).also { player ->
         exo.addListener(object : Player.Listener {
@@ -126,9 +130,9 @@ private fun whyNot(error: PlaybackException): String {
 }
 
 @Composable
-fun rememberClipPlayer(footage: Footage?): ClipPlayer? {
+fun rememberClipPlayer(footage: Footage?, silent: Boolean = false): ClipPlayer? {
     val context = LocalContext.current
-    val player = remember(footage) { footage?.let { open(context.applicationContext, it) } }
+    val player = remember(footage) { footage?.let { open(context.applicationContext, it, silent) } }
     DisposableEffect(player) { onDispose { player?.exo?.release() } }
     // A load that stops arriving never ends on its own: the spinner would turn
     // forever. After [STALL_SEC] with no new byte, say so and offer a retry.

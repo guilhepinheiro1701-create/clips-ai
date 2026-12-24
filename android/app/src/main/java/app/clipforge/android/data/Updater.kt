@@ -20,7 +20,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.clipforge.android.BuildConfig
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -57,6 +60,7 @@ object Updater {
         private set
 
     private val lock = Mutex()
+    private val work = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val downloads by lazy { http.newBuilder().readTimeout(2, TimeUnit.MINUTES).build() }
 
     private fun dir(context: Context) = File(context.cacheDir, "updates").apply { mkdirs() }
@@ -89,7 +93,7 @@ object Updater {
         if (release.versionCode <= BuildConfig.VERSION_CODE) { state = UpdateState.UpToDate; clean(app, keep = null); return null }
 
         val file = fileFor(app, release)
-        if (!(file.exists() && sha256(file) == release.sha256)) {
+        if (!(file.exists() && withContext(Dispatchers.IO) { sha256(file) } == release.sha256)) {
             state = UpdateState.Downloading(release.versionName, 0)
             try {
                 download(api.absolute(release.url), file, release)
@@ -109,9 +113,16 @@ object Updater {
     fun install(context: Context, release: AndroidRelease? = latest) {
         val app = context.applicationContext
         val r = release ?: return
+        if (state is UpdateState.Installing) return
         val file = fileFor(app, r)
         if (!file.exists()) { state = UpdateState.Failed("O download sumiu. Procure atualizações de novo."); return }
         if (!app.packageManager.canRequestPackageInstalls()) { state = UpdateState.NeedsPermission(r.versionName); return }
+        state = UpdateState.Installing(r.versionName)
+        // Megabytes to copy: not on the thread that draws.
+        work.launch { hand(app, r, file) }
+    }
+
+    private fun hand(app: Context, r: AndroidRelease, file: File) {
         try {
             val installer = app.packageManager.packageInstaller
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -128,7 +139,6 @@ object Updater {
                 }
                 val done = Intent(app, InstallReceiver::class.java).setPackage(app.packageName)
                 val pending = PendingIntent.getBroadcast(app, id, done, PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-                state = UpdateState.Installing(r.versionName)
                 session.commit(pending.intentSender)
             }
         } catch (e: Exception) {
@@ -139,6 +149,9 @@ object Updater {
     /** The system page where the owner allows ClipForge to install apps. */
     fun permissionIntent(context: Context) =
         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Android asks the owner to confirm: until they do, the build stays ready. */
+    internal fun waiting() { state = latest?.let { UpdateState.Ready(it.versionName) } ?: UpdateState.Idle }
 
     internal fun finished(message: String?) {
         state = if (message == null) UpdateState.Idle else UpdateState.Failed(message)
@@ -195,6 +208,7 @@ class InstallReceiver : BroadcastReceiver() {
                 val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 else @Suppress("DEPRECATION") intent.getParcelableExtra(Intent.EXTRA_INTENT)
                 confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)?.let { runCatching { context.startActivity(it) } }
+                Updater.waiting()
             }
             PackageInstaller.STATUS_SUCCESS -> Updater.finished(null)
             PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.finished("Atualização cancelada. Instale pelos Ajustes quando quiser.")

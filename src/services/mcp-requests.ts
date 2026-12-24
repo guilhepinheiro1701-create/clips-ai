@@ -17,4 +17,11 @@ export const REQUEST_TOOLS: Tool[] = [
     inputSchema: obj({ request_id: str('From list_owner_requests.'), status: { type: 'string', enum: ['working', 'done'] }, reply: str('What to tell the owner. Optional with "working".') }, ['request_id', 'status']),
     run: (a) => call('PATCH', '/api/agent/requests', { id: String(a.request_id), status: a.status, reply: a.reply ? String(a.reply) : '' }),
   },
+  {
+    name: 'list_app_crashes',
+    description:
+      'Why the phone app fell on the owner\'s phone, newest first: when, which version, which screen was open and the stack trace. kind: "crash" (Kotlin), "native" (graphics or video code), "frozen" (no answer), "memory" and "system" (Android closed it), "caught" (an error it survived). Read this when the owner says the app crashes.',
+    inputSchema: obj({}),
+    run: async () => (await call<{ crashes: unknown }>('GET', '/api/app/crashes')).crashes,
+  },
 ];

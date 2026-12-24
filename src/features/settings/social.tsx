@@ -62,7 +62,7 @@ const OPENS: Record<string, string> = {
 };
 
 /** Liking our own posts on one network (GET /api/social/likes). */
-interface Like { platform: string; on: boolean; permission: string; granted: boolean | null; liked: number; problem: string | null }
+interface Like { platform: string; on: boolean; permission: string; granted: boolean | null; liked: number; problem: string | null; fan: null | { name: string; handle: string | null; avatarUrl: string | null; on: boolean; granted: boolean | null; liked: number; problem: string | null } }
 
 const META = { href: 'https://developers.facebook.com/apps', name: 'Meta for Developers', id: 'App ID', secret: 'App secret' };
 const CONSOLE: Record<SocialPlatformView['id'], typeof META> = {
@@ -105,8 +105,8 @@ function PlatformPane({ platform: p, accounts, access, like, onChange }: { platf
       setBusy(false);
     }
   };
-  const connect = (metrics?: boolean) => run(async () => {
-    const r = await api.post<{ authorizeUrl: string; redirectUri: string }>('/api/social/oauth/start', { platform: p.id, metrics });
+  const connect = (metrics?: boolean, fan?: boolean) => run(async () => {
+    const r = await api.post<{ authorizeUrl: string; redirectUri: string }>('/api/social/oauth/start', { platform: p.id, metrics, fan });
     setPending(r.redirectUri);
     setPasted('');
     window.open(r.authorizeUrl, '_blank', 'noopener');
@@ -154,7 +154,7 @@ function PlatformPane({ platform: p, accounts, access, like, onChange }: { platf
       {accounts.length > 0 && like && (
         <div className="well space-y-3 p-4">
           <div className="flex items-center gap-4">
-            <span className="min-w-0 flex-1"><span className="block text-[15px] leading-[21px]">Curtir meus próprios posts</span><span className="block text-[13px] leading-[18px] text-muted-foreground">A conta curte cada vídeo novo logo depois de postar.</span></span>
+            <span className="min-w-0 flex-1"><span className="block text-[15px] leading-[21px]">Curtir meus próprios posts</span><span className="block text-[13px] leading-[18px] text-muted-foreground">A conta curte cada vídeo novo 2 minutos depois de postar.</span></span>
             <Switch checked={like.on} disabled={busy} onCheckedChange={(on) => void run(async () => { await api.put('/api/social/likes', { platform: p.id, on }); onChange(); })} aria-label={`Curtir meus próprios posts no ${p.label}`} />
           </div>
           {like.on && like.granted === false && (
@@ -165,6 +165,22 @@ function PlatformPane({ platform: p, accounts, access, like, onChange }: { platf
           )}
           {like.on && like.granted !== false && like.liked > 0 && <p className="text-[13px] leading-[18px] text-muted-foreground">{like.liked === 1 ? '1 vídeo curtido.' : `${like.liked} vídeos curtidos.`}</p>}
           {like.on && like.granted !== false && like.problem && <p className="text-[13px] leading-[18px] text-destructive">A última curtida falhou: {like.problem}</p>}
+        </div>
+      )}
+      {accounts.length > 0 && like && (
+        <div className="well space-y-3 p-4">
+          <div className="flex items-center gap-4">
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[15px] leading-[21px]">{like.fan ? `Curtir com ${like.fan.handle ? `@${like.fan.handle.replace(/^@+/, '')}` : like.fan.name}` : 'Curtir com outra conta minha'}</span>
+              <span className="block text-[13px] leading-[18px] text-muted-foreground">{like.fan ? 'Ela curte cada vídeo novo 2 minutos depois de postar. Nada é postado nela.' : p.id === 'youtube' ? 'Entre com a sua outra conta do Google. Ela só curte, nada é postado nela.' : p.id === 'instagram' ? 'Ela precisa ser Business ou Creator, ligada a uma Página sua. Só curte, nada é postado nela.' : 'A Meta só deixa Páginas curtirem: escolha outra Página sua. Nada é postado nela.'}</span>
+            </span>
+            {like.fan
+              ? <><Button size="icon-sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { await api.delete(`/api/social/likes?platform=${p.id}`); onChange(); })} aria-label="Remover a outra conta"><X /></Button><Switch checked={like.fan.on} disabled={busy} onCheckedChange={(on) => void run(async () => { await api.put('/api/social/likes', { platform: p.id, on, fan: true }); onChange(); })} aria-label={`Curtir com a outra conta no ${p.label}`} /></>
+              : <Button size="sm" variant="secondary" disabled={busy} onClick={() => void connect(false, true)}><Link2 /> Conectar</Button>}
+          </div>
+          {like.fan?.granted === false && <p className="text-[13px] leading-[18px] text-muted-foreground">Falta a permissão {like.permission}. Conecte de novo e aceite tudo. <button type="button" className="text-tint" disabled={busy} onClick={() => void connect(false, true)}>Conectar de novo</button></p>}
+          {like.fan?.on && like.fan.liked > 0 && <p className="text-[13px] leading-[18px] text-muted-foreground">{like.fan.liked === 1 ? '1 vídeo curtido.' : `${like.fan.liked} vídeos curtidos.`}</p>}
+          {like.fan?.on && like.fan.problem && <p className="text-[13px] leading-[18px] text-destructive">A última curtida falhou: {like.fan.problem}</p>}
         </div>
       )}
       {access?.problem && accounts.length > 0 && <p className="text-[13px] leading-[18px] text-destructive">Métricas: {/can no longer be read/.test(access.problem) ? 'o login salvo não abre mais. Conecte a conta de novo.' : access.problem}</p>}

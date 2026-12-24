@@ -135,3 +135,58 @@ describe('the new drawings', () => {
     expect(draw('medidor', [['Meta', 700, 1000]], '700 1000')).toMatchObject({ type: 'gauge', items: [{ value: 700, max: 1000 }] });
   });
 });
+
+describe('cards the model typed instead of drawing', () => {
+  /** Every state the owner sees, word by word. */
+  const stream = (question: string, text: string, evidence = '') => {
+    const a = new Answer(question, () => evidence);
+    const seen = [];
+    for (let i = 1; i <= text.length; i += 7) { a.write(text.slice(0, i), true); seen.push(a.view()); }
+    a.write(text, true);
+    a.finish();
+    return { seen, end: a.view() };
+  };
+  const quiet = (seen: Array<{ text: string }>, word: RegExp) => expect(seen.filter((v) => word.test(v.text))).toEqual([]);
+
+  it('turns a list of hooks into texts to copy, one by one', () => {
+    const { seen, end } = stream('Me dá 3 ganchos de futebol', 'Aqui vão três:\n\n1. **Curiosidade:** "Ele não sabia que estava ao vivo"\n2. "Ninguém esperava esse gol" (abre um mistério)\n3. O goleiro fez o impossível\n\nO primeiro costuma prender mais.');
+    expect(end.cards).toEqual([expect.objectContaining({ type: 'texts', items: [{ text: 'Ele não sabia que estava ao vivo', note: 'Curiosidade' }, { text: 'Ninguém esperava esse gol', note: 'abre um mistério' }, { text: 'O goleiro fez o impossível' }] })]);
+    expect(end.text).toBe('Aqui vão três:\n\nO primeiro costuma prender mais.');
+    const sizes = seen.map((v) => (v.cards[0] as { items?: unknown[] } | undefined)?.items?.length ?? 0);
+    expect(sizes).toEqual([...sizes].sort((x, y) => x - y));
+    quiet(seen, /goleiro|Curiosidade/);
+  });
+  it('leaves lists alone when the owner asked for something else', () => {
+    const text = 'Dois motivos:\n\n- O horário mudou\n- O gancho demora';
+    expect(stream('Por que minhas views caíram?', text).end).toMatchObject({ text, cards: [] });
+    expect(stream('Quais ganchos funcionam melhor?', text).end.cards).toEqual([]);
+  });
+  it('reads a script from a list, headings or a table', () => {
+    const want = [{ when: '0-3s', text: 'Olha isso' }, { when: '3-10s', text: 'Ele sumiu' }];
+    for (const text of ['- **0-3s:** "Olha isso"\n- **3-10s:** "Ele sumiu"', '| Tempo | Fala |\n|---|---|\n| 0-3s | Olha isso |\n| 3-10s | Ele sumiu |', '**0-3s**: Olha isso\n\n**3-10s**: Ele sumiu']) {
+      expect(stream('Escreve um roteiro', text).end).toMatchObject({ text: '', cards: [{ type: 'script', items: want }] });
+    }
+  });
+  it('makes steps and plans', () => {
+    expect(stream('Como faço para conectar o TikTok?', '1. **Abra os Ajustes**: no topo da tela\n2. Toque em Redes sociais').end.cards).toMatchObject([{ type: 'steps', items: [{ text: 'Abra os Ajustes', note: 'no topo da tela' }, { text: 'Toque em Redes sociais' }] }]);
+    expect(stream('Monta um plano da semana', '### Semana\n- Segunda: postar o corte do gol\n- Terça, 18h: gravar').end).toMatchObject({ text: '', cards: [{ type: 'plan', title: 'Semana', items: [{ when: 'Segunda', text: 'postar o corte do gol', done: false }, { when: 'Terça, 18h', text: 'gravar' }] }] });
+  });
+  it('draws the calls it typed, and never shows their code', () => {
+    const args = '{"tipo":"barras","titulo":"Views","itens":[["TikTok",800],["YouTube",300]]}';
+    for (const call of [`desenhar(${args})`, `\`\`\`json\n${args}\n\`\`\``, `{"name":"desenhar","arguments":${args}}`, 'desenhar(tipo="barras", titulo="Views", itens=[["TikTok",800],["YouTube",300]])']) {
+      const { seen, end } = stream('x', `Olha as redes agora.\n\n${call}\n\nO TikTok vai na frente.`, '800 300');
+      expect(end).toMatchObject({ text: 'Olha as redes agora.\n\nO TikTok vai na frente.', cards: [{ type: 'bars', title: 'Views' }] });
+      quiet(seen, /desenhar|tipo|```|\{|"/);
+    }
+    // Numbers nobody read: no card and no code.
+    expect(stream('x', `Olha.\n\n${args}`).end).toEqual({ text: 'Olha.', cards: [] });
+  });
+  it('speaks only the marks both apps draw', () => {
+    const say = (t: string) => stream('x', t).end.text;
+    expect(say('Foram <b>12 mil</b> views<br>em 3 dias')).toBe('Foram **12 mil** views\nem 3 dias');
+    expect(say('Dá \\(3 \\times 4 = 12\\) e $\\frac{1}{2}$ e R$ 5 ou R$ 6')).toBe('Dá 3 × 4 = 12 e 1 / 2 e R$ 5 ou R$ 6');
+    expect(say('##Resumo\n** forte ** aqui')).toBe('## Resumo\n**forte** aqui');
+    expect(say('| Rede | Views |\n| TikTok | 10 |\n| YouTube | 5 |')).toBe('| Rede | Views |\n| --- | --- |\n| TikTok | 10 |\n| YouTube | 5 |');
+    expect(say('Um **perdido aqui\nfim')).toBe('Um perdido aqui\nfim');
+  });
+});

@@ -72,6 +72,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     val lastAddress: String? get() = prefs.getString("address", null)
 
     init {
+        viewModelScope.launch {
+            (_session.value as? Session.Ready)?.let { if (Crashes.send(app, it.api)) tell("O app fechou sozinho da última vez. O motivo foi guardado no seu servidor para ser corrigido.") }
+        }
         // The last lists seen, drawn at once while the first refresh runs.
         (_session.value as? Session.Ready)?.let { ready ->
             viewModelScope.launch {
@@ -94,6 +97,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             null
         } catch (e: ApiError) {
             e.message
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Crashes.caught(e)
+            "Este endereço respondeu algo que não é o ClipForge."
         }
     }
 
@@ -105,8 +113,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         true
     } catch (_: SignInNeeded) {
         false
-    } catch (e: ApiError) {
-        tell(e.message!!, bad = true)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        tell(e.message ?: "O ClipForge não respondeu.", bad = true)
         false
     }
 
@@ -167,7 +177,13 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         onError(e.message!!)
         null
     } catch (e: kotlinx.serialization.SerializationException) {
+        Crashes.caught(e)
         onError("Esta versão do ClipForge responde de um jeito que o app não conhece. Um dos dois precisa de atualização.")
+        null
+    } catch (e: Exception) {
+        // One thing that went wrong is a message, never the end of the app.
+        Crashes.caught(e)
+        onError("Isso não deu certo por um erro do app. O motivo foi guardado para ser corrigido.")
         null
     }
 

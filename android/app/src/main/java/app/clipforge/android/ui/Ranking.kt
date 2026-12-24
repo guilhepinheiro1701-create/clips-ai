@@ -94,7 +94,8 @@ fun RankingScreen() {
         Modifier.fillMaxSize().fadeTop(statusBarHeight()).verticalScroll(rememberScrollState()).padding(screenPadding()), Arrangement.spacedBy(12.dp),
     ) {
         LargeTitle("Viewx") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                LumiPill()
                 if (report?.status?.connected == true || report?.data != null) {
                     if (syncing || report?.status?.syncing == true) Box(Modifier.size(48.dp), Alignment.Center) { Spinner() }
                     else RoundButton(Icons.Retry, "Ler a Viewx agora") { sync() }
@@ -298,7 +299,8 @@ fun Chart(points: List<ChartPoint>, label: (Double) -> String, modifier: Modifie
     val today = points.indexOfLast { it.observed != null }.coerceAtLeast(0)
     Column(modifier.semantics { contentDescription = description }, Arrangement.spacedBy(6.dp)) {
         Text(label(top), style = Type.Caption, color = Ink.Tertiary)
-        Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+        val drawn = grown()
+        Canvas(Modifier.fillMaxWidth().height(150.dp).drawnTo(drawn)) {
             val w = size.width
             val h = size.height
             fun x(i: Int) = w * i / (points.size - 1)

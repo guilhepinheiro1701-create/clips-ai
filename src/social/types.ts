@@ -57,7 +57,8 @@ export interface Connector {
   scopes: string[];
   /** `scopes` replaces the ones above, to ask for the metrics too. */
   authorizeUrl(cfg: AppConfig, a: { state: string; verifier: string; scopes?: string[] }): string;
-  exchange(cfg: AppConfig, a: { code: string; verifier: string }): Promise<{ tokens: Tokens; profile: AccountProfile }>;
+  /** `not` is an account that must not come back: the one that posts, when connecting the one that only likes. */
+  exchange(cfg: AppConfig, a: { code: string; verifier: string; not?: string }): Promise<{ tokens: Tokens; profile: AccountProfile }>;
   /** A fresh token, or null when this one is still good. */
   refresh(cfg: AppConfig, tokens: Tokens): Promise<Tokens | null>;
   /** Upload and publish (or hand over to the platform's processing). */

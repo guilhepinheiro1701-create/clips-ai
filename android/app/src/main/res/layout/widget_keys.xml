@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_shape"
+    android:clipToOutline="true">
+    <ImageView
+        android:id="@+id/picture"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="?android:attr/selectableItemBackground"
+        android:contentDescription="@string/app_name"
+        android:scaleType="fitXY" />
+    <!-- FrameLayout and not View, which a launcher refuses to draw. What each part opens: four in a row, two by two, or one under the other. -->
+    <LinearLayout android:id="@+id/wide" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:visibility="gone">
+        <FrameLayout android:id="@+id/w0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+        <FrameLayout android:id="@+id/w1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+        <FrameLayout android:id="@+id/w2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+        <FrameLayout android:id="@+id/w3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/square" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+        <FrameLayout android:id="@+id/s0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+        <FrameLayout android:id="@+id/s1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="horizontal">
+        <FrameLayout android:id="@+id/s2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+        <FrameLayout android:id="@+id/s3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+    </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/tall" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone">
+        <FrameLayout android:id="@+id/t0" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+        <FrameLayout android:id="@+id/t1" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+        <FrameLayout android:id="@+id/t2" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+        <FrameLayout android:id="@+id/t3" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:background="?android:attr/selectableItemBackground" />
+    </LinearLayout>
+</FrameLayout>

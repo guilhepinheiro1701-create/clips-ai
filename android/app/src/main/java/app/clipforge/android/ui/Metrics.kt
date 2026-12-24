@@ -76,6 +76,7 @@ fun MetricsScreen() {
         LargeTitle("Métricas") {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (isWide() && side == "views") window(Modifier.width(320.dp))
+                LumiPill()
                 RoundButton(Icons.Retry, "Atualizar") { app.act { load() } }
             }
         }
@@ -136,7 +137,7 @@ internal fun Totals(r: Metrics) {
             else -> "Views nos últimos ${r.days} dias"
         }
         Text(period, style = Type.Subhead, color = Ink.Secondary)
-        Text(whole(r.total), style = Type.Large, color = accent.light, maxLines = 1)
+        Text(whole(counted(r.total)), style = Type.Large, color = accent.light, maxLines = 1)
         r.previous?.takeIf { it > 0 }?.let { prev ->
             val change = (r.total - prev) / prev * 100
             Text(
@@ -165,8 +166,9 @@ fun Stat(label: String, value: String, modifier: Modifier = Modifier, note: Stri
 @Composable
 internal fun Channels(list: List<MxChannel>) {
     Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(14.dp)) {
-        list.forEach { c ->
+        list.forEachIndexed { i, c ->
             val accent = channelAccent(c.platform)
+            val long = grown(i)
             Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(accent.color))
@@ -174,7 +176,7 @@ internal fun Channels(list: List<MxChannel>) {
                     Text(whole(c.views), style = Type.Subhead)
                 }
                 Box(Modifier.fillMaxWidth().height(6.dp).clip(Shapes.Pill).background(Color.White.copy(alpha = 0.06f))) {
-                    Box(Modifier.fillMaxWidth(c.share.toFloat().coerceIn(0f, 1f)).fillMaxHeight().clip(Shapes.Pill).background(accent.color))
+                    Box(Modifier.fillMaxWidth(c.share.toFloat().coerceIn(0f, 1f) * long).fillMaxHeight().clip(Shapes.Pill).background(accent.color))
                 }
                 Text(
                     "${String.format(Pt, "%.0f", c.share * 100)}% das views" + if (c.posts > 0) " · ${c.posts} ${if (c.posts == 1) "vídeo" else "vídeos"}" else "",

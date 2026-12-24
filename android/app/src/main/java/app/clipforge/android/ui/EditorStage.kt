@@ -53,6 +53,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.clipforge.android.data.*
@@ -67,7 +68,9 @@ import kotlin.math.abs
 import kotlin.math.max
 
 @OptIn(UnstableApi::class)
-private fun player(context: Context, url: String, looping: Boolean = false) = ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(Media.source(context))).build().apply {
+private fun player(context: Context, url: String, looping: Boolean = false) = ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(Media.source(context)))
+    // Several play at once here (the video, its twin, footage, sounds): each keeps little in memory.
+    .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(10_000, 20_000, 1_000, 2_000).setTargetBufferBytes(16 * 1024 * 1024).setPrioritizeTimeOverSizeThresholds(false).build()).build().apply {
     setMediaItem(MediaItem.fromUri(url))
     repeatMode = if (looping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     prepare()
