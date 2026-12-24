@@ -130,7 +130,8 @@ const QUESTION = /^(e |mas |entao |em |a |de )?(como|que|qual|quais|quando|quant
 const ASKS_FOR = /\b(me da|me de|cria|crie|criar|escreve|escreva|faz|faca|fazer|monta|monte|montar|sugere|sugira|quero|preciso|gera|gere|manda|bola|pensa em)\b/;
 const MADE: Array<[RegExp, string]> = [
   [/\broteiros?\b|\bscript\b/, 'roteiro'],
-  [/\b(ganchos|titulos|legendas|descricoes|hashtags)\b/, 'textos'],
+  [/\b(legenda|titulo|descricao)\b.*\bhashtags?\b|\bhashtags?\b.*\b(legenda|titulo|descricao)\b/, 'post'],
+  [/\b(ganchos?|titulos?|legendas?|descric(?:ao|oes)|hashtags?)\b/, 'textos'],
   [/\b(plano|planejamento|checklist|lista de tarefas)\b/, 'plano'],
   [/\bpasso a passo\b/, 'passos'],
   [/\bpros e contras\b/, 'pros_contras'],
@@ -140,14 +141,19 @@ const MADE: Array<[RegExp, string]> = [
 export function orderIn(message: string, answered = false): { tool: string; how: string } | null {
   const parts = fold(message).split(/[?!.\n]+/).map((x) => x.trim()).filter(Boolean);
   if (!/\blembr/.test(fold(message)) && parts.some((p) => TEACHES.test(p) && !QUESTION.test(p) && !WRITE_FOR_ME.test(p))) return { tool: 'aprender', how: LEARN };
+  // "Faz uma legenda para um corte" asks for words; "faz um corte com legenda" asks for a video.
+  const said = fold(message);
+  const wanted = ASKS_FOR.test(said) && !/\bclaude\b/.test(said) ? MADE.find(([words]) => words.test(said)) : undefined;
+  const video = said.search(/\b(clipes?|cortes?|videos?)\b/);
+  const drawn = wanted ? { tool: 'desenhar', how: `com tipo ${wanted[1]} e os itens já escritos por você` } : null;
+  if (drawn && video > said.search(wanted![0])) return drawn;
   // "Por que falhou? Posta de novo amanhã" holds a question and an order.
   for (const part of parts) {
     if (QUESTION.test(part) || WRITE_FOR_ME.test(part)) continue;
     const o = ORDERS.find((x) => x.words.test(part));
     if (o) return { tool: o.tool, how: o.how };
   }
-  const drawn = ASKS_FOR.test(fold(message)) && !/\bclaude\b/.test(fold(message)) ? MADE.find(([words]) => words.test(fold(message))) : undefined;
-  if (drawn) return { tool: 'desenhar', how: `com tipo ${drawn[1]} e os itens já escritos por você` };
+  if (drawn) return drawn;
   return answered && parts.some((p) => CORRECTS.test(p) && !QUESTION.test(p)) ? { tool: 'aprender', how: LEARN } : null;
 }
 

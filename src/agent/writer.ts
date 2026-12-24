@@ -9,7 +9,7 @@
  */
 import type { Card } from '@/lib/agent/cards';
 import { fold } from './knowledge';
-import { lift, plain } from './lift';
+import { forPeople, lift, plain, rightDays } from './lift';
 import { withoutIds } from './present';
 
 export const isAction = (c: Card) => c.type === 'confirm' || c.type === 'claude' || c.type === 'lesson';
@@ -248,7 +248,7 @@ export class Answer {
 
   private tidy(text: string): string {
     const evidence = this.evidence();
-    return withoutIds(plain(text))
+    return withoutIds(rightDays(forPeople(plain(text))))
       .replace(/ ?\(`?(?:avg_watch_pct|engagement_pct|against_usual|avg_watch_sec|views_per_post)`?\)/g, '')
       .replace(/\*?`?\bagainst_usual\b`?\*?/g, 'desempenho contra o normal')
       .replace(/`?\bavg_watch_pct\b`?/g, 'retenção')

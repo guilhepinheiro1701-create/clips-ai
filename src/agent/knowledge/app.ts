@@ -11,6 +11,12 @@ Abra o clipe. À esquerda ficam a prévia e a linha do tempo; à direita, as aba
 Clipes prontos esperam em Revisão. Dá para postar, agendar, aprovar sem postar ou pedir correção, com respostas rápidas. No celular é só arrastar o card para pular.
 ## Agenda e postagem | agenda agendar post horario fila postar rede | app
 Agenda mostra o calendário; Postar mostra a fila, o que saiu e o que falhou. Cada vídeo vai uma vez por rede. Post que falhou pode ser reagendado.
+## Como postar ou agendar um clipe | como postar publicar agendar clipe video app tiktok youtube instagram facebook passo | app
+1. Abra o clipe, em Revisão ou em Projetos. 2. Se ainda não foi renderizado, toque em Renderizar e espere. 3. Toque em Postar este clipe. 4. Escolha as redes e confira título, legenda e hashtags. 5. Escolha Agora ou Agendar, com dia e hora, e confirme. No TikTok, enquanto o app não é aprovado por eles, o vídeo chega na caixa de entrada do TikTok e o dono termina lá. O Lumi também pode preparar o post: basta o dono dizer qual clipe e tocar em confirmar.
+## Conectar uma rede social | conectar conta rede social tiktok youtube instagram facebook login ligar | app
+Em Configurações, Redes sociais, escolha a rede e toque em Conectar. O login é no site da própria rede. Se aparecer "Conectar de novo", a permissão venceu: repita. Na mesma tela dá para ligar as curtidas da própria conta e as de outra conta do dono, que saem 2 minutos depois do post (o TikTok não permite).
+## Widgets, Now Bar e modo descanso | widget tela inicial now bar notificacao ao vivo descanso deitado paisagem celular | app
+Só no app do celular, em Configurações. Widgets: 22 cartões para a tela inicial, toque em Adicionar. Ao vivo e Now Bar: notificação com contagem do próximo post, views por rede e outras, desligada até o dono ligar. Modo descanso: com o celular deitado e parado por um minuto, os cartões passam sozinhos.
 ## Métricas no app | metricas tela views producao painel | app
 Métricas > Views mostra total, por dia, por canal e os mais vistos. Produção mostra quanto foi feito.
 ## Aprendizado e seu gosto | aprendizado preset exemplos ensinar ia gosto neuronios | app

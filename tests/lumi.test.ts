@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { asksToo, daysIn, isHello, orderIn, claimsData, lessonFrom, readAhead, rulesIn } from '@/agent/ahead';
 import { ownCard, toNumber } from '@/agent/draw';
 import { fold, NOTES, search } from '@/agent/knowledge';
-import { cardsFor, unsupported, unsupportedShares, withoutIds } from '@/agent/present';
+import { cardsFor, textFor, unsupported, unsupportedShares, withoutIds } from '@/agent/present';
 import { findTools, known, needsYes, pickTools } from '@/agent/tools';
 import { TOOLS } from '@/services/mcp';
 
@@ -59,6 +59,9 @@ describe('orders', () => {
     ['agenda o clipe aprovado para sexta', 'schedule_review_item'],
     ['Monta um plano de posts para esta semana', 'desenhar'],
     ['Me dá 5 ganchos fortes para um corte de futebol', 'desenhar'],
+    ['Faz uma legenda e hashtags para um corte de podcast', 'desenhar'],
+    ['Cria um título para o vídeo do Yamal', 'desenhar'],
+    ['Faz um corte do Yamal com legenda amarela', 'pedir_ao_claude'],
     ['Escreve um roteiro de 30 segundos', 'desenhar'],
   ])('%s', (q, tool) => expect(orderIn(q)?.tool).toBe(tool));
   it.each(['Que horas eu devo postar?', 'Como postar no TikTok', 'Vale a pena fazer clipes de podcast?', 'Quais títulos meus funcionam melhor?', 'Quantos clipes eu favoritei?'])('%s is not one', (q) => expect(orderIn(q)).toBeNull());
@@ -134,6 +137,10 @@ describe('numbers', () => {
   it('puts scheduled posts on their days, one line for a clip on several networks', () => {
     const at = '2026-12-25T15:30:00.000Z';
     expect(cardsFor('list_posts', [{ scheduled_at: at, title: 'A', platform: 'tiktok' }, { scheduled_at: at, title: 'A', platform: 'instagram' }], { status: 'scheduled' })).toEqual([{ type: 'calendar', title: 'Agendados', items: [{ date: '2026-12-25', posts: [{ time: '12:30', title: 'A', platform: 'tiktok,instagram' }] }] }]);
+  });
+  it('names the best and the worst day apart, and leaves out a day not counted yet', () => {
+    const daily = [5, 9, 2, 0].map((views, i) => ({ date: `2026-12-0${i + 1}`, views }));
+    expect(textFor('get_metrics', { daily, byChannel: [] })).toContain('"day_with_most_views":{"date":"2026-12-02","views":9},"day_with_fewest_views":{"date":"2026-12-03","views":2}');
   });
   it('draws a plan with open tasks', () => expect(ownCard({ tipo: 'plano', titulo: 'Semana', itens: [['Postar', 'sexta, 18h']] }, '')).toMatchObject({ type: 'plan', items: [{ text: 'Postar', when: 'sexta, 18h', done: false }] }));
 });

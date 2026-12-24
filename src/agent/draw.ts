@@ -1,6 +1,7 @@
 /** Cards the model asks for itself. A chart is refused when a number in it was never read. */
 import type { Card, Unit } from '@/lib/agent/cards';
 import { fold } from './knowledge';
+import { rightDays } from './lift';
 import { amounts } from './present';
 
 const UNITS: Unit[] = ['whole', 'pct', 'brl', 'sec', 'times'];
@@ -67,10 +68,35 @@ const said = (v: unknown) => {
   return /^(['"“‘]).*['"”’]$/s.test(t) ? t.slice(1, -1).trim() : t;
 };
 
+/** The parts of a post, however they came: as pairs, as one object, one after the other or beside the title. */
+function postParts(args: Record<string, unknown>): string[][] {
+  const KEY = /^(t[ií]tulo|legenda|descri[cç][aã]o|texto|hashtags?|tags|rede|plataforma)$/i;
+  const list = Array.isArray(args.itens) ? (args.itens as unknown[]) : [];
+  const flat = list.flatMap((v) => (Array.isArray(v) ? (v as unknown[]) : [v]));
+  const words = (v: unknown) => (Array.isArray(v) ? v.join(' ') : String(v ?? ''));
+  const out: string[][] = [];
+  for (const o of [args, args.itens, ...list]) {
+    if (o && typeof o === 'object' && !Array.isArray(o)) for (const [k, v] of Object.entries(o)) if (KEY.test(k) && !(o === args && k === 'titulo')) out.push([k, words(v)]);
+  }
+  flat.forEach((v, i) => {
+    if (typeof v !== 'string') return;
+    const said = /^\s*\**(t[ií]tulo|legenda|descri[cç][aã]o|hashtags?|rede)\**\s*:\**\s*(.+)$/is.exec(v);
+    if (said) out.push([said[1]!, said[2]!]);
+    else if (KEY.test(v.trim()) && flat[i + 1] !== undefined) out.push([v.trim(), words(flat[i + 1])]);
+  });
+  if (out.some(([k]) => /^(t[ií]tulo|legenda|descri|texto)/i.test(k!))) return out;
+  // Without names: tags are what is all tags, and the longest text is the caption.
+  const texts = flat.filter((v): v is string => typeof v === 'string' && Boolean(v.trim()) && !KEY.test(v.trim()));
+  const tags = texts.filter((v) => /^\s*(#\S+\s*)+$/.test(v));
+  const rest = texts.filter((v) => !tags.includes(v)).sort((a, b) => b.length - a.length);
+  return [...out, ...(tags.length ? [['hashtags', tags.join(' ')]] : []), ...(rest[0] ? [['legenda', rest[0]]] : []), ...(rest[1] ? [['titulo', rest[1]]] : [])];
+}
+
 export function ownCard(args: Record<string, unknown>, evidence: string): Card {
   const title = String(args.titulo ?? '').trim().slice(0, 100) || 'Resumo';
   const items = unpack(args.itens).map((v) => row(v, ['textos', 'passos', 'opcoes', 'plano'].includes(String(args.tipo)))).filter((r) => r.length && r.some((c) => String(c ?? '').trim())).slice(0, 31);
-  if (!items.length) throw new Error('itens está vazio. Mande uma lista de listas, como [["Segunda","1200"],["Terça","900"]].');
+  const parts = args.tipo === 'post' ? postParts(args) : [];
+  if (!items.length && !parts.length) throw new Error('itens está vazio. Mande uma lista de listas, como [["Segunda","1200"],["Terça","900"]].');
   const unit = UNITS.includes(args.unidade as Unit) ? (args.unidade as Unit) : 'whole';
   const seen = new Set((evidence.match(/\d+(?:[.,]\d+)?/g) ?? []).map((n) => Number(n.replace(',', '.'))));
   amounts(evidence).forEach((n) => seen.add(n));
@@ -107,7 +133,7 @@ export function ownCard(args: Record<string, unknown>, evidence: string): Card {
     case 'roteiro':
       return { type: 'script', title, items: items.slice(0, 14).map((r) => ({ when: cell(r[0]), text: said(r[1]).slice(0, 400), ...noted([said(r[2])], 0) })) };
     case 'post': {
-      const say = (k: RegExp) => String(items.find((r) => k.test(fold(String(r[0] ?? ''))))?.[1] ?? '').trim();
+      const say = (k: RegExp) => String(parts.find((r) => k.test(fold(r[0]!)))?.[1] ?? '').trim();
       const text = say(/^titulo/);
       const body = say(/^(legenda|descricao|texto)/);
       if (!text && !body) throw new Error('Para post, mande [["titulo","..."],["legenda","..."],["hashtags","#a #b"],["rede","tiktok"]].');
@@ -127,7 +153,7 @@ export function ownCard(args: Record<string, unknown>, evidence: string): Card {
       return { type: 'table', title, columns: items[0]!.slice(0, width).map(cell), rows: items.slice(1).map((r) => Array.from({ length: width }, (_, i) => cell(r[i]))) };
     }
     case 'plano':
-      return { type: 'plan', title, items: items.slice(0, 15).map((r) => ({ text: String(r[0] ?? '').slice(0, 240), ...(r[1] ? { when: cell(r[1]) } : {}), done: false })) };
+      return { type: 'plan', title, items: items.slice(0, 15).map((r) => ({ text: String(r[0] ?? '').slice(0, 240), ...(r[1] ? { when: rightDays(cell(r[1])) } : {}), done: false })) };
     case 'textos':
       return { type: 'texts', title, items: items.slice(0, 12).map((r) => ({ text: String(r[0] ?? '').replace(/^\s*(?:\d+[.)]|[-•])\s*/, '').slice(0, 600), ...(r[1] ? { note: cell(r[1]) } : {}) })) };
     case 'comparar': {

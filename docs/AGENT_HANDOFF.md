@@ -1076,6 +1076,12 @@ measurements; this is what an agent needs on top of it.
       plan the owner asked for becomes `texts`, `script`, `steps`, `plan`, as
       it streams. `plain()` turns HTML, LaTeX and broken marks into the
       Markdown both apps draw. The shape no longer depends on the model.
+      A caption with its hashtags is one `post` card (`postParts` in `draw.ts`
+      reads the five ways the model packs one). `forPeople()` takes out calls
+      shown as examples, `rightDays()` corrects the weekday beside a date, and
+      `get_metrics` tells it the best and the worst day by name, without the
+      last days the networks have not counted. How to do things in the app
+      is in `knowledge/app.ts`: update it when a button moves.
     - **Movement** (`ui/Moves.kt`): `counted` (numbers), `grown` (bars),
       `drawnTo` (charts), `arrival` (panes of `Board` in turn), `Skeleton`.
       Each runs once and stops.

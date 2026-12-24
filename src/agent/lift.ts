@@ -126,7 +126,7 @@ const TITLES: Record<Shape, string> = { texts: 'Para copiar', script: 'Roteiro',
 function make(shape: Shape, title: string, all: ReturnType<typeof parts>[]): Card {
   const t = title || TITLES[shape];
   if (shape === 'script') return { type: 'script', title: t, items: all.map((p) => ({ when: p.when!, text: p.text, ...(p.note ? { note: p.note } : {}) })) };
-  if (shape === 'plan') return { type: 'plan', title: t, items: all.map((p) => ({ text: p.text, ...(p.when ? { when: p.when } : {}), done: false })) };
+  if (shape === 'plan') return { type: 'plan', title: t, items: all.map((p) => ({ text: p.text, ...(p.when ? { when: rightDays(p.when) } : {}), done: false })) };
   return { type: shape, title: t, items: all.map((p) => ({ text: p.text, ...(p.note ? { note: p.note } : {}) })) };
 }
 
@@ -134,7 +134,7 @@ function make(shape: Shape, title: string, all: ReturnType<typeof parts>[]): Car
 function lists(t: string, whole: boolean, shape: Shape, put: Put): string {
   const lines = t.split('\n');
   // The number of a line whose words have not come yet.
-  if (!whole && /^\s*(?:[-*•+|]|\d{1,2}[.)]?|\*\*)\s*$/.test(lines.at(-1)!)) lines[lines.length - 1] = '';
+  if (!whole && /^\s*(?:[-•+|]|\d{1,2}[.)]?)?[\s*"“]*$/.test(lines.at(-1)!)) lines[lines.length - 1] = '';
   const table = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim()).filter(Boolean).join(' | ');
   const starts = (l: string): string | null => {
     if (shape === 'script') {
@@ -145,7 +145,7 @@ function lists(t: string, whole: boolean, shape: Shape, put: Put): string {
     return m && m[1]!.length < 2 ? m[2]! : null;
   };
   const first = lines.findIndex((l) => starts(l) !== null);
-  if (first < 0) return t;
+  if (first < 0) return lines.join('\n');
   const found: string[] = [];
   let last = first;
   for (let i = first; i < lines.length; i++) {
@@ -173,12 +173,58 @@ function lists(t: string, whole: boolean, shape: Shape, put: Put): string {
   return `${before.join('\n')}${put('list', make(shape, title, items))}${lines.slice(last + 1).join('\n')}`;
 }
 
+const FIELD = /^\s*(?:[-*•>]\s+|#+\s+)?\**\s*(t[ií]tulo|legenda|descri[cç][aã]o|hashtags?)\s*(?::\s*\**|\**\s*:|\**\s*$)\s*(.*)$/i;
+/** "Legenda: ..." and "Hashtags: ..." under each other are one post, ready to copy. */
+function post(t: string, put: Put): string {
+  const lines = t.split('\n');
+  const first = lines.findIndex((l) => FIELD.test(l));
+  if (first < 0) return t;
+  const said: Record<string, string> = {};
+  let key = '';
+  let i = first;
+  for (; i < lines.length; i++) {
+    const m = FIELD.exec(lines[i]!);
+    if (m) { key = fold(m[1]!)[0]!; said[key] = m[2]!; continue; }
+    // A field ends at the blank line after its words, unless another one comes next.
+    if (!lines[i]!.trim() && said[key]?.trim()) {
+      const next = lines.slice(i).findIndex((l) => l.trim());
+      if (next < 0) { i = lines.length; break; }
+      if (!FIELD.test(lines[i + next]!)) break;
+    } else said[key] += `\n${lines[i]!}`;
+  }
+  const clean = (k: string) => unquoted(bare((said[k] ?? '').replace(/^\s*>\s?/gm, '')));
+  // Tags typed as a heading, "# podcast", are tags all the same.
+  const tags = (clean('h').replace(/#\s+/g, '#').match(/#[\p{L}\d_]+/gu) ?? []).slice(0, 15);
+  const [text, body] = [clean('t'), clean('l') || clean('d')];
+  if (!text && !body) return lines.slice(0, first).join('\n');
+  return `${lines.slice(0, first).join('\n')}${put('post', { type: 'post', title: 'Post pronto', text, body, tags })}${lines.slice(i).join('\n')}`;
+}
+const WANTS_POST = /\b(legenda|titulo|descricao)\b.*\bhashtags?\b|\bhashtags?\b.*\b(legenda|titulo|descricao)\b/;
+
 /** The words with the cards that were hiding in them taken out and put in place. */
 export function lift(t: string, o: { whole: boolean; question: string; evidence: string; has: (type: Card['type']) => boolean }, put: Put): string {
   const out = calls(t, o.whole, o.evidence, put);
+  if (WANTS_POST.test(fold(o.question)) && MAKES.test(fold(o.question))) return o.has('post') ? out : post(out, put);
   const shape = shapeOf(o.question);
   return shape && !o.has(shape) ? lists(out, o.whole, shape, put) : out;
 }
+
+const WEEK = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const DATED = /\b(domingo|segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado)(?:-feira)?(\**\s*[(,]?\s*(?:dia\s+)?)(\d{1,2})\/(\d{1,2})(?!\/?\d)/gi;
+/** A small model counts the days wrong: beside a date near today, the weekday is worked out here. */
+export const rightDays = (text: string, now = new Date()) => text.replace(DATED, (whole, said: string, between: string, d: string, m: string) => {
+  const near = [-1, 0, 1].map((y) => new Date(Date.UTC(now.getUTCFullYear() + y, Number(m) - 1, Number(d), 12))).find((t) => Math.abs(t.getTime() - now.getTime()) < 60 * 86_400_000);
+  if (!near || near.getUTCDate() !== Number(d)) return whole;
+  const day = WEEK[near.getUTCDay()]!;
+  if (fold(day) === fold(said)) return whole;
+  const name = whole.toLowerCase().includes('-feira') && /[1-5]/.test(String(near.getUTCDay())) ? `${day}-feira` : day;
+  return `${/^\p{Lu}/u.test(said) ? name[0]!.toUpperCase() + name.slice(1) : name}${between}${d}/${m}`;
+});
+
+/** The owner has buttons, not functions: a call shown as an example goes, and a function's name becomes "do app". */
+export const forPeople = (text: string) => text
+  .replace(/(?:^[^\n]{0,60}(?:comando|exemplo|código|chamada)[^\n]{0,30}:\**[ \t]*\n+)?^[ \t]*```\w*[ \t]*\n\s*[a-z]+(?:_[a-z]+)+\([\s\S]*?(?:^[ \t]*```[ \t]*$|(?![\s\S]))/gim, '')
+  .replace(/\b(funç(?:ão|ões)|ferramentas?|comandos?)\s+[*`"]*[a-z]+(?:_[a-z]+)+(?:\(\))?[*`"]*/gi, '$1 do app');
 
 // --- Marks of other languages ----------------------------------------------------
 
@@ -194,12 +240,24 @@ export function plain(text: string): string {
     .replace(/\\times\b/g, '×').replace(/\\approx\b/g, '≈').replace(/\\cdot\b/g, '·').replace(/\\(?:rightarrow|to)\b/g, '→').replace(/\\([%$#&_])/g, '$1')
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
     // "##Título" and "** texto **" are read as plain text without this.
-    .replace(/^(\s{0,3}#{1,4})(?=[^\s#\d])/gm, '$1 ').replace(/\*\*[ \t]+([^*\n]+?)[ \t]*\*\*/g, '**$1**')
+    .replace(/^(\s{0,3}#{2,4})(?=[^\s#\d])/gm, '$1 ')
     // A table without its ruler, or stuck to the sentence above.
     .replace(/(?:^[ \t]*\|.*\|[ \t]*(?:\n|$)){2,}/gm, (rows) => {
       const [head, next] = rows.split('\n');
       return /^\s*\|?[\s:|-]+\|?\s*$/.test(next!) ? rows : `${head}\n|${' --- |'.repeat(head!.trim().replace(/^\||\|$/g, '').split('|').length)}\n${rows.slice(head!.length + 1)}`;
     })
-    // One side of a pair of stars, left alone in a line that has ended.
-    .replace(/^.*\n/gm, (l) => (l.split('**').length % 2 ? l : l.replace(/\*\*(?!.*\*\*)/, ''))))).join('');
+    // What follows a tip's first line is still the tip.
+    .replace(/^([ \t]*>[ \t]*\[!.*\n)(?=[^\s>#|*•\d-])/gm, '$1> ')
+    // Stars in pairs, close to their words: a side left alone in a line that has ended goes.
+    .replace(/^.*\n?/gm, (l) => {
+      if (l.split('**').length % 2 === 0) l = l.endsWith('\n') ? l.replace(/\*\*(?!.*\*\*)/, '') : l;
+      const sides = l.split('**');
+      return sides.map((s, i) => {
+        if (i % 2 === 0) return s;
+        // The last one is still being written.
+        if (i === sides.length - 1) return `**${s}`;
+        const said = s.trim();
+        return said ? `${/^\s/.test(s) && /\S$/.test(sides[i - 1]!) ? ' ' : ''}**${said}**${/\s$/.test(s) && /^[\p{L}\d]/u.test(sides[i + 1]!) ? ' ' : ''}` : ' ';
+      }).join('');
+    }))).join('');
 }

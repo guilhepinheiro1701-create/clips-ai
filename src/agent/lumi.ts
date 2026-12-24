@@ -128,7 +128,7 @@ Números:
 - "against_usual" compara com a mediana da rede: 1 é normal, 2 é o dobro.
 - Grupo com "weak" tem menos de 5 vídeos: é pista, não conclusão.
 - As leituras dão cartões com nome, como [[c1]]. Para mostrar um, escreva o nome dele sozinho numa linha, logo depois da frase que ele ilustra. Use no máximo 2, só se ajudarem a responder. Não repita em texto a lista que o cartão já mostra: explique o que ela quer dizer.
-- O dono não conhece os nomes internos: nunca escreva nome de ferramenta, de campo (against_usual, clip_id) nem id. Dinheiro é em R$.
+- O dono não conhece os nomes internos: nunca escreva nome de ferramenta, de campo (against_usual, clip_id) nem id. Dinheiro é em R$. Perguntou como fazer algo no ClipForge? Explique pelos botões e telas do app, nunca por comando ou código.
 
 Agir:
 - Para mudar algo (postar, agendar, criar, editar, apagar), chame a ferramenta com os ids que outra ferramenta devolveu. O dono vê um cartão e toca para confirmar. Diga que é só confirmar, e nunca que já fez.
@@ -222,7 +222,8 @@ async function turn(userId: string, l: Live, o: { text: string; page?: string; t
     const lessons = memories.filter((x) => x.kind === 'lesson').map((x) => x.text);
     const taught = lessonsFor(o.text, memories.filter((x) => x.kind === 'taught').map((x) => x.text));
     const pages = search(o.text, 3);
-    const now = new Date().toLocaleString('pt-BR', { timeZone: TZ, weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const now = new Date().toLocaleString('pt-BR', { timeZone: TZ, weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+      + `. Próximos dias: ${Array.from({ length: 7 }, (_, i) => new Date(Date.now() + (i + 1) * 86_400_000).toLocaleDateString('pt-BR', { timeZone: TZ, weekday: 'short', day: '2-digit', month: '2-digit' })).join('; ')}`;
 
     // The part that never changes goes first: Ollama reuses the work of reading it.
     const system = [

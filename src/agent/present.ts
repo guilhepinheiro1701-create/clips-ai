@@ -168,10 +168,14 @@ function squeeze(v: Json, most: number, chars: number): Json {
 
 const SHORTER: Record<string, (r: Json) => Json> = {
   get_metrics: (r) => {
-    const days = list(r.daily);
-    const best = [...days].sort((a, b) => b.views - a.views)[0];
+    // The networks report a day or two late: a last day at zero has not been counted yet.
+    const all = list(r.daily);
+    const late = all.slice(-3).reverse().findIndex((d) => d.views > 0);
+    const days = late > 0 ? all.slice(0, -late) : all;
+    const [most, ...others] = [...days].sort((a, b) => b.views - a.views);
+    const least = others.at(-1);
     const sum = (part: Json[]) => part.reduce((s, d) => s + (d.views ?? 0), 0);
-    return { days: r.days, total_views: r.total, per_day: r.perDay, posts: r.posts, views_per_post: r.viewsPerPost, the_period_before: r.previous ?? 'não se sabe', by_network: list(r.byChannel).map((c) => `${network(c.platform)}: ${whole(c.views)} views, ${whole((c.share ?? 0) * 100)}% do total${c.posts ? `, ${c.posts} posts, ${whole(c.views / c.posts)} views por post` : ''}`), last_7_days: sum(days.slice(-7)), the_7_days_before: days.length >= 14 ? sum(days.slice(-14, -7)) : null, best_day: best && { date: best.date, views: best.views } };
+    return { days: r.days, total_views: r.total, per_day: r.perDay, posts: r.posts, views_per_post: r.viewsPerPost, the_period_before: r.previous ?? 'não se sabe', by_network: list(r.byChannel).map((c) => `${network(c.platform)}: ${whole(c.views)} views, ${whole((c.share ?? 0) * 100)}% do total${c.posts ? `, ${c.posts} posts, ${whole(c.views / c.posts)} views por post` : ''}`), last_7_days: sum(days.slice(-7)), the_7_days_before: days.length >= 14 ? sum(days.slice(-14, -7)) : null, day_with_most_views: most && { date: most.date, views: most.views }, day_with_fewest_views: least && { date: least.date, views: least.views } };
   },
   list_video_analytics: (r) => ({
     total: r.total,
