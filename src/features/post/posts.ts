@@ -47,20 +47,22 @@ export function kindOf(p: PostState): PostKind {
     default: return 'cancelled';
   }
 }
-export const KIND_LABEL: Record<PostKind, string> = { scheduled: 'Agendado', working: 'Enviando', live: 'Publicado', draft: 'Rascunho no TikTok', failed: 'Falhou', cancelled: 'Cancelado' };
+export const KIND_LABEL: Record<PostKind, string> = { scheduled: 'Agendado', working: 'Enviando', live: 'Publicado', draft: 'Na caixa do TikTok', failed: 'Falhou', cancelled: 'Cancelado' };
 export const KIND_TONE: Record<PostKind, Tone> = { scheduled: 'accent', working: 'working', live: 'good', draft: 'warn', failed: 'bad', cancelled: 'quiet' };
 
 /** What the label alone would leave unsaid. */
 export function explain(p: PostState): string | null {
   switch (kindOf(p)) {
     case 'draft':
-      return 'Ainda não está público. O TikTok recebeu o vídeo mas não deu link público: abra a caixa de entrada do TikTok e publique o rascunho de lá.';
+      return 'O TikTok recebeu o vídeo e avisou você na Caixa de entrada do app dele, não na pasta Rascunhos do perfil. Ele só fica público quando você publica por aquele aviso. Se já publicou, está tudo certo: o TikTok não conta para o ClipForge.';
     case 'live':
       if (!p.url) return `O ${platformName(p.platform)} aceitou o vídeo mas não devolveu link.`;
       if (p.platform !== 'youtube') return null;
       if (p.privacy === 'private') return 'Enviado como privado: só você vê.';
       if (p.privacy === 'unlisted') return 'Enviado como não listado: só quem tem o link vê.';
       return 'O YouTube pode manter envios pela API privados até o Google auditar o app. Confira no YouTube Studio.';
+    case 'scheduled':
+      return p.error ?? null;
     case 'failed':
       return p.error ?? `O ${platformName(p.platform)} não disse o motivo.`;
     default:

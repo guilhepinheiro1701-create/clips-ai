@@ -25,7 +25,7 @@ val Post.label
         PostKind.Scheduled -> "Agendado"
         PostKind.Working -> if (status == "posting") "Enviando" else "Processando"
         PostKind.Live -> "Publicado"
-        PostKind.Draft -> "Rascunho no TikTok"
+        PostKind.Draft -> "Na caixa do TikTok"
         PostKind.Failed -> "Falhou"
         PostKind.Cancelled -> "Cancelado"
     }
@@ -33,7 +33,7 @@ val Post.label
 /** What the label alone would leave unsaid. */
 val Post.explanation: String?
     get() = when (kind) {
-        PostKind.Draft -> "Ainda não está público. O TikTok recebeu o vídeo mas não deu link público: abra a caixa de entrada do TikTok e publique o rascunho de lá."
+        PostKind.Draft -> "O TikTok recebeu o vídeo e avisou você na Caixa de entrada do app dele, não na pasta Rascunhos do perfil. Ele só fica público quando você publica por aquele aviso. Se já publicou, está tudo certo: o TikTok não conta para o ClipForge."
         PostKind.Live -> when {
             url == null -> "O ${platformName(platform)} aceitou o vídeo mas não devolveu link."
             platform == "youtube" && privacy == "private" -> "Enviado como privado: só você vê."
@@ -41,6 +41,7 @@ val Post.explanation: String?
             platform == "youtube" -> "O YouTube pode manter envios pela API privados até o Google auditar o app. Confira no YouTube Studio."
             else -> null
         }
+        PostKind.Scheduled -> error
         PostKind.Failed -> error ?: "O ${platformName(platform)} não disse o motivo."
         else -> null
     }

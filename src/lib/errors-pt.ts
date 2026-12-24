@@ -36,6 +36,7 @@ const SAME: Record<string, string> = {
   'Invalid settings.': 'Ajustes inválidos.',
 
   // Review and posting
+  'TikTok takes 5 videos per 24 hours: this one waits for the next free time.': 'O TikTok aceita 5 vídeos a cada 24 horas por este caminho. Este espera a próxima vaga e sai sozinho.',
   'Write what is wrong.': 'Escreva o que está errado.',
   'Add a note saying what to fix first.': 'Primeiro escreva uma nota com o que corrigir.',
   'This clip still has open notes. Ask for the fix, or delete the notes, before approving.': 'Este clipe ainda tem notas abertas. Peça a correção ou apague as notas antes de aprovar.',
@@ -284,7 +285,8 @@ const SHAPED: [RegExp, (m: RegExpMatchArray) => string][] = [
   [/^No (\w+) account is connected\.?$/, (m) => `Nenhuma conta do ${m[1]} conectada.`],
   [/^Facebook could not publish the Reel: (.*)$/s, (m) => `O Facebook não publicou o Reel: ${m[1]}`],
   [/^Instagram could not process the video \((.+?)\): (.*)$/s, (m) => `O Instagram não processou o vídeo (${m[1]}): ${m[2]}`],
-  [/^TikTok could not publish the video: (.*)$/s, (m) => (/pending_share/.test(m[1]!) ? 'O TikTok recusou: há rascunhos demais esperando na sua caixa de entrada. Publique ou apague alguns no app do TikTok e tente de novo.' : `O TikTok não publicou o vídeo: ${m[1]}`)],
+  [/spam_risk_too_many_pending_share/, () => 'O TikTok aceita 5 vídeos a cada 24 horas por este caminho, e o limite estava cheio. Tente de novo mais tarde.'],
+  [/^TikTok could not publish the video: (.*)$/s, (m) => `O TikTok não publicou o vídeo: ${m[1]}`],
   [/^The video is (\d+) s; this account may post at most (\d+) s\.$/, (m) => `O vídeo tem ${m[1]} s e esta conta posta no máximo ${m[2]} s.`],
   [/^Rendering failed: (.*)$/s, (m) => `A renderização falhou: ${m[1]}`],
   [/^Audio extraction failed: (.*)$/s, (m) => `Não deu para extrair o áudio: ${m[1]}`],

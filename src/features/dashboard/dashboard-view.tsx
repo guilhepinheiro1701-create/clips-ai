@@ -200,7 +200,7 @@ function Bento({ data, review, posts, onChanged }: { data: Dashboard; review: Re
         <Cell icon={Wand2} name="Ajustando" detail={fixing ? `${fixing} com o Claude` : 'Nenhum'} href="/review?status=fix_requested" />
         <Cell icon={Check} name="Aprovados" detail={approved ? `${approved} esperando` : 'Nenhum'} href="/review?status=approved" />
         <Cell icon={Send} name="Agendados" detail={scheduled ? count(scheduled, 'post') : 'Nenhum'} href="/plano" />
-        <Cell icon={Inbox} name="Rascunhos" detail={drafts.length ? `${drafts.length} no TikTok` : 'Nenhum'} hue={drafts.length ? 72 : undefined} {...(drafts.length ? { onClick: () => setSheet('drafts') } : { href: '/plano' })} />
+        <Cell icon={Inbox} name="Falta publicar" detail={drafts.length ? `${drafts.length} no TikTok` : 'Nenhum'} hue={drafts.length ? 72 : undefined} {...(drafts.length ? { onClick: () => setSheet('drafts') } : { href: '/plano' })} />
         <Cell icon={AlertTriangle} name="Falhas" detail={failed.length ? `${failed.length} na semana` : 'Nenhuma'} hue={failed.length ? 22 : undefined} {...(failed.length ? { onClick: () => setSheet('failed') } : { href: '/plano' })} />
         <Cell icon={FolderKanban} name="Projetos" detail={jobs ? `${jobs} processando` : `${data.stats.projects} no total`} href="/projects" />
         <Cell icon={Library} name="Biblioteca" detail="Vídeos e sons" href="/library" />
@@ -210,7 +210,7 @@ function Bento({ data, review, posts, onChanged }: { data: Dashboard; review: Re
       <Dialog open={sheet !== null} onOpenChange={(o) => !o && setSheet(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{sheet === 'drafts' ? 'Rascunhos no TikTok' : 'Posts com falha'}</DialogTitle>
+            <DialogTitle>{sheet === 'drafts' ? 'Esperando no TikTok' : 'Posts com falha'}</DialogTitle>
             <DialogDescription>{sheet === 'drafts' ? 'Ainda não estão públicos. Publique pela caixa de entrada do TikTok.' : 'Abra um para ver o motivo e tentar de novo.'}</DialogDescription>
           </DialogHeader>
           <div className="max-h-[60dvh] overflow-y-auto">{shown.map((p) => <PostRow key={p.id} post={p} onChanged={onChanged} />)}</div>

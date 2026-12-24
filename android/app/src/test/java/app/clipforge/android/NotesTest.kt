@@ -27,7 +27,7 @@ class NotesTest {
         assertTrue(none.isEmpty())
         assertEquals(2, held.held.size)
         val (notes, after) = plan(listOf(post("tiktok", kind = "draft", at = now.plusSeconds(40))), state = held, at = now.plusSeconds(41))
-        assertEquals("Postado no YouTube e Instagram · Rascunho no TikTok", notes.single().title)
+        assertEquals("Postado no YouTube e Instagram · Falta publicar no TikTok", notes.single().title)
         assertEquals("Gol do Neymar", notes.single().text)
         assertEquals("clip/c1", notes.single().route)
         assertTrue(after.held.isEmpty())

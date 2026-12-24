@@ -27,8 +27,8 @@ class DataTest {
 
     @Test fun `a TikTok post without a link is a draft, not public`() {
         assertEquals(PostKind.Draft, post("tiktok", "published").kind)
-        assertEquals("Rascunho no TikTok", post("tiktok", "published").label)
-        assertTrue(post("tiktok", "published").explanation!!.startsWith("Ainda não está público"))
+        assertEquals("Na caixa do TikTok", post("tiktok", "published").label)
+        assertTrue(post("tiktok", "published").explanation!!.startsWith("O TikTok recebeu o vídeo"))
         assertEquals(PostKind.Live, post("tiktok", "published", "https://tiktok.com/@a/video/1").kind)
     }
 

@@ -26,7 +26,7 @@ import java.time.ZoneId
 /** The kinds of news, each with its own switch and its own Android channel (sound, vibration). */
 enum class Kind(val server: Set<String>, val label: String, val hint: String, val on: Boolean = true) {
     Published(setOf("published"), "Post no ar", "Um vídeo saiu numa rede"),
-    Draft(setOf("draft"), "Rascunho no TikTok", "Chegou na caixa de entrada e espera você publicar"),
+    Draft(setOf("draft"), "Falta publicar no TikTok", "Chegou na caixa de entrada e espera você publicar"),
     Failed(setOf("failed"), "Post que falhou", "Uma rede recusou o vídeo"),
     Review(setOf("review"), "Clipe para revisar", "O Claude terminou um clipe ou uma correção"),
     Claude(setOf("claude"), "Resposta do Claude", "Terminou um pedido que você mandou pelo Lumi"),
@@ -143,13 +143,13 @@ object Notes {
         if (kind.isPost) {
             // The latest word from each network about each clip: a retry that worked replaces its failure.
             val latest = all.groupBy { (it.data?.clipId ?: it.id) to it.data?.platform }.values.map { it.last() }
-            val parts = listOf(Kind.Published to "Postado", Kind.Draft to "Rascunho", Kind.Failed to "Falhou")
+            val parts = listOf(Kind.Published to "Postado", Kind.Draft to "Falta publicar", Kind.Failed to "Falhou")
                 .mapNotNull { (k, word) -> latest.filter { Kind.of(it) == k }.takeIf { it.isNotEmpty() }?.let { Triple(k, word, it) } }
             val worst = if (parts.any { it.first == Kind.Failed }) Kind.Failed else parts.first().first
             if (tag == "posts") {
                 val clips = latest.groupBy { it.data?.clipId ?: it.id }.values
                 val head = parts.joinToString(" · ") { (k, _, list) ->
-                    when (k) { Kind.Published -> "${list.size} no ar"; Kind.Draft -> plural(list.size, "rascunho"); else -> plural(list.size, "falha") }
+                    when (k) { Kind.Published -> "${list.size} no ar"; Kind.Draft -> "${list.size} para publicar"; else -> plural(list.size, "falha") }
                 }
                 return make(worst, "Postagens: $head", last.about, "calendar", clips.reversed().map { c -> "${c.last().about}: ${c.joinToString(", ") { mark(it) }}" })
             }
@@ -173,7 +173,7 @@ object Notes {
     }
 
     private fun route(n: News) = n.href?.let(::routeFor) ?: "home"
-    private fun mark(n: News) = platformName(n.data?.platform.orEmpty()) + when (Kind.of(n)) { Kind.Failed -> " (falhou)"; Kind.Draft -> " (rascunho)"; else -> "" }
+    private fun mark(n: News) = platformName(n.data?.platform.orEmpty()) + when (Kind.of(n)) { Kind.Failed -> " (falhou)"; Kind.Draft -> " (falta publicar)"; else -> "" }
     private fun plural(n: Int, one: String) = "$n $one${if (n == 1) "" else "s"}"
     fun join(words: List<String>) = words.distinct().let { if (it.size < 2) it.joinToString() else it.dropLast(1).joinToString(", ") + " e " + it.last() }
 }

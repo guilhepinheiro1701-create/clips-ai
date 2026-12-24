@@ -13,7 +13,7 @@ describe('errors in Portuguese', () => {
 
   it('keeps the part that varies', () => {
     expect(inPortuguese('Too many requests. Try again in 12s.')).toBe('Pedidos demais. Tente de novo em 12 s.');
-    expect(inPortuguese('TikTok could not publish the video: spam_risk_too_many_pending_share.')).toMatch(/rascunhos demais/);
+    expect(inPortuguese('open.tiktokapis.com: spam_risk_too_many_pending_share')).toMatch(/5 vídeos a cada 24 horas/);
     expect(inPortuguese('email: Enter a valid email address.')).toBe('Digite um e-mail válido.');
   });
 

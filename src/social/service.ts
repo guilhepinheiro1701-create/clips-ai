@@ -32,6 +32,7 @@ import { youtube } from './youtube';
 import { tiktok, creatorInfo, type CreatorInfo } from './tiktok';
 import { instagram } from './instagram';
 import { facebook } from './facebook';
+import { LIKE_SCOPES, everyLikeSetting, like, likeSettings } from './like';
 import { facebookInsights, instagramInsights } from './insights/meta';
 import { tiktokInsights } from './insights/tiktok';
 import type { InsightReader } from './insights/types';
@@ -59,7 +60,8 @@ export const PLATFORM_NOTES: Record<Platform, string[]> = {
     'Deixe a tela de consentimento OAuth em “In production”. Em “Testing” a conexão expira em 7 dias.',
   ],
   tiktok: [
-    'Até o TikTok auditar seu app, os vídeos chegam como rascunho na caixa de entrada do TikTok: abra o app e publique pela notificação.',
+    'Até o TikTok auditar seu app, os vídeos chegam como aviso na Caixa de entrada do app do TikTok (não na pasta Rascunhos): publique por lá.',
+    'Por este caminho o TikTok aceita 5 vídeos a cada 24 horas. O ClipForge segura os outros e manda quando abre vaga.',
     'O TikTok exige que você escolha quem pode ver cada post.',
   ],
   instagram: [
@@ -166,6 +168,7 @@ const METRICS_KEY = (p: Platform) => `social:${p}:metrics`;
  * `metrics` asks for the permissions behind the numbers as well. TikTok and
  * Meta refuse the whole sign-in when the developer app does not have one of
  * them, so there it is only asked on request, or once it has worked before.
+ * The like permission is asked for while "like our own posts" is on there.
  */
 export async function startConnect(userId: string, p: Platform, wanted?: boolean): Promise<{ authorizeUrl: string; redirectUri: string }> {
   const cfg = await appConfig(p);
@@ -176,10 +179,11 @@ export async function startConnect(userId: string, p: Platform, wanted?: boolean
   if (stale.length) await prisma.appSetting.deleteMany({ where: { key: { in: stale } } });
 
   const metrics = wanted ?? (p === 'youtube' || Boolean(await prisma.appSetting.findUnique({ where: { key: METRICS_KEY(p) } })));
+  const likes = (await likeSettings(userId))[p] ? LIKE_SCOPES[p] : undefined;
   const state = randomBytes(24).toString('base64url');
   const verifier = newVerifier();
   await prisma.appSetting.create({ data: { key: STATE_KEY(state), value: sealJson({ platform: p, userId, verifier, at: Date.now(), metrics } satisfies PendingAuth) } });
-  return { authorizeUrl: CONNECTORS[p].authorizeUrl(cfg, { state, verifier, scopes: [...CONNECTORS[p].scopes, ...(metrics ? Object.keys(INSIGHTS[p].scopes) : [])] }), redirectUri: cfg.redirectUri };
+  return { authorizeUrl: CONNECTORS[p].authorizeUrl(cfg, { state, verifier, scopes: [...CONNECTORS[p].scopes, ...(metrics ? Object.keys(INSIGHTS[p].scopes) : []), ...(likes ? [likes] : [])] }), redirectUri: cfg.redirectUri };
 }
 
 /** The code and state from the address the platform sent the browser to (or just its query string). */
@@ -500,7 +504,7 @@ export async function changePost(userId: string, id: string, action: 'cancel' | 
       },
     });
     if (clash) throw errors.conflict('This video already has a live post on that platform.');
-    await prisma.socialPost.update({ where: { id }, data: { status: 'scheduled', scheduledAt: at && at.getTime() > Date.now() ? at : new Date(), error: null, externalId: null, startedAt: null } });
+    await prisma.socialPost.update({ where: { id }, data: { status: 'scheduled', scheduledAt: at && at.getTime() > Date.now() ? at : new Date(), options: { ...optionsOf(post), heldSince: undefined } as object, error: null, externalId: null, startedAt: null } });
     kick();
   }
   return (await listPosts(userId, { id }))[0];
@@ -525,8 +529,10 @@ async function announce(post: { id: string; clipId: string | null; userId: strin
   const label = isPlatform(post.platform) ? CONNECTORS[post.platform].label : post.platform;
   const what = (post.title || post.caption).split('\n')[0].slice(0, 120) || 'Clip';
   const published = post.status === 'published';
-  const title = published ? `Postado no ${label}` : `Falhou no ${label}`;
-  const body = published ? what : `${what}\n${post.error ?? ''}`.trim();
+  // TikTok without a link only reached the owner's inbox: it is not public until they publish it there.
+  const draft = published && post.platform === 'tiktok' && !post.url;
+  const title = draft ? 'Falta publicar no TikTok' : published ? `Postado no ${label}` : `Falhou no ${label}`;
+  const body = draft ? `${what}\nAbra o aviso na Caixa de entrada do app do TikTok.` : published ? what : `${what}\n${inPortuguese(post.error) ?? ''}`.trim();
   const clip = post.clipId ? await prisma.clip.findFirst({ where: { id: post.clipId }, select: { title: true, thumbnailKey: true } }) : null;
   const waiting = post.clipId
     ? await prisma.socialPost.findMany({
@@ -540,8 +546,7 @@ async function announce(post: { id: string; clipId: string | null; userId: strin
     : [];
   await notificationService.notify({
     userId: post.userId,
-    // TikTok without a link is a draft in the owner's inbox: it is not public until they publish it there.
-    kind: !published ? 'failed' : post.platform === 'tiktok' && !post.url ? 'draft' : 'published',
+    kind: !published ? 'failed' : draft ? 'draft' : 'published',
     data: {
       postId: post.id,
       clipId: post.clipId,
@@ -563,6 +568,46 @@ async function announce(post: { id: string; clipId: string | null; userId: strin
     tags: [published ? 'white_check_mark' : 'warning'],
     priority: published ? 3 : 4,
   });
+}
+
+const optionsOf = (p: { options: unknown }) => (p.options ?? {}) as Record<string, unknown>;
+
+// --- TikTok's cap on unaudited uploads ---------------------------------------
+
+/**
+ * TikTok takes 5 uploads to an inbox per 24 hours and answers the sixth with
+ * spam_risk_too_many_pending_share. The owner's history shows the window
+ * moves: a post goes through again once the oldest of the five is a day old.
+ */
+export const TIKTOK_INBOX_PER_DAY = 5;
+const TIKTOK_FULL = 'spam_risk_too_many_pending_share';
+const TIKTOK_WAIT_NOTE = 'TikTok takes 5 videos per 24 hours: this one waits for the next free time.';
+const DAY_MS = 24 * 3600_000;
+const HOLD_LIMIT_MS = 4 * DAY_MS;
+
+/** When TikTok takes another upload on this account, or null for now. A post with a link was public, not an inbox upload. */
+async function tiktokFreeAt(accountId: string, except: string): Promise<Date | null> {
+  const since = Date.now() - DAY_MS;
+  const rows = await prisma.socialPost.findMany({
+    where: { accountId, platform: 'tiktok', status: { in: ['posting', 'processing', 'published'] }, url: null, startedAt: { gte: new Date(since) } },
+    select: { id: true, startedAt: true },
+  });
+  const sent = rows.filter((r) => r.id !== except && r.startedAt && r.startedAt.getTime() > since).map((r) => r.startedAt!.getTime()).sort((a, b) => a - b);
+  if (sent.length < TIKTOK_INBOX_PER_DAY) return null;
+  // Its upload ended some minutes after it started.
+  return new Date(sent[sent.length - TIKTOK_INBOX_PER_DAY]! + DAY_MS + 10 * 60_000);
+}
+
+/** Put a post back in the queue for `at`; false when it has waited for days already. */
+async function hold(post: { id: string; options: unknown }, from: 'scheduled' | 'posting', at: Date): Promise<boolean> {
+  const options = optionsOf(post);
+  const since = typeof options.heldSince === 'number' ? options.heldSince : Date.now();
+  if (Date.now() - since > HOLD_LIMIT_MS) return false;
+  await prisma.socialPost.updateMany({
+    where: { id: post.id, status: from },
+    data: { status: 'scheduled', scheduledAt: at, startedAt: null, error: TIKTOK_WAIT_NOTE, options: { ...options, heldSince: since } as object },
+  });
+  return true;
 }
 
 /** Upload one claimed post. */
@@ -604,6 +649,11 @@ export async function runPost(id: string): Promise<void> {
       await local.cleanup();
     }
   } catch (err) {
+    // Uploads made outside ClipForge count too, so TikTok may be full before we think it is.
+    if (post.accountId && (err as Error).message?.includes(TIKTOK_FULL)) {
+      const at = (await tiktokFreeAt(post.accountId, id)) ?? new Date(Date.now() + 3 * 3600_000);
+      if (await hold(post, 'posting', at)) return;
+    }
     await fail(id, err, post.accountId);
   }
 }
@@ -634,6 +684,39 @@ export async function checkPost(id: string): Promise<void> {
   }
 }
 
+/** How liking one of our posts went, kept in the post's options. */
+export interface LikeRecord { tries: number; at: string; done: boolean; error: string | null }
+const LIKE_TRIES = 3;
+
+/**
+ * Like what was just published, where the owner switched it on. Apart from
+ * the posting itself: a like that fails never touches the post. Tried again
+ * after some minutes, because a fresh video may not take one yet.
+ */
+export async function likeNew(): Promise<void> {
+  for (const { userId, on } of await everyLikeSetting()) {
+    const platforms = Object.keys(on).filter((p) => isPlatform(p) && LIKE_SCOPES[p]);
+    if (!platforms.length) continue;
+    const recent = Date.now() - 6 * 3600_000;
+    const posts = await prisma.socialPost.findMany({
+      where: { userId, platform: { in: platforms }, status: 'published', publishedAt: { gte: new Date(recent) } },
+      include: { account: true },
+    });
+    for (const post of posts) {
+      const p = post.platform as Platform;
+      const last = optionsOf(post).like as LikeRecord | undefined;
+      const at = post.publishedAt?.getTime() ?? 0;
+      if (!post.account || !post.externalId || at < recent || at < Date.parse(on[p]!)) continue;
+      if (last && (last.done || last.tries >= LIKE_TRIES || Date.now() - Date.parse(last.at) < 5 * 60_000)) continue;
+      const error = await tokensFor(post.account)
+        .then((t) => like(p, t, post.externalId!, post.account!.externalId))
+        .then(() => null, (err: Error) => err.message.slice(0, 300));
+      const record: LikeRecord = { tries: (last?.tries ?? 0) + 1, at: new Date().toISOString(), done: !error, error };
+      await prisma.socialPost.update({ where: { id: post.id }, data: { options: { ...optionsOf(post), like: record } as object } });
+    }
+  }
+}
+
 let ticking: Promise<void> | null = null;
 
 /** Run due posts (one at a time: uploads are big) and follow processing ones. */
@@ -643,12 +726,15 @@ export function tick(): Promise<void> {
       for (;;) {
         const due = await prisma.socialPost.findFirst({ where: { status: 'scheduled', scheduledAt: { lte: new Date() } }, orderBy: { scheduledAt: 'asc' } });
         if (!due) break;
+        const free = due.platform === 'tiktok' && due.accountId ? await tiktokFreeAt(due.accountId, due.id) : null;
+        if (free && (await hold(due, 'scheduled', free))) continue;
         // Claim it: only one process may move it out of "scheduled".
-        const { count } = await prisma.socialPost.updateMany({ where: { id: due.id, status: 'scheduled' }, data: { status: 'posting', startedAt: new Date() } });
+        const { count } = await prisma.socialPost.updateMany({ where: { id: due.id, status: 'scheduled' }, data: { status: 'posting', startedAt: new Date(), error: null } });
         if (count) await runPost(due.id);
       }
       const processing = await prisma.socialPost.findMany({ where: { status: 'processing' }, select: { id: true } });
       for (const p of processing) await checkPost(p.id);
+      await likeNew();
     } catch (err) {
       console.warn('[social] tick failed:', (err as Error).message);
     }

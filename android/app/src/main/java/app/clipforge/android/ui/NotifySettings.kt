@@ -103,7 +103,7 @@ fun NotifySettingsScreen() = Lit(Accent(28f)) {
         if (!p.on || !allowed) return@Board
 
         Panel("Como juntar os posts") {
-            Choice("Uma por vídeo", "“Postado no YouTube, Instagram e Facebook · Rascunho no TikTok”", p.grouping == Grouping.Clip) { set(p.copy(grouping = Grouping.Clip)) }
+            Choice("Uma por vídeo", "“Postado no YouTube, Instagram e Facebook · Falta publicar no TikTok”", p.grouping == Grouping.Clip) { set(p.copy(grouping = Grouping.Clip)) }
             Choice("Uma só para tudo", "Uma notificação de postagens que vai somando os vídeos", p.grouping == Grouping.All) { set(p.copy(grouping = Grouping.All)) }
             Choice("Uma por rede", "Cada rede avisa separado", p.grouping == Grouping.Network) { set(p.copy(grouping = Grouping.Network)) }
             if (p.grouping == Grouping.Clip) Toggle("Esperar todas as redes", p.waitAll, "Avisa quando a última terminar, ou depois de 30 minutos. Desligado, a mesma notificação vai se atualizando") { set(p.copy(waitAll = it)) }

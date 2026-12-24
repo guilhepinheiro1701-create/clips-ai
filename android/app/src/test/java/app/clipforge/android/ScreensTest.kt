@@ -95,7 +95,7 @@ class ScreensTest {
             Cell(Icons.Send, "Agendados", "21 posts") {}
         }
         Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(10.dp)) {
-            Cell(Icons.Inbox, "Rascunhos", "4 no TikTok") {}
+            Cell(Icons.Inbox, "Falta publicar", "4 no TikTok") {}
             Cell(Icons.Alert, "Falhas", "3 na semana") {}
             Cell(Icons.Film, "Projetos", "2 processando") {}
         }

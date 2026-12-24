@@ -935,6 +935,27 @@ measurements; this is what an agent needs on top of it.
       copied to the store).
     - `android/tools/make-icons.mjs` does not know the icons added by hand to
       `Icons.kt`; running it as is would drop them.
+33. TikTok's cap and liking our own posts (server 1.17.1, APK 1.10.1).
+    - **TikTok inbox uploads: 5 per rolling 24 h** (posts the app sends before
+      TikTok audits it). The sixth used to fail with
+      `spam_risk_too_many_pending_share`. `tick()` now holds it until the
+      oldest is a day old (`tiktokFreeAt`, `hold`; reason in `error` while
+      still `scheduled`), and gives up after 4 days. Never tell the owner to
+      empty their drafts: these videos come as a notice in TikTok's inbox,
+      not in the profile's Drafts folder, so UI says "Falta publicar" and
+      "Na caixa do TikTok".
+    - **Self-like** (`src/social/like.ts`, `likeNew` in the ticker): YouTube
+      (`youtube.force-ssl`), Instagram (`instagram_manage_engagement`) and
+      Facebook (`pages_manage_engagement`). Off until the owner switches it on
+      per network in Settings, Redes sociais; that switch is the consent
+      YouTube's policies ask for, so never turn it on for them. TikTok has no
+      like for apps; do not drive its site instead. The endpoints come from
+      search summaries of the official docs (the sites are blocked here) and
+      were never called for real: check the first live like. Facebook's docs
+      name Video, not Reel.
+    - ntfy gets messages with the app closed through Google's push (FCM) or a
+      permanent service. Ours polls. FCM needs a Firebase project made by the
+      owner; not built.
 
 ## Open items (in rough order of value)
 

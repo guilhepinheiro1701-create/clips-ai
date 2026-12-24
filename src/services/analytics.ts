@@ -137,7 +137,7 @@ export async function analyticsAccess(userId: string) {
   return { accounts: connected, not_connected: PLATFORMS.filter((p) => !accounts.some((a) => a.platform === p)) };
 }
 
-async function grantedScopes(p: Platform, tokens: Tokens): Promise<Set<string>> {
+export async function grantedScopes(p: Platform, tokens: Tokens): Promise<Set<string>> {
   if (p === 'youtube') {
     const { data } = await request<{ scope?: string }>('https://oauth2.googleapis.com/tokeninfo', { form: { access_token: tokens.accessToken } });
     return new Set((data.scope ?? '').split(' '));

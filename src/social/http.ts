@@ -31,7 +31,7 @@ export function platformMessage(body: unknown): string | null {
     const e = err as Record<string, unknown>;
     // TikTok answers every call with error: { code: "ok" } on success.
     if (e.code === 'ok') return null;
-    const msg = e.error_user_msg ?? e.message ?? e.code;
+    const msg = e.error_user_msg || e.message || e.code;
     if (!msg) return null;
     // TikTok's messages are generic ("review our integration guidelines"); its code names the cause.
     return typeof e.code === 'string' && e.code !== msg ? `${msg} (${e.code})` : String(msg);

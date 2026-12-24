@@ -133,7 +133,7 @@ fun ColumnScope.Schedule(plan: PostPlan) {
     if (tiktok != null && "tiktok" in platforms) {
         TikTokPrivacy(tiktok, privacy) { privacy = it }
         Text(
-            "Os posts do ClipForge no TikTok chegam como rascunhos na sua caixa de entrada do TikTok. Você publica de lá.",
+            "Os posts do ClipForge no TikTok chegam como aviso na Caixa de entrada do app do TikTok, até 5 a cada 24 horas. Você publica por lá.",
             Modifier.padding(horizontal = 16.dp), style = Type.Footnote, color = Ink.Tertiary,
         )
     }

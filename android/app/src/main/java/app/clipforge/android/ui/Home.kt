@@ -198,8 +198,8 @@ private fun Bento(o: Overview, posts: List<Post>) {
         Cell(Icons.Send, "Agendados", if (scheduled == 0) "Nenhum" else count(scheduled, "post")) { nav.openTab(Tab.Calendar) }
     }
     Row(Modifier.height(IntrinsicSize.Max), Arrangement.spacedBy(Gap)) {
-        Cell(Icons.Inbox, "Rascunhos", if (drafts.isEmpty()) "Nenhum" else "${drafts.size} no TikTok", Accent(72f).takeIf { drafts.isNotEmpty() }) {
-            if (drafts.isEmpty()) nav.openTab(Tab.Calendar) else sheets.show("Rascunhos no TikTok") {
+        Cell(Icons.Inbox, "Falta publicar", if (drafts.isEmpty()) "Nenhum" else "${drafts.size} no TikTok", Accent(72f).takeIf { drafts.isNotEmpty() }) {
+            if (drafts.isEmpty()) nav.openTab(Tab.Calendar) else sheets.show("Esperando no TikTok") {
                 Text("Ainda não estão públicos. Publique pela caixa de entrada do TikTok.", Modifier.padding(horizontal = 4.dp), color = Ink.Secondary)
                 drafts.forEach { PostRow(it) }
             }

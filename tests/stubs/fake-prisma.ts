@@ -1,7 +1,7 @@
 /**
  * A small in-memory stand-in for the Prisma calls the social posting and
  * review services make. Only what they use is modelled: equality, in, not,
- * lte, startsWith and OR in `where`; relation filters are ignored.
+ * lte, gte, startsWith and OR in `where`; relation filters are ignored.
  */
 export type Row = Record<string, unknown>;
 export const db = { tables: {} as Record<string, Row[]>, seq: 0 };
@@ -18,6 +18,7 @@ const matches = (row: Row, where: Row = {}): boolean =>
       if ('in' in c) return (c.in as unknown[]).includes(v);
       if ('not' in c) return v !== c.not;
       if ('lte' in c) return (v as Date) <= (c.lte as Date);
+      if ('gte' in c) return (v as Date) >= (c.gte as Date);
       if ('startsWith' in c) return String(v).startsWith(String(c.startsWith));
       return true;
     }

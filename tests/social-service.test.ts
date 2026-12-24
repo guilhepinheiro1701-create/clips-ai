@@ -26,6 +26,8 @@ import {
   startConnect,
   tick,
 } from '@/social/service';
+import { setLike } from '@/social/like';
+import { sealKey } from '@/ai/keys';
 
 let videoPath = '';
 beforeAll(async () => {
@@ -206,5 +208,94 @@ describe('posting', () => {
     expect(failed!.status).toBe('failed');
     expect(failed!.error).toContain('exceeded your quota');
     expect(failed!.error).not.toContain('yt-access');
+  });
+});
+
+describe('TikTok takes five inbox uploads a day', () => {
+  const HOUR = 3600_000;
+  const now = Date.now();
+  const sent = (hoursAgo: number, over: Row = {}): Row => ({ id: `sent-${hoursAgo}`, userId: USER, accountId: 'tt', platform: 'tiktok', status: 'published', url: null, startedAt: new Date(now - hoursAgo * HOUR), scheduledAt: new Date(now - hoursAgo * HOUR), createdAt: new Date(), ...over });
+  const due: Row = { id: 'due', userId: USER, clipId: 'clip-1', accountId: 'tt', platform: 'tiktok', status: 'scheduled', title: 'T', caption: 'C', hashtags: [], privacy: 'PUBLIC_TO_EVERYONE', renderJobId: 'render-1', options: {}, scheduledAt: new Date(now - 1000), createdAt: new Date() };
+  const post = () => db.tables.socialPost!.find((p) => p.id === 'due')!;
+  beforeEach(async () => {
+    await saveConfig('tiktok', { clientId: 'k', clientSecret: 's' });
+    db.tables.socialAccount = [{ id: 'tt', userId: USER, platform: 'tiktok', externalId: 'o', name: 'N', handle: 'n', tokens: sealKey(JSON.stringify({ accessToken: 'a' })), createdAt: new Date() }];
+  });
+
+  it('holds the sixth until the oldest is a day old, without calling TikTok', async () => {
+    db.tables.socialPost = [sent(20), sent(15), sent(10), sent(5), sent(1), { ...due }];
+    const calls = stubFetch(() => ({ status: 500 }));
+    await tick();
+    expect(calls).toEqual([]);
+    expect(post()).toMatchObject({ status: 'scheduled', error: expect.stringMatching(/waits for the next free time/) });
+    expect(Math.round((+(post().scheduledAt as Date) - now) / HOUR)).toBe(4);
+    expect((await listPosts(USER, { id: 'due' }))[0]!.error).toMatch(/sai sozinho/);
+  });
+
+  it('does not count older uploads, public posts or other accounts', async () => {
+    db.tables.socialPost = [sent(25), sent(15, { url: 'https://t/1' }), sent(10, { accountId: 'other' }), sent(5), sent(4), sent(3), sent(1), { ...due }];
+    const calls = stubFetch(() => ({ status: 500, json: { error: { code: 'internal' } } }));
+    await tick();
+    expect(calls.length).toBeGreaterThan(0);
+    expect(post().status).toBe('failed');
+  });
+
+  it('waits when TikTok itself says it is full, and gives up after days', async () => {
+    const full = () => stubFetch(() => ({ status: 403, json: { error: { code: 'spam_risk_too_many_pending_share', message: '' } } }));
+    db.tables.socialPost = [{ ...due }];
+    full();
+    await tick();
+    expect(post().status).toBe('scheduled');
+    expect(+(post().scheduledAt as Date)).toBeGreaterThan(now + 2 * HOUR);
+    Object.assign(post(), { scheduledAt: new Date(now - 1000), options: { heldSince: now - 5 * 24 * HOUR } });
+    full();
+    await tick();
+    expect(post().status).toBe('failed');
+    // Trying again by hand starts the wait anew.
+    await changePost(USER, 'due', 'retry', new Date(now + HOUR));
+    expect((post().options as Row).heldSince).toBeUndefined();
+  });
+});
+
+describe('liking our own posts', () => {
+  const rows = (): Row[] => [
+    { id: 'new', userId: USER, accountId: '', platform: 'youtube', status: 'published', externalId: 'v1', options: { auto: true }, publishedAt: new Date(Date.now() + 1000), createdAt: new Date() },
+    { id: 'old', userId: USER, accountId: '', platform: 'youtube', status: 'published', externalId: 'v0', options: {}, publishedAt: new Date(Date.now() - 3600_000), createdAt: new Date() },
+  ];
+  const setup = async () => {
+    const account = await connectYoutube();
+    db.tables.socialPost = rows().map((r) => ({ ...r, accountId: account.id }));
+  };
+
+  it('likes nothing until it is switched on, then only new posts, once', async () => {
+    await setup();
+    const calls = stubFetch(() => ({}));
+    await tick();
+    expect(calls).toEqual([]);
+    await setLike(USER, 'youtube', true);
+    await tick();
+    await tick();
+    expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like']);
+    expect(db.tables.socialPost![0]!.options).toMatchObject({ auto: true, like: { done: true, tries: 1 } });
+  });
+
+  it('leaves the post published when the like is refused, and does not insist', async () => {
+    await setup();
+    await setLike(USER, 'youtube', true);
+    const calls = stubFetch(() => ({ status: 403, json: { error: { message: 'Insufficient Permission' } } }));
+    await tick();
+    await tick();
+    expect(calls).toHaveLength(1);
+    expect(db.tables.socialPost![0]).toMatchObject({ status: 'published', options: { like: { done: false, error: expect.stringMatching(/Insufficient/) } } });
+  });
+
+  it('asks for the permission only while it is on', async () => {
+    await connectYoutube();
+    const asked = async () => new URL((await startConnect(USER, 'youtube')).authorizeUrl).searchParams.get('scope');
+    expect(await asked()).not.toContain('force-ssl');
+    await setLike(USER, 'youtube', true);
+    expect(await asked()).toContain('youtube.force-ssl');
+    await setLike(USER, 'youtube', false);
+    expect(await asked()).not.toContain('force-ssl');
   });
 });

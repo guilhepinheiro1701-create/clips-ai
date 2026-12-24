@@ -17,6 +17,7 @@ import { InlineError } from '@/components/common/error-state';
 import { Labelled, Status } from '@/components/glass';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformMark } from '@/features/post/post-row';
 import { api, describeError } from '@/lib/client/api';
@@ -60,6 +61,9 @@ const OPENS: Record<string, string> = {
   pages_read_user_content: 'o texto dos comentários',
 };
 
+/** Liking our own posts on one network (GET /api/social/likes). */
+interface Like { platform: string; on: boolean; permission: string; granted: boolean | null; liked: number; problem: string | null }
+
 const META = { href: 'https://developers.facebook.com/apps', name: 'Meta for Developers', id: 'App ID', secret: 'App secret' };
 const CONSOLE: Record<SocialPlatformView['id'], typeof META> = {
   youtube: { href: 'https://console.cloud.google.com/apis/credentials', name: 'Google Cloud', id: 'Client ID', secret: 'Client secret' },
@@ -73,17 +77,18 @@ export function SocialPane() {
   const { data, problem, load } = useSetting<SocialOverview>('/api/social');
   // Asks the platforms themselves, so it comes after the page.
   const access = useSetting<{ accounts: Access[] }>('/api/analytics/access');
+  const likes = useSetting<{ likes: Like[] }>('/api/social/likes');
   if (problem) return <InlineError message={problem} />;
   if (!data) return <Skeleton className="h-96 rounded-2xl" />;
   return (
     <div className="space-y-4">
-      {data.platforms.map((p) => <PlatformPane key={p.id} platform={p} accounts={data.accounts.filter((a) => a.platform === p.id)} access={access.data?.accounts.find((a) => a.platform === p.id)} onChange={() => { void load(); void access.load(); }} />)}
+      {data.platforms.map((p) => <PlatformPane key={p.id} platform={p} accounts={data.accounts.filter((a) => a.platform === p.id)} access={access.data?.accounts.find((a) => a.platform === p.id)} like={likes.data?.likes.find((l) => l.platform === p.id)} onChange={() => { void load(); void access.load(); void likes.load(); }} />)}
       <p className="px-1.5 text-[13px] leading-[18px] text-foreground/50">Pelas APIs oficiais, com os seus próprios apps de desenvolvedor. Segredos e logins ficam criptografados neste servidor.</p>
     </div>
   );
 }
 
-function PlatformPane({ platform: p, accounts, access, onChange }: { platform: SocialPlatformView; accounts: SocialAccountView[]; access?: Access; onChange: () => void }) {
+function PlatformPane({ platform: p, accounts, access, like, onChange }: { platform: SocialPlatformView; accounts: SocialAccountView[]; access?: Access; like?: Like; onChange: () => void }) {
   const locked = access?.permissions.filter((s) => !s.granted) ?? [];
   const [open, setOpen] = useState(!p.config.ready);
   const [pending, setPending] = useState<string | null>(null);
@@ -144,6 +149,22 @@ function PlatformPane({ platform: p, accounts, access, onChange }: { platform: S
           {p.id !== 'youtube' && <p className="text-[13px] leading-[18px] text-muted-foreground">Antes, adicione ao seu app no {CONSOLE[p.id].name}: {locked.map((s) => s.permission).join(', ')}. Sem isso o login é recusado.</p>}
           {p.id === 'youtube' && <p className="text-[13px] leading-[18px] text-muted-foreground">Antes, ative a “YouTube Analytics API” no mesmo projeto do Google Cloud.</p>}
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => void connect(true)}><ChartNoAxesColumn /> Liberar métricas</Button>
+        </div>
+      )}
+      {accounts.length > 0 && like && (
+        <div className="well space-y-3 p-4">
+          <div className="flex items-center gap-4">
+            <span className="min-w-0 flex-1"><span className="block text-[15px] leading-[21px]">Curtir meus próprios posts</span><span className="block text-[13px] leading-[18px] text-muted-foreground">A conta curte cada vídeo novo logo depois de postar.</span></span>
+            <Switch checked={like.on} disabled={busy} onCheckedChange={(on) => void run(async () => { await api.put('/api/social/likes', { platform: p.id, on }); onChange(); })} aria-label={`Curtir meus próprios posts no ${p.label}`} />
+          </div>
+          {like.on && like.granted === false && (
+            <>
+              <p className="text-[13px] leading-[18px] text-muted-foreground">{p.id === 'youtube' ? 'Falta sua permissão no Google. Conecte de novo e aceite a parte de gerenciar o YouTube.' : `Falta a permissão. Adicione ${like.permission} ao seu app no Meta for Developers e conecte de novo. Sem isso o login é recusado; se acontecer, desligue esta chave.`}</p>
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => void connect()}><Link2 /> Conectar de novo</Button>
+            </>
+          )}
+          {like.on && like.granted !== false && like.liked > 0 && <p className="text-[13px] leading-[18px] text-muted-foreground">{like.liked === 1 ? '1 vídeo curtido.' : `${like.liked} vídeos curtidos.`}</p>}
+          {like.on && like.granted !== false && like.problem && <p className="text-[13px] leading-[18px] text-destructive">A última curtida falhou: {like.problem}</p>}
         </div>
       )}
       {access?.problem && accounts.length > 0 && <p className="text-[13px] leading-[18px] text-destructive">Métricas: {/can no longer be read/.test(access.problem) ? 'o login salvo não abre mais. Conecte a conta de novo.' : access.problem}</p>}
