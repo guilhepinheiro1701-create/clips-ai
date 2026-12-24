@@ -266,6 +266,7 @@ private fun LikesOf(n: JsonObject, s: Setting) {
     val sign = signIn(id, s) {}
     val missing = if (id == "youtube") "Falta sua permissão no Google. Conecte de novo e aceite a parte de gerenciar o YouTube." else "Falta a permissão ${n.str("permission")}. Confira se ela está no seu app da Meta e conecte de novo."
     Panel(platformName(id)) {
+        n.obj("guide")?.let { Guide(it) }
         if (accounts.isEmpty()) {
             Say("Nenhuma conta posta aqui ainda.")
             GlassButton("Conectar em Redes sociais", Modifier.fillMaxWidth(), icon = Icons.Send) { nav.navigate("settings/social") }
@@ -289,6 +290,32 @@ private fun LikesOf(n: JsonObject, s: Setting) {
                 else -> "A Meta só deixa Páginas curtirem. Se ela abrir com a Página antiga, toque em editar as configurações e marque a nova."
             }, Ink.Tertiary)
         }
+    }
+}
+
+/** The network's whole path, from nothing to the first like, as the server tells it (src/social/like-guides.ts). */
+@Composable
+private fun Guide(guide: JsonObject) {
+    val links = LocalUriHandler.current
+    var open by rememberSaveable { mutableStateOf(false) }
+    ActionRow(Icons.Note, "Como fazer, passo a passo", if (open) "Fechar" else "Da permissão até a primeira curtida") { open = !open }
+    if (!open) return
+    Column(Modifier.fillMaxWidth().well().padding(16.dp), Arrangement.spacedBy(20.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { Text("Você precisa de", style = Type.Headline); Say(guide.str("needs").orEmpty()) }
+        guide.list("parts").forEachIndexed { i, part ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${i + 1}. ${part.str("title")}", style = Type.Headline)
+                part.words("steps").forEachIndexed { at, step ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Text("${at + 1}", Modifier.width(16.dp), style = Type.Footnote, color = Ink.Tertiary); Box(Modifier.weight(1f)) { Say(step) } }
+                }
+                part.obj("link")?.let { l -> GlassButton(l.str("label").orEmpty(), Modifier.fillMaxWidth(), icon = Icons.External) { runCatching { links.openUri(l.str("href").orEmpty()) } } }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Se der errado", style = Type.Headline)
+            guide.list("trouble").forEach { t -> Column { Text(t.str("when").orEmpty(), style = Type.Body); Say(t.str("do").orEmpty(), Ink.Tertiary) } }
+        }
+        Say("Escrito em dezembro de 2026. As redes às vezes trocam o nome de um menu.", Ink.Tertiary)
     }
 }
 

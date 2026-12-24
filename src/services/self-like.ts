@@ -3,6 +3,7 @@ import 'server-only';
 import { prisma } from '@/lib/db';
 import { inPortuguese } from '@/lib/errors-pt';
 import { LIKE_PLATFORMS, LIKE_SCOPES, likeSettings } from '@/social/like';
+import { LIKE_GUIDES } from '@/social/like-guides';
 import { fanTokens, fansOf, likeRecord, tokensFor, type LikeRecord } from '@/social/service';
 import type { Platform, Tokens } from '@/social/types';
 import { grantedScopes } from './analytics';
@@ -35,7 +36,7 @@ export async function likeState(userId: string) {
     const since = on[platform];
     const allowed = since ? await Promise.all(accounts.map((a) => allows(tokensFor(a)))) : [];
     return {
-      platform, on: Boolean(since), permission: scope.split('/').pop()!, fans,
+      platform, on: Boolean(since), permission: scope.split('/').pop()!, fans, guide: LIKE_GUIDES[platform]!,
       /** The accounts that post here: all of them like their own posts, or none. */
       accounts: accounts.map((a) => ({ name: a.name, handle: a.handle, avatarUrl: a.avatarUrl })),
       granted: allowed.includes(false) ? false : allowed.length && !allowed.includes(null) ? true : null,

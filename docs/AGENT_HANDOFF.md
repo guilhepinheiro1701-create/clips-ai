@@ -1155,6 +1155,11 @@ measurements; this is what an agent needs on top of it.
     - Phone fix: "Conectar de novo" sent `metrics: false`, which dropped the
       analytics permissions on YouTube. It now leaves the server to decide.
 
+41. Step by step for the likes (server 1.25.0, APK 1.18.0).
+    - `src/social/like-guides.ts` holds the text for each network. The API
+      sends it as `guide`, the site and the phone draw it, and the MCP tools
+      take it out (`noGuides`). Change the words there only.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

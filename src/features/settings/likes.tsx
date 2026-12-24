@@ -5,7 +5,7 @@
  * other accounts, all in one list, each with a switch to like every new post.
  */
 import { useState } from 'react';
-import { Heart, Link2, Plus, X } from 'lucide-react';
+import { ChevronRight, ExternalLink, Heart, Link2, Plus, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { InlineError } from '@/components/common/error-state';
@@ -14,12 +14,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { PlatformMark } from '@/features/post/post-row';
 import { api, describeError } from '@/lib/client/api';
+import type { LikeGuide } from '@/social/like-guides';
 import { nameOf, useSignIn } from './social';
 import { useSetting } from './use-setting';
 
 interface Who { name: string; handle: string | null; avatarUrl: string | null }
 interface Liker { on: boolean; granted: boolean | null; liked: number; problem: string | null }
-interface Network extends Liker { platform: 'youtube' | 'instagram' | 'facebook'; permission: string; accounts: Who[]; fans: Array<Who & Liker & { id: string }> }
+interface Network extends Liker { platform: 'youtube' | 'instagram' | 'facebook'; permission: string; guide: LikeGuide; accounts: Who[]; fans: Array<Who & Liker & { id: string }> }
 
 const LABEL = { youtube: 'YouTube', instagram: 'Instagram', facebook: 'Facebook' };
 const MOST = 3;
@@ -67,6 +68,7 @@ function NetworkPanel({ network: n, onChange }: { network: Network; onChange: ()
   return (
     <section aria-label={LABEL[n.platform]} className="glass space-y-4 p-[18px]">
       <div className="flex items-center gap-3.5"><PlatformMark platform={n.platform} /><h3 className="text-[17px] font-medium leading-[23px]">{LABEL[n.platform]}</h3></div>
+      <Guide guide={n.guide} />
       {n.accounts.length === 0 ? (
         <p className="text-[15px] leading-[21px] text-muted-foreground">Nenhuma conta posta aqui ainda. <a href="#social" className="text-tint">Conectar em Redes sociais</a></p>
       ) : (
@@ -86,6 +88,32 @@ function NetworkPanel({ network: n, onChange }: { network: Network; onChange: ()
       )}
       <ConfirmDialog open={Boolean(leaving)} onOpenChange={(o) => !o && setLeaving(null)} destructive loading={busy} title={leaving ? `Remover ${nameOf(leaving)}?` : ''} description="O login dela é apagado e ela para de curtir." confirmLabel="Remover" onConfirm={() => leaving && void run(async () => { await api.delete(`/api/social/likes?platform=${n.platform}&fan=${encodeURIComponent(leaving.id)}`); setLeaving(null); onChange(); })} />
     </section>
+  );
+}
+
+/** The network's whole path, from nothing to the first like, and what to do when it refuses. */
+function Guide({ guide }: { guide: LikeGuide }) {
+  return (
+    <details className="group well px-4">
+      <summary className="press flex min-h-[52px] cursor-pointer list-none items-center gap-2 text-[15px] [&::-webkit-details-marker]:hidden"><span className="flex-1">Como fazer, passo a passo</span><ChevronRight className="size-4 text-muted-foreground transition-transform group-open:rotate-90" aria-hidden /></summary>
+      <div className="space-y-6 pb-5 pt-1">
+        <p className="text-[15px] leading-[21px] text-muted-foreground"><span className="text-foreground">Você precisa de: </span>{guide.needs}</p>
+        {guide.parts.map((part, i) => (
+          <section key={part.title} className="space-y-2.5">
+            <h4 className="text-[15px] font-semibold leading-[21px]">{i + 1}. {part.title}</h4>
+            <ol className="space-y-2">
+              {part.steps.map((step, at) => <li key={step} className="flex gap-3 text-[15px] leading-[21px]"><span aria-hidden className="grid size-[22px] shrink-0 place-items-center rounded-full bg-foreground/10 text-[12px] font-medium tabular-nums">{at + 1}</span><span className="min-w-0 flex-1 text-foreground/80">{step}</span></li>)}
+            </ol>
+            {part.link && <Button asChild size="sm" variant="ghost" className="-ml-2"><a href={part.link.href} target="_blank" rel="noreferrer"><ExternalLink /> {part.link.label}</a></Button>}
+          </section>
+        ))}
+        <section className="space-y-2.5">
+          <h4 className="text-[15px] font-semibold leading-[21px]">Se der errado</h4>
+          <dl className="space-y-3">{guide.trouble.map((t) => <div key={t.when} className="text-[15px] leading-[21px]"><dt>{t.when}</dt><dd className="text-muted-foreground">{t.do}</dd></div>)}</dl>
+        </section>
+        <p className="text-[13px] leading-[18px] text-muted-foreground">Escrito em dezembro de 2026. As redes às vezes trocam o nome de um menu.</p>
+      </div>
+    </details>
   );
 }
 

@@ -21,6 +21,12 @@ import { isReadProcedure } from '@/viewx/client';
 import { queryViewx, setViewxGoals, simulateViewx, viewxGoals, viewxReport, viewxBestSplit, viewxClipper } from '@/viewx/service';
 import type { Clipper } from '@/lib/viewx/clippers';
 
+/** The step by step is for the owner's screen; a model only needs how things stand. */
+const noGuides = (answer: unknown) => {
+  const a = answer as { likes: Array<Record<string, unknown>> };
+  return { ...a, likes: a.likes.map(({ guide: _, ...network }) => network) };
+};
+
 const TOKEN_KEY = 'mcpTokenHash';
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 
@@ -527,20 +533,20 @@ export const TOOLS: Tool[] = [
     description:
       "Whether ClipForge likes the owner's own new posts, 2 minutes after they go out, on YouTube, Instagram and Facebook (TikTok gives apps no like): on or off, whether the login has the permission (granted), how many were liked, the last problem, and the same for the owner's other accounts (fans, up to 3 per network), which only the owner can connect in Settings, Curtidas.",
     inputSchema: obj({}),
-    run: async () => call('GET', '/api/social/likes'),
+    run: async () => noGuides(await call('GET', '/api/social/likes')),
   },
   {
     name: 'set_self_like',
     description:
       "Switch liking the owner's own new posts on or off on one network. Only when the owner asked for it. If granted is false afterwards, the owner must connect the account again in Settings, Curtidas.",
     inputSchema: obj({ platform: { type: 'string', enum: ['youtube', 'instagram', 'facebook'] }, on: { type: 'boolean' }, other_account: str('Id of one of the other accounts (fans in get_self_likes), instead of the one that posts.') }, ['platform', 'on']),
-    run: async (a) => call('PUT', '/api/social/likes', { platform: a.platform, on: a.on, fan: a.other_account || undefined }),
+    run: async (a) => noGuides(await call('PUT', '/api/social/likes', { platform: a.platform, on: a.on, fan: a.other_account || undefined })),
   },
   {
     name: 'test_self_like',
     description: "Like the owner's newest post on one network right now, for real, and say whether it worked or why not. Only when the owner asked to like or to test it.",
     inputSchema: obj({ platform: { type: 'string', enum: ['youtube', 'instagram', 'facebook'] }, other_account: str('Id of one of the other accounts (fans in get_self_likes) to like from.') }, ['platform']),
-    run: async (a) => call('POST', '/api/social/likes', { platform: a.platform, fan: a.other_account || undefined }),
+    run: async (a) => noGuides(await call('POST', '/api/social/likes', { platform: a.platform, fan: a.other_account || undefined })),
   },
   {
     name: 'set_posting_mode',
