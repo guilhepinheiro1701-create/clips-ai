@@ -37,7 +37,8 @@ private class Part(val id: String, val name: String, val detail: String, val ico
 private val Parts by lazy {
     listOf(
         Part("account", "Sua conta", "Nome e e-mail", Icons.People, 285f), Part("projects", "Novos projetos", "O que já vem escolhido", Icons.Wand, 165f),
-        Part("social", "Redes sociais", "Contas para postar e curtir", Icons.Send, 252f), Part("ai", "IA", "Quem escolhe os clipes", Icons.Cpu, 345f),
+        Part("social", "Redes sociais", "Contas para postar", Icons.Send, 252f), Part("likes", "Curtidas", "Quem curte seus posts", Icons.Heart, 0f),
+        Part("ai", "IA", "Quem escolhe os clipes", Icons.Cpu, 345f),
         Part("mcp", "Claude", "Conectar pelo MCP e pedidos do Lumi", Icons.Tools, 28f), Part("push", "Avisos no celular", "Push do Google e ntfy", Icons.Bell, 78f),
         Part("taste", "Seu gosto", "O que as edições ensinaram", Icons.Star, 130f), Part("cookies", "Cookies do YouTube", "Quando o link é recusado", Icons.Inbox, 50f),
         Part("server", "Servidor", "O que está funcionando", Icons.Server, 210f),
@@ -80,7 +81,7 @@ fun SettingsPart(id: String) {
         Column(Modifier.fillMaxSize().imePadding().fadeTop(statusBarHeight()).verticalScroll(rememberScrollState()).padding(screenPadding(32.dp)), Arrangement.spacedBy(12.dp)) {
             PageTitle(part.name) { nav.back() }
             when (part.id) {
-                "projects" -> NewProjects(); "social" -> Social(); "ai" -> Engine(); "mcp" -> Mcp(); "push" -> PushSettings(); "taste" -> Taste(); "cookies" -> Cookies(); "server" -> ServerState()
+                "projects" -> NewProjects(); "social" -> Social(); "likes" -> Likes(); "ai" -> Engine(); "mcp" -> Mcp(); "push" -> PushSettings(); "taste" -> Taste(); "cookies" -> Cookies(); "server" -> ServerState()
                 else -> Account()
             }
         }
@@ -185,14 +186,13 @@ private fun Social() {
     val s = setting("social")
     // Asks the platforms themselves, so it comes after the page.
     val access = setting("analytics/access")
-    val likes = setting("social/likes")
     s.Ready { d ->
         Board {
             d.list("platforms").forEach { p ->
                 val id = p.str("id")!!
                 key(id) {
-                    Network(p, d.list("accounts").filter { it.str("platform") == id }, access.data.list("accounts").find { it.str("platform") == id }, likes.data.list("likes").find { it.str("platform") == id }, s) {
-                        app.act { s.load(); access.load(); likes.load(); app.refresh() }
+                    Network(p, d.list("accounts").filter { it.str("platform") == id }, access.data.list("accounts").find { it.str("platform") == id }, s) {
+                        app.act { s.load(); access.load(); app.refresh() }
                     }
                 }
             }
@@ -201,47 +201,130 @@ private fun Social() {
     }
 }
 
-/** Likes the newest post right now and says how it went, instead of waiting for the next one. */
-@Composable
-private fun TryLike(id: String, fan: Boolean, s: Setting, onChange: () -> Unit) {
-    val app = LocalApp.current
-    GlassButton("Testar no último post", Modifier.fillMaxWidth(), icon = Icons.Heart, busy = s.busy) {
-        s.run {
-            val r = change("POST", "social/likes", jsonOf("platform" to id, "fan" to fan)).obj("result")
-            if (r.flag("done") == true) app.tell("Curtiu: ${r.str("title").orEmpty()}") else app.tell("Não curtiu: ${r.str("error").orEmpty()}", true)
-            onChange(); null
+/**
+ * Signing in on the network's site, in the browser: it stops at an address that does not load, which the owner
+ * pastes in [Form]. It survives the trip there and back.
+ */
+private class SignIn(private val id: String, private val s: Setting, private val app: app.clipforge.android.AppModel, private val open: (String) -> Unit, pending: MutableState<String?>, pasted: MutableState<String>, private val onDone: () -> Unit) {
+    var pending by pending
+    var pasted by pasted
+
+    /** [ask] is what the server wants to know: `metrics`, or `fan` for an account that only likes (its id to sign in again). */
+    fun start(vararg ask: Pair<String, Any>) = s.run {
+        val r = change("POST", "social/oauth/start", jsonOf("platform" to id, *ask))
+        pending = r.str("redirectUri"); pasted = ""
+        r.str("authorizeUrl")?.let(open)
+        null
+    }
+
+    fun finish() = s.run { val a = change("POST", "social/oauth/finish", jsonOf("url" to pasted)).obj("account"); pending = null; app.tell("${a?.let(::accountName) ?: "Conta"} conectada"); onDone(); null }
+
+    @Composable
+    fun Form() {
+        val context = LocalContext.current
+        val to = pending ?: return
+        Column(Modifier.fillMaxWidth().well().padding(16.dp), Arrangement.spacedBy(10.dp)) {
+            Say("Aprove na página que abriu. Ela vai parar em $to, que não carrega: é assim mesmo. Copie o endereço inteiro da barra do navegador e cole aqui.")
+            Field(pasted, "Endereço copiado", hint = "$to?code=…", keyboard = Exact) { pasted = it.trim() }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                GlassButton("Colar", Modifier.weight(1f), icon = Icons.Copy) { pasted = context.pasted().orEmpty().trim() }
+                GlassButton("Concluir", Modifier.weight(1f), Look.Solid, enabled = pasted.isNotBlank(), busy = s.busy) { finish() }
+            }
         }
     }
 }
 
-/** The owner's second account on a network: it only likes what the first one posted. */
 @Composable
-private fun OtherAccount(id: String, like: JsonObject, s: Setting, onChange: () -> Unit, connect: () -> Unit) {
-    val fan = like.obj("fan")
-    if (fan == null) {
-        ActionRow(Icons.Heart, "Curtir com outra conta minha", when (id) {
-            "youtube" -> "Entre com a sua outra conta do Google. Ela só curte, nada é postado nela."
-            "instagram" -> "Business ou Creator, ligada a uma Página sua. Ela só curte."
-            else -> "A Meta só deixa Páginas curtirem: escolha outra Página sua."
-        }, onClick = connect)
-        return
+private fun signIn(id: String, s: Setting, onDone: () -> Unit): SignIn {
+    val app = LocalApp.current
+    val links = LocalUriHandler.current
+    val pending = rememberSaveable { mutableStateOf<String?>(null) }
+    val pasted = rememberSaveable { mutableStateOf("") }
+    return SignIn(id, s, app, { url -> runCatching { links.openUri(url) }.onFailure { app.tell("Nenhum navegador abriu o link.", true) } }, pending, pasted, onDone)
+}
+
+/** On each network, the account that posts and the owner's other ones, each with a switch to like every new post. */
+@Composable
+private fun Likes() {
+    val s = setting("social/likes")
+    s.Ready { d ->
+        Say("As contas ligadas curtem cada vídeo novo 2 minutos depois de postar.")
+        Board { d.list("likes").forEach { n -> key(n.str("platform")) { LikesOf(n, s) } } }
+        Say("Use só contas suas. São até $MOST_LIKERS por rede além da que posta, porque muitas contas curtindo os mesmos vídeos pode contar como engajamento falso. O TikTok não deixa apps curtirem.", Ink.Tertiary)
     }
-    val name = fan.str("handle")?.let { "@" + it.trimStart('@') } ?: fan.str("name").orEmpty()
-    val on = fan.flag("on") == true
-    Toggle("Curtir com $name", on, "Ela curte cada vídeo novo 2 minutos depois de postar.", enabled = !s.busy) { to -> s.run { change("PUT", "social/likes", jsonOf("platform" to id, "on" to to, "fan" to true)); onChange(); null } }
-    if (fan.flag("granted") == false) {
-        Say("Falta a permissão ${like.str("permission")}. Conecte a outra conta de novo e aceite tudo.", Ink.Warn)
-        GlassButton("Conectar de novo", Modifier.fillMaxWidth(), icon = Icons.External, busy = s.busy, onClick = connect)
-    } else if (on) {
-        (fan.num("liked") ?: 0.0).toInt().takeIf { it > 0 }?.let { Say(if (it == 1) "1 vídeo curtido." else "$it vídeos curtidos.", Ink.Tertiary) }
-        fan.str("problem")?.let { Say("A última curtida falhou: $it", Ink.Warn) }
-        TryLike(id, true, s, onChange)
+}
+
+private const val MOST_LIKERS = 3
+
+@Composable
+private fun LikesOf(n: JsonObject, s: Setting) {
+    val sheets = LocalSheets.current
+    val nav = LocalNav.current
+    val id = n.str("platform")!!
+    val accounts = n.list("accounts")
+    val fans = n.list("fans")
+    val sign = signIn(id, s) {}
+    val missing = if (id == "youtube") "Falta sua permissão no Google. Conecte de novo e aceite a parte de gerenciar o YouTube." else "Falta a permissão ${n.str("permission")}. Confira se ela está no seu app da Meta e conecte de novo."
+    Panel(platformName(id)) {
+        if (accounts.isEmpty()) {
+            Say("Nenhuma conta posta aqui ainda.")
+            GlassButton("Conectar em Redes sociais", Modifier.fillMaxWidth(), icon = Icons.Send) { nav.navigate("settings/social") }
+            return@Panel
+        }
+        Liker(id, accounts.first(), accounts.joinToString { accountName(it) }, "Posta e curte os próprios vídeos", n, null, missing, s) { sign.start() }
+        fans.forEach { f ->
+            val fan = f.str("id")!!
+            key(fan) {
+                Liker(id, f, accountName(f), "Só curte. Nada é postado nela", f, fan, missing, s, {
+                    sheets.confirm("Remover ${accountName(f)}?", "O login dela é apagado e ela para de curtir.", "Remover", Look.Danger) { s.run("Conta removida") { change("DELETE", "social/likes?platform=$id&fan=${android.net.Uri.encode(fan)}") } }
+                }) { sign.start("fan" to fan) }
+            }
+        }
+        sign.Form()
+        if (fans.size < MOST_LIKERS) {
+            GlassButton("Adicionar outra conta", Modifier.fillMaxWidth(), icon = Icons.Plus, busy = s.busy) { sign.start("fan" to true) }
+            Say(when (id) {
+                "youtube" -> "Na página do Google, escolha a outra conta."
+                "instagram" -> "Ela precisa ser Business ou Creator, ligada a uma Página sua. Se a Meta abrir com a conta antiga, toque em editar as configurações e marque a nova."
+                else -> "A Meta só deixa Páginas curtirem. Se ela abrir com a Página antiga, toque em editar as configurações e marque a nova."
+            }, Ink.Tertiary)
+        }
     }
-    ActionRow(Icons.Close, "Remover $name", "O login dela é apagado") { s.run { change("DELETE", "social/likes?platform=$id"); onChange(); null } }
+}
+
+/** One account that likes. [fan] is its id when it is not the one that posts. */
+@Composable
+private fun Liker(platform: String, who: JsonObject, name: String, role: String, like: JsonObject, fan: String?, missing: String, s: Setting, onRemove: (() -> Unit)? = null, onConnect: () -> Unit) {
+    val app = LocalApp.current
+    val on = like.flag("on") == true
+    fun ask(vararg more: Pair<String, Any>) = jsonOf("platform" to platform, *more).let { if (fan == null) it else it.with("fan" to fan) }
+    Column(Modifier.fillMaxWidth().well().padding(14.dp), Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Avatar(who.str("avatarUrl"), who.str("name").orEmpty(), size = 38.dp)
+            Column(Modifier.weight(1f)) { Text(name, style = Type.Headline); Say(role, Ink.Tertiary) }
+            onRemove?.let { RoundButton(Icons.Close, "Remover $name", size = 38.dp, onClick = it) }
+        }
+        Toggle("Curtir os posts novos", on, enabled = !s.busy) { to -> s.run { change("PUT", "social/likes", ask("on" to to)) } }
+        if (like.flag("granted") == false) {
+            Say(missing, Ink.Warn)
+            GlassButton("Conectar de novo", Modifier.fillMaxWidth(), icon = Icons.External, busy = s.busy, onClick = onConnect)
+        } else if (on) {
+            (like.num("liked") ?: 0.0).toInt().takeIf { it > 0 }?.let { Say(if (it == 1) "1 vídeo curtido" else "$it vídeos curtidos", Ink.Tertiary) }
+            like.str("problem")?.let { Say("A última curtida falhou: $it", Ink.Warn) }
+            GlassButton("Testar no último post", Modifier.fillMaxWidth(), icon = Icons.Heart, busy = s.busy) {
+                s.run {
+                    val answer = change("POST", "social/likes", ask())
+                    val r = answer.obj("result")
+                    if (r.flag("done") == true) app.tell("Curtiu: ${r.str("title").orEmpty()}") else app.tell("Não curtiu: ${r.str("error").orEmpty()}", true)
+                    answer
+                }
+            }
+        }
+    }
 }
 
 @Composable
-private fun Network(p: JsonObject, accounts: List<JsonObject>, access: JsonObject?, like: JsonObject?, s: Setting, onChange: () -> Unit) {
+private fun Network(p: JsonObject, accounts: List<JsonObject>, access: JsonObject?, s: Setting, onChange: () -> Unit) {
     val app = LocalApp.current
     val sheets = LocalSheets.current
     val links = LocalUriHandler.current
@@ -251,15 +334,7 @@ private fun Network(p: JsonObject, accounts: List<JsonObject>, access: JsonObjec
     val ready = config.flag("ready") == true
     val site = console(id)
     var form by rememberSaveable { mutableStateOf(!ready) }
-    // Survives the trip to the browser and back.
-    var pending by rememberSaveable { mutableStateOf<String?>(null) }
-    var pasted by rememberSaveable { mutableStateOf("") }
-    fun connect(metrics: Boolean, fan: Boolean = false) = s.run {
-        val r = change("POST", "social/oauth/start", jsonOf("platform" to id, "metrics" to metrics, "fan" to fan))
-        pending = r.str("redirectUri"); pasted = ""
-        r.str("authorizeUrl")?.let { runCatching { links.openUri(it) }.onFailure { app.tell("Nenhum navegador abriu o link.", true) } }
-        null
-    }
+    val sign = signIn(id, s, onChange)
     val locked = access.list("permissions").filter { it.flag("granted") == false }
     Panel(platformName(id), {
         Status(
@@ -275,37 +350,13 @@ private fun Network(p: JsonObject, accounts: List<JsonObject>, access: JsonObjec
                 }
             }
         }
-        if (ready) GlassButton(if (accounts.isEmpty()) "Conectar" else "Conectar de novo ou outra", Modifier.fillMaxWidth(), if (accounts.isEmpty()) Look.Solid else Look.Glass, Icons.External, busy = s.busy) { connect(false) }
-        pending?.let { to ->
-            Column(Modifier.fillMaxWidth().well().padding(16.dp), Arrangement.spacedBy(10.dp)) {
-                Say("Aprove na página que abriu. Ela vai parar em $to, que não carrega: é assim mesmo. Copie o endereço inteiro da barra do navegador e cole aqui.")
-                Field(pasted, "Endereço copiado", hint = "$to?code=…", keyboard = Exact) { pasted = it.trim() }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    GlassButton("Colar", Modifier.weight(1f), icon = Icons.Copy) { pasted = context.pasted().orEmpty().trim() }
-                    GlassButton("Concluir", Modifier.weight(1f), Look.Solid, enabled = pasted.isNotBlank(), busy = s.busy) {
-                        s.run { val a = change("POST", "social/oauth/finish", jsonOf("url" to pasted)).obj("account"); pending = null; app.tell("${a?.let(::accountName) ?: "Conta"} conectada"); onChange(); null }
-                    }
-                }
-            }
-        }
+        if (ready) GlassButton(if (accounts.isEmpty()) "Conectar" else "Conectar de novo ou outra", Modifier.fillMaxWidth(), if (accounts.isEmpty()) Look.Solid else Look.Glass, Icons.External, busy = s.busy) { sign.start() }
+        sign.Form()
         if (accounts.isNotEmpty() && locked.isNotEmpty()) Column(Modifier.fillMaxWidth().well().padding(16.dp), Arrangement.spacedBy(10.dp)) {
             Say("Dá para ler mais números desta rede: ${locked.joinToString("; ") { l -> l.str("permission").orEmpty().let { Opens[it.substringAfterLast('/')] ?: it } }}.")
             Say(if (id == "youtube") "Antes, ative a “YouTube Analytics API” no mesmo projeto do Google Cloud." else "Antes, adicione ao seu app no ${site.name}: ${locked.joinToString { it.str("permission").orEmpty() }}. Sem isso o login é recusado.", Ink.Tertiary)
-            GlassButton("Liberar métricas", Modifier.fillMaxWidth(), icon = Icons.Chart, busy = s.busy) { connect(true) }
+            GlassButton("Liberar métricas", Modifier.fillMaxWidth(), icon = Icons.Chart, busy = s.busy) { sign.start("metrics" to true) }
         }
-        if (accounts.isNotEmpty() && like != null) {
-            val on = like.flag("on") == true
-            Toggle("Curtir meus próprios posts", on, "A conta curte cada vídeo novo 2 minutos depois de postar.", enabled = !s.busy) { to -> s.run { change("PUT", "social/likes", jsonOf("platform" to id, "on" to to)); onChange(); null } }
-            if (on && like.flag("granted") == false) {
-                Say(if (id == "youtube") "Falta sua permissão no Google. Conecte de novo e aceite a parte de gerenciar o YouTube." else "Falta a permissão. Adicione ${like.str("permission")} ao seu app no Meta for Developers e conecte de novo. Sem isso o login é recusado; se acontecer, desligue esta chave.", Ink.Warn)
-                GlassButton("Conectar de novo", Modifier.fillMaxWidth(), icon = Icons.External, busy = s.busy) { connect(false) }
-            } else if (on) {
-                (like.num("liked") ?: 0.0).toInt().takeIf { it > 0 }?.let { Say(if (it == 1) "1 vídeo curtido." else "$it vídeos curtidos.", Ink.Tertiary) }
-                like.str("problem")?.let { Say("A última curtida falhou: $it", Ink.Warn) }
-                TryLike(id, false, s, onChange)
-            }
-        }
-        if (accounts.isNotEmpty() && like != null) OtherAccount(id, like, s, onChange) { connect(false, fan = true) }
         if (accounts.isNotEmpty()) access.str("problem")?.let { Say("Métricas: " + if ("can no longer be read" in it) "o login salvo não abre mais. Conecte a conta de novo." else it, Ink.Warn) }
         ActionRow(Icons.Tools, "App de desenvolvedor", if (form) "Fechar" else if (ready) "Pronto. Toque para mudar" else "Preencha para conectar") { form = !form }
         if (form) {

@@ -10,14 +10,13 @@
  * the server; this page only learns whether a secret is saved.
  */
 import { useState } from 'react';
-import { ChartNoAxesColumn, ChevronDown, ExternalLink, Heart, Link2, X } from 'lucide-react';
+import { ChartNoAxesColumn, ChevronDown, ExternalLink, Link2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { InlineError } from '@/components/common/error-state';
 import { Labelled, Status } from '@/components/glass';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
 import { Skeleton } from '@/components/ui/skeleton';
 import { PlatformMark } from '@/features/post/post-row';
 import { api, describeError } from '@/lib/client/api';
@@ -61,9 +60,6 @@ const OPENS: Record<string, string> = {
   pages_read_user_content: 'o texto dos comentários',
 };
 
-/** Liking our own posts on one network (GET /api/social/likes). */
-interface Like { platform: string; on: boolean; permission: string; granted: boolean | null; liked: number; problem: string | null; fan: null | { name: string; handle: string | null; avatarUrl: string | null; on: boolean; granted: boolean | null; liked: number; problem: string | null } }
-
 const META = { href: 'https://developers.facebook.com/apps', name: 'Meta for Developers', id: 'App ID', secret: 'App secret' };
 const CONSOLE: Record<SocialPlatformView['id'], typeof META> = {
   youtube: { href: 'https://console.cloud.google.com/apis/credentials', name: 'Google Cloud', id: 'Client ID', secret: 'Client secret' },
@@ -71,28 +67,54 @@ const CONSOLE: Record<SocialPlatformView['id'], typeof META> = {
   instagram: META,
   facebook: META,
 };
-const nameOf = (a: SocialAccountView) => (a.handle ? `@${a.handle.replace(/^@+/, '')}` : a.name);
+export const nameOf = (a: Pick<SocialAccountView, 'name' | 'handle'>) => (a.handle ? `@${a.handle.replace(/^@+/, '')}` : a.name);
+
+/**
+ * Signing in on the network's site: it opens in a new tab and stops at an
+ * address that does not load, which the owner pastes in `form`. `fan` signs in
+ * an account that only likes, or, with its id, one of those again.
+ */
+export function useSignIn(platform: SocialPlatformView['id'], run: (work: () => Promise<void>) => Promise<unknown>, onDone: () => void) {
+  const [pending, setPending] = useState<string | null>(null);
+  const [pasted, setPasted] = useState('');
+  const start = (ask: { metrics?: boolean; fan?: boolean | string }) => run(async () => {
+    const r = await api.post<{ authorizeUrl: string; redirectUri: string }>('/api/social/oauth/start', { platform, ...ask });
+    setPending(r.redirectUri);
+    setPasted('');
+    window.open(r.authorizeUrl, '_blank', 'noopener');
+  });
+  const finish = () => run(async () => {
+    const r = await api.post<{ account: SocialAccountView }>('/api/social/oauth/finish', { url: pasted });
+    toast.success(`${nameOf(r.account)} conectada`);
+    setPending(null);
+    onDone();
+  });
+  const form = pending && (
+    <form className="well space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); void finish(); }}>
+      <p className="text-[15px] leading-[21px]">Aprove na aba que abriu. Ela vai parar em <span className="break-all text-tint">{pending}</span>, que não carrega: é assim mesmo. Copie o endereço inteiro da barra e cole aqui.</p>
+      <div className="flex gap-2.5"><Input value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder={`${pending}?code=…`} aria-label="Endereço copiado" autoComplete="off" /><Button type="submit" className="h-12" disabled={!pasted.trim()}>Concluir</Button></div>
+    </form>
+  );
+  return { start, form };
+}
 
 export function SocialPane() {
   const { data, problem, load } = useSetting<SocialOverview>('/api/social');
   // Asks the platforms themselves, so it comes after the page.
   const access = useSetting<{ accounts: Access[] }>('/api/analytics/access');
-  const likes = useSetting<{ likes: Like[] }>('/api/social/likes');
   if (problem) return <InlineError message={problem} />;
   if (!data) return <Skeleton className="h-96 rounded-2xl" />;
   return (
     <div className="space-y-4">
-      {data.platforms.map((p) => <PlatformPane key={p.id} platform={p} accounts={data.accounts.filter((a) => a.platform === p.id)} access={access.data?.accounts.find((a) => a.platform === p.id)} like={likes.data?.likes.find((l) => l.platform === p.id)} onChange={() => { void load(); void access.load(); void likes.load(); }} />)}
+      {data.platforms.map((p) => <PlatformPane key={p.id} platform={p} accounts={data.accounts.filter((a) => a.platform === p.id)} access={access.data?.accounts.find((a) => a.platform === p.id)} onChange={() => { void load(); void access.load(); }} />)}
       <p className="px-1.5 text-[13px] leading-[18px] text-foreground/50">Pelas APIs oficiais, com os seus próprios apps de desenvolvedor. Segredos e logins ficam criptografados neste servidor.</p>
     </div>
   );
 }
 
-function PlatformPane({ platform: p, accounts, access, like, onChange }: { platform: SocialPlatformView; accounts: SocialAccountView[]; access?: Access; like?: Like; onChange: () => void }) {
+function PlatformPane({ platform: p, accounts, access, onChange }: { platform: SocialPlatformView; accounts: SocialAccountView[]; access?: Access; onChange: () => void }) {
   const locked = access?.permissions.filter((s) => !s.granted) ?? [];
   const [open, setOpen] = useState(!p.config.ready);
-  const [pending, setPending] = useState<string | null>(null);
-  const [pasted, setPasted] = useState('');
   const [busy, setBusy] = useState(false);
   const [leaving, setLeaving] = useState<SocialAccountView | null>(null);
   const run = async (work: () => Promise<void>) => {
@@ -105,24 +127,8 @@ function PlatformPane({ platform: p, accounts, access, like, onChange }: { platf
       setBusy(false);
     }
   };
-  const tryIt = (fan?: boolean) => run(async () => {
-    const { result } = await api.post<{ result: { done: boolean; error: string | null; title: string } }>('/api/social/likes', { platform: p.id, fan });
-    if (result.done) toast.success(`Curtiu: ${result.title}`);
-    else toast.error(`Não curtiu: ${result.error}`);
-    onChange();
-  });
-  const connect = (metrics?: boolean, fan?: boolean) => run(async () => {
-    const r = await api.post<{ authorizeUrl: string; redirectUri: string }>('/api/social/oauth/start', { platform: p.id, metrics, fan });
-    setPending(r.redirectUri);
-    setPasted('');
-    window.open(r.authorizeUrl, '_blank', 'noopener');
-  });
-  const finish = () => run(async () => {
-    const r = await api.post<{ account: SocialAccountView }>('/api/social/oauth/finish', { url: pasted });
-    toast.success(`${nameOf(r.account)} conectada`);
-    setPending(null);
-    onChange();
-  });
+  const sign = useSignIn(p.id, run, onChange);
+  const connect = (metrics?: boolean) => sign.start({ metrics });
   return (
     <section aria-label={p.label} className="glass space-y-4 p-[18px]">
       <div className="flex items-center gap-3.5">
@@ -143,52 +149,13 @@ function PlatformPane({ platform: p, accounts, access, like, onChange }: { platf
           ))}
         </ul>
       )}
-      {pending && (
-        <form className="well space-y-3 p-4" onSubmit={(e) => { e.preventDefault(); void finish(); }}>
-          <p className="text-[15px] leading-[21px]">Aprove na aba que abriu. Ela vai parar em <span className="break-all text-tint">{pending}</span>, que não carrega: é assim mesmo. Copie o endereço inteiro da barra e cole aqui.</p>
-          <div className="flex gap-2.5"><Input value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder={`${pending}?code=…`} aria-label="Endereço copiado" autoComplete="off" /><Button type="submit" className="h-12" disabled={busy || !pasted.trim()}>Concluir</Button></div>
-        </form>
-      )}
+      {sign.form}
       {accounts.length > 0 && locked.length > 0 && (
         <div className="well space-y-3 p-4">
           <p className="text-[15px] leading-[21px]">Dá para ler mais números desta rede: {locked.map((s) => OPENS[s.permission.split('/').pop()!] ?? s.permission).join('; ')}.</p>
           {p.id !== 'youtube' && <p className="text-[13px] leading-[18px] text-muted-foreground">Antes, adicione ao seu app no {CONSOLE[p.id].name}: {locked.map((s) => s.permission).join(', ')}. Sem isso o login é recusado.</p>}
           {p.id === 'youtube' && <p className="text-[13px] leading-[18px] text-muted-foreground">Antes, ative a “YouTube Analytics API” no mesmo projeto do Google Cloud.</p>}
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => void connect(true)}><ChartNoAxesColumn /> Liberar métricas</Button>
-        </div>
-      )}
-      {accounts.length > 0 && like && (
-        <div className="well space-y-3 p-4">
-          <div className="flex items-center gap-4">
-            <span className="min-w-0 flex-1"><span className="block text-[15px] leading-[21px]">Curtir meus próprios posts</span><span className="block text-[13px] leading-[18px] text-muted-foreground">A conta curte cada vídeo novo 2 minutos depois de postar.</span></span>
-            <Switch checked={like.on} disabled={busy} onCheckedChange={(on) => void run(async () => { await api.put('/api/social/likes', { platform: p.id, on }); onChange(); })} aria-label={`Curtir meus próprios posts no ${p.label}`} />
-          </div>
-          {like.on && like.granted === false && (
-            <>
-              <p className="text-[13px] leading-[18px] text-muted-foreground">{p.id === 'youtube' ? 'Falta sua permissão no Google. Conecte de novo e aceite a parte de gerenciar o YouTube.' : `Falta a permissão. Adicione ${like.permission} ao seu app no Meta for Developers e conecte de novo. Sem isso o login é recusado; se acontecer, desligue esta chave.`}</p>
-              <Button size="sm" variant="secondary" disabled={busy} onClick={() => void connect()}><Link2 /> Conectar de novo</Button>
-            </>
-          )}
-          {like.on && like.granted !== false && like.liked > 0 && <p className="text-[13px] leading-[18px] text-muted-foreground">{like.liked === 1 ? '1 vídeo curtido.' : `${like.liked} vídeos curtidos.`}</p>}
-          {like.on && like.granted !== false && like.problem && <p className="text-[13px] leading-[18px] text-destructive">A última curtida falhou: {like.problem}</p>}
-          {like.on && like.granted !== false && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void tryIt()}><Heart /> Testar no último post</Button>}
-        </div>
-      )}
-      {accounts.length > 0 && like && (
-        <div className="well space-y-3 p-4">
-          <div className="flex items-center gap-4">
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[15px] leading-[21px]">{like.fan ? `Curtir com ${like.fan.handle ? `@${like.fan.handle.replace(/^@+/, '')}` : like.fan.name}` : 'Curtir com outra conta minha'}</span>
-              <span className="block text-[13px] leading-[18px] text-muted-foreground">{like.fan ? 'Ela curte cada vídeo novo 2 minutos depois de postar. Nada é postado nela.' : p.id === 'youtube' ? 'Entre com a sua outra conta do Google. Ela só curte, nada é postado nela.' : p.id === 'instagram' ? 'Ela precisa ser Business ou Creator, ligada a uma Página sua. Só curte, nada é postado nela.' : 'A Meta só deixa Páginas curtirem: escolha outra Página sua. Nada é postado nela.'}</span>
-            </span>
-            {like.fan
-              ? <><Button size="icon-sm" variant="ghost" disabled={busy} onClick={() => void run(async () => { await api.delete(`/api/social/likes?platform=${p.id}`); onChange(); })} aria-label="Remover a outra conta"><X /></Button><Switch checked={like.fan.on} disabled={busy} onCheckedChange={(on) => void run(async () => { await api.put('/api/social/likes', { platform: p.id, on, fan: true }); onChange(); })} aria-label={`Curtir com a outra conta no ${p.label}`} /></>
-              : <Button size="sm" variant="secondary" disabled={busy} onClick={() => void connect(false, true)}><Link2 /> Conectar</Button>}
-          </div>
-          {like.fan?.granted === false && <p className="text-[13px] leading-[18px] text-muted-foreground">Falta a permissão {like.permission}. Conecte de novo e aceite tudo. <button type="button" className="text-tint" disabled={busy} onClick={() => void connect(false, true)}>Conectar de novo</button></p>}
-          {like.fan?.on && like.fan.liked > 0 && <p className="text-[13px] leading-[18px] text-muted-foreground">{like.fan.liked === 1 ? '1 vídeo curtido.' : `${like.fan.liked} vídeos curtidos.`}</p>}
-          {like.fan?.on && like.fan.problem && <p className="text-[13px] leading-[18px] text-destructive">A última curtida falhou: {like.fan.problem}</p>}
-          {like.fan?.on && like.fan.granted !== false && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void tryIt(true)}><Heart /> Testar no último post</Button>}
         </div>
       )}
       {access?.problem && accounts.length > 0 && <p className="text-[13px] leading-[18px] text-destructive">Métricas: {/can no longer be read/.test(access.problem) ? 'o login salvo não abre mais. Conecte a conta de novo.' : access.problem}</p>}

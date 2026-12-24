@@ -1139,6 +1139,22 @@ measurements; this is what an agent needs on top of it.
     - Regrado was chosen the same day, and leaving Luquet4, Brabox, Canal Tri,
       Aculturados, Sardinha and Cris Guedes (Lumo and 3 Irmãos stay).
 
+40. The likes panel (server 1.24.0, APK 1.17.0).
+    - Settings, Curtidas (`src/features/settings/likes.tsx`, `Likes()` in
+      Settings.kt): per network, the posting account and up to three other
+      accounts (`FANS_MOST`), each with switch, count, problem and test. The
+      limit is on purpose: many accounts liking the same videos is fake
+      engagement to the networks. Do not raise it without telling the owner.
+    - Kept sealed as `socialFan:<user>:<platform>:<account id>`. The old key
+      without the id moves on first read (`readFans`). Likes given are in
+      `post.options.fans[<account id>]`; the posting account's stay in `like`.
+    - Adding an account switches it on (it is added for nothing else).
+      Connecting one again passes its id as `fan` and keeps its switch.
+    - A Meta sign-in brings every Page the owner ticked: `exchange` takes the
+      first one not here yet (`not`), or the one asked for (`want`).
+    - Phone fix: "Conectar de novo" sent `metrics: false`, which dropped the
+      analytics permissions on YouTube. It now leaves the server to decide.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

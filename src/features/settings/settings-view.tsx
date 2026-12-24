@@ -7,7 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { AudioWaveform, BellRing, ChevronLeft, Cookie, GraduationCap, LogOut, Plug, Rocket, Send, Server, Trophy, UserRound, WandSparkles } from 'lucide-react';
+import { AudioWaveform, BellRing, ChevronLeft, Cookie, GraduationCap, Heart, LogOut, Plug, Rocket, Send, Server, Trophy, UserRound, WandSparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { InlineError } from '@/components/common/error-state';
 import { PageHeader } from '@/components/common/page-header';
@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { LANGUAGE_OPTIONS } from '@/lib/words';
 import { EnginePane, McpPane, TastePane } from './ai';
 import { CookiesPane, PushPane, ServerPane } from './server';
+import { LikesPane } from './likes';
 import { SocialPane } from './social';
 import { ModesPane } from '@/features/post/modes';
 import { useSetting } from './use-setting';
@@ -29,6 +30,7 @@ const PARTS = [
   { id: 'account', name: 'Sua conta', detail: 'Nome e e-mail', icon: UserRound, hue: 285 },
   { id: 'projects', name: 'Novos projetos', detail: 'O que já vem escolhido', icon: WandSparkles, hue: 165 },
   { id: 'social', name: 'Redes sociais', detail: 'Contas para postar', icon: Send, hue: 252 },
+  { id: 'likes', name: 'Curtidas', detail: 'Quem curte seus posts', icon: Heart, hue: 0 },
   { id: 'modes', name: 'Modos de postagem', detail: 'Manual, Regrado ou Sem leis', icon: Rocket, hue: 20 },
   { id: 'ai', name: 'IA', detail: 'Quem escolhe os clipes', icon: AudioWaveform, hue: 345 },
   { id: 'mcp', name: 'Claude', detail: 'Conectar pelo MCP', icon: Plug, hue: 28 },
@@ -75,6 +77,7 @@ export function SettingsView({ canSignOut }: { canSignOut: boolean }) {
           {shown === 'account' && <Account canSignOut={canSignOut} />}
           {shown === 'projects' && <Projects />}
           {shown === 'social' && <SocialPane />}
+          {shown === 'likes' && <LikesPane />}
           {shown === 'modes' && <ModesPane />}
           {shown === 'ai' && <EnginePane />}
           {shown === 'mcp' && <McpPane />}

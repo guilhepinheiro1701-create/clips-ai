@@ -82,6 +82,7 @@ class LivePagesTest {
     @Test fun settings() = shoot("settings") { SettingsScreen(o) }
     @Test fun settingsProjects() = shoot("settings-projects") { SettingsPart("projects") }
     @Test @Config(qualifiers = "w360dp-h3400dp-xhdpi") fun settingsSocial() = shoot("settings-social") { SettingsPart("social") }
+    @Test @Config(qualifiers = "w360dp-h2600dp-xhdpi") fun settingsLikes() = shoot("settings-likes") { SettingsPart("likes") }
     @Test fun settingsAi() = shoot("settings-ai") { SettingsPart("ai") }
     @Test @Config(qualifiers = "w360dp-h2200dp-xhdpi") fun settingsMcp() = shoot("settings-mcp") { SettingsPart("mcp") }
     @Test @Config(qualifiers = "w360dp-h2200dp-xhdpi") fun settingsPush() = shoot("settings-push") { SettingsPart("push") }

@@ -158,8 +158,8 @@ interface PendingAuth {
   at: number;
   /** Asked for the permissions the numbers need, not only the ones for posting. */
   metrics?: boolean;
-  /** Connecting the owner's other account, which only likes. */
-  fan?: boolean;
+  /** Connecting another account of the owner's, which only likes; its id when it is one that is already here. */
+  fan?: boolean | string;
 }
 
 const METRICS_KEY = (p: Platform) => `social:${p}:metrics`;
@@ -172,7 +172,7 @@ const METRICS_KEY = (p: Platform) => `social:${p}:metrics`;
  * them, so there it is only asked on request, or once it has worked before.
  * The like permission is asked for while "like our own posts" is on there.
  */
-export async function startConnect(userId: string, p: Platform, wanted?: boolean, fan = false): Promise<{ authorizeUrl: string; redirectUri: string }> {
+export async function startConnect(userId: string, p: Platform, wanted?: boolean, fan: boolean | string = false): Promise<{ authorizeUrl: string; redirectUri: string }> {
   const cfg = await appConfig(p);
   if (!cfg?.clientId || !cfg.clientSecret) throw errors.validation(`Add the ${CONNECTORS[p].label} app's client id and secret first.`);
   // Forget connection attempts nobody finished.
@@ -181,6 +181,7 @@ export async function startConnect(userId: string, p: Platform, wanted?: boolean
   if (stale.length) await prisma.appSetting.deleteMany({ where: { key: { in: stale } } });
 
   if (fan && !LIKE_SCOPES[p]) throw errors.validation(`${CONNECTORS[p].label} does not let apps like videos.`);
+  if (fan === true && (await fansOf(userId, p)).length >= FANS_MOST) throw errors.validation('Three other accounts per network is the most.');
   const metrics = !fan && (wanted ?? (p === 'youtube' || Boolean(await prisma.appSetting.findUnique({ where: { key: METRICS_KEY(p) } }))));
   const likes = fan || (await likeSettings(userId))[p] ? LIKE_SCOPES[p] : undefined;
   const state = randomBytes(24).toString('base64url');
@@ -222,8 +223,10 @@ export async function finishConnect(userId: string, pasted: string) {
   const connector = CONNECTORS[pending.platform];
   let result: Awaited<ReturnType<Connector['exchange']>>;
   try {
-    const main = pending.fan ? await prisma.socialAccount.findFirst({ where: { userId, platform: pending.platform }, orderBy: { createdAt: 'asc' } }) : null;
-    result = await connector.exchange(cfg, { code, verifier: pending.verifier, not: main?.externalId });
+    const here = pending.fan
+      ? [...(await prisma.socialAccount.findMany({ where: { userId, platform: pending.platform } })), ...(await fansOf(userId, pending.platform))].map((a) => a.externalId)
+      : undefined;
+    result = await connector.exchange(cfg, { code, verifier: pending.verifier, not: here, want: typeof pending.fan === 'string' ? pending.fan : undefined });
   } catch (err) {
     throw errors.validation(`${connector.label}: ${(err as Error).message}`);
   }
@@ -273,13 +276,16 @@ export async function removeAccount(userId: string, id: string): Promise<void> {
 }
 
 /**
- * The owner's other account: one per network, that likes what the first one
- * posted. It is not a SocialAccount, so nothing can ever be posted with it.
- * Kept sealed, like every login. `on` says since when it likes.
+ * The owner's other accounts, that like what the posting one posted. They are
+ * not SocialAccounts, so nothing can ever be posted with them. Kept sealed,
+ * like every login. `on` says since when one likes. A few of the owner's own
+ * accounts and no more: many accounts liking the same videos is what the
+ * networks punish as fake engagement.
  */
 export interface Fan { userId: string; platform: Platform; externalId: string; name: string; handle: string | null; avatarUrl: string | null; tokens: Tokens; on: string | null }
+const FANS_MOST = 3;
 const FAN = 'socialFan:';
-const fanKey = (userId: string, p: Platform) => `${FAN}${userId}:${p}`;
+const fanKey = (f: Pick<Fan, 'userId' | 'platform' | 'externalId'>) => `${FAN}${f.userId}:${f.platform}:${f.externalId}`;
 /** What a login that only likes asks for: to know whose it is, and never to publish. */
 const FAN_SCOPES: Partial<Record<Platform, string[]>> = {
   youtube: ['https://www.googleapis.com/auth/youtube.readonly'],
@@ -288,14 +294,31 @@ const FAN_SCOPES: Partial<Record<Platform, string[]>> = {
 };
 const fanScopes = (p: Platform) => FAN_SCOPES[p] ?? [];
 
-async function everyFan(): Promise<Fan[]> {
-  const rows = await prisma.appSetting.findMany({ where: { key: { startsWith: FAN } } });
-  return rows.map((r) => openJson<Fan>(r.value)).filter((f): f is Fan => Boolean(f));
+/** Up to 1.23.0 a network had one, under a key without its id: such a row moves the first time it is read. */
+async function readFans(prefix: string): Promise<Fan[]> {
+  const rows = await prisma.appSetting.findMany({ where: { key: { startsWith: prefix } }, orderBy: { key: 'asc' } });
+  const fans: Fan[] = [];
+  for (const row of rows) {
+    const fan = openJson<Fan>(row.value);
+    if (!fan) continue;
+    if (row.key !== fanKey(fan)) {
+      await keepFan(fan);
+      await prisma.appSetting.deleteMany({ where: { key: row.key } });
+    }
+    if (!fans.some((f) => fanKey(f) === fanKey(fan))) fans.push(fan);
+  }
+  return fans;
 }
-export const fanOf = async (userId: string, p: Platform) => openJson<Fan>((await prisma.appSetting.findUnique({ where: { key: fanKey(userId, p) } }))?.value);
+export const fansOf = (userId: string, p: Platform) => readFans(`${FAN}${userId}:${p}`);
+
+async function fanOf(userId: string, p: Platform, id: string): Promise<Fan> {
+  const fan = (await fansOf(userId, p)).find((f) => f.externalId === id);
+  if (!fan) throw errors.notFound('Account');
+  return fan;
+}
 
 async function keepFan(fan: Fan): Promise<void> {
-  const key = fanKey(fan.userId, fan.platform);
+  const key = fanKey(fan);
   const value = sealJson(fan);
   await prisma.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
 }
@@ -304,23 +327,25 @@ async function saveFan(userId: string, platform: Platform, { tokens, profile }: 
   if (await prisma.socialAccount.findFirst({ where: { userId, platform, externalId: profile.externalId } })) {
     throw errors.validation('That is the account that posts. Sign in with the other one to like from it.');
   }
+  const fans = await fansOf(userId, platform);
+  const before = fans.find((f) => f.externalId === profile.externalId);
+  if (!before && fans.length >= FANS_MOST) throw errors.validation('Three other accounts per network is the most.');
   const fan: Fan = {
     userId, platform, externalId: profile.externalId, name: profile.name, handle: profile.handle ?? null, avatarUrl: profile.avatarUrl ?? null,
-    // Connecting it is not switching it on: the owner does that next.
-    tokens, on: (await fanOf(userId, platform))?.on ?? null,
+    // It is added for one thing only, so it starts on; connecting again keeps the owner's choice.
+    tokens, on: before ? before.on : new Date().toISOString(),
   };
   await keepFan(fan);
-  return { id: `fan:${platform}`, platform, externalId: fan.externalId, name: fan.name, handle: fan.handle, avatarUrl: fan.avatarUrl, expiresAt: null, lastError: null, connectedAt: new Date() };
+  return { id: `fan:${platform}:${fan.externalId}`, platform, externalId: fan.externalId, name: fan.name, handle: fan.handle, avatarUrl: fan.avatarUrl, expiresAt: null, lastError: null, connectedAt: new Date() };
 }
 
-export async function switchFan(userId: string, p: Platform, on: boolean): Promise<void> {
-  const fan = await fanOf(userId, p);
-  if (!fan) throw errors.notFound('Account');
+export async function switchFan(userId: string, p: Platform, id: string, on: boolean): Promise<void> {
+  const fan = await fanOf(userId, p, id);
   await keepFan({ ...fan, on: on ? fan.on ?? new Date().toISOString() : null });
 }
 
-export async function removeFan(userId: string, p: Platform): Promise<void> {
-  await prisma.appSetting.deleteMany({ where: { key: fanKey(userId, p) } });
+export async function removeFan(userId: string, p: Platform, id: string): Promise<void> {
+  await prisma.appSetting.deleteMany({ where: { key: fanKey(await fanOf(userId, p, id)) } });
 }
 
 export async function fanTokens(fan: Fan): Promise<Tokens> {
@@ -779,14 +804,13 @@ const LIKE_TRIES = 3;
  */
 export async function likeNew(): Promise<void> {
   const own = (await everyLikeSetting()).flatMap(({ userId, on }) => Object.entries(on).map(([platform, since]) => ({ userId, platform, since, fan: null as Fan | null })));
-  const others = (await everyFan()).filter((f) => f.on).map((f) => ({ userId: f.userId, platform: f.platform as string, since: f.on!, fan: f as Fan | null }));
+  const others = (await readFans(FAN)).filter((f) => f.on).map((f) => ({ userId: f.userId, platform: f.platform as string, since: f.on!, fan: f as Fan | null }));
   for (const { userId, platform, since, fan } of [...own, ...others]) {
     if (!isPlatform(platform) || !LIKE_SCOPES[platform]) continue;
     const from = Math.max(Date.now() - 6 * 3600_000, Date.parse(since));
     const posts = await prisma.socialPost.findMany({ where: { userId, platform, status: 'published', publishedAt: { gte: new Date(from) } }, include: { account: true } });
-    const field = fan ? 'fan' : 'like';
     for (const post of posts) {
-      const last = optionsOf(post)[field] as LikeRecord | undefined;
+      const last = likeRecord(post.options, fan?.externalId);
       const at = post.publishedAt?.getTime() ?? 0;
       if (!post.account || !post.externalId || at < from || Date.now() - at < LIKE_AFTER_MS) continue;
       if (last && (last.done || last.tries >= LIKE_TRIES || Date.now() - Date.parse(last.at) < 5 * 60_000)) continue;
@@ -795,26 +819,32 @@ export async function likeNew(): Promise<void> {
   }
 }
 
+/** How the like of one account went on a post: the one that posted it, or another by its id. */
+export function likeRecord(options: unknown, fanId?: string): LikeRecord | undefined {
+  const o = (options ?? {}) as { like?: LikeRecord; fans?: Record<string, LikeRecord> };
+  return fanId ? o.fans?.[fanId] : o.like;
+}
+
 /** Give one like and keep how it went in the post. Never throws. */
 async function likePost(platform: Platform, post: { id: string; options: unknown; externalId: string | null }, account: AccountRow, fan: Fan | null): Promise<LikeRecord> {
-  const field = fan ? 'fan' : 'like';
   const work = async () => {
     const own = async () => tokensFor(account);
     const target = platform === 'facebook' ? await facebookPost(post.externalId!, account.externalId, await own()) : post.externalId!;
     await like(platform, await (fan ? fanTokens(fan) : own()), target, (fan ?? account).externalId);
   };
   const error = await work().then(() => null, (err: Error) => err.message.slice(0, 300));
-  const last = optionsOf(post)[field] as LikeRecord | undefined;
-  const record: LikeRecord = { tries: (last?.tries ?? 0) + 1, at: new Date().toISOString(), done: !error, error };
-  await prisma.socialPost.update({ where: { id: post.id }, data: { options: { ...optionsOf(post), [field]: record } as object } });
+  // Several accounts like the same post in a row: what the one before wrote stays.
+  const options = optionsOf((await prisma.socialPost.findUnique({ where: { id: post.id }, select: { options: true } })) ?? post);
+  const record: LikeRecord = { tries: (likeRecord(options, fan?.externalId)?.tries ?? 0) + 1, at: new Date().toISOString(), done: !error, error };
+  const change = fan ? { fans: { ...(options.fans as object | undefined), [fan.externalId]: record } } : { like: record };
+  await prisma.socialPost.update({ where: { id: post.id }, data: { options: { ...options, ...change } as object } });
   return record;
 }
 
 /** Like the newest post on a network right now, so the owner sees whether it works without waiting for the next one. */
-export async function tryLike(userId: string, platform: Platform, other: boolean) {
+export async function tryLike(userId: string, platform: Platform, fanId?: string) {
   if (!LIKE_SCOPES[platform]) throw errors.validation(`${CONNECTORS[platform].label} does not let apps like videos.`);
-  const fan = other ? await fanOf(userId, platform) : null;
-  if (other && !fan) throw errors.validation('Connect the other account first.');
+  const fan = fanId ? await fanOf(userId, platform, fanId) : null;
   const post = await prisma.socialPost.findFirst({
     where: { userId, platform, status: 'published', externalId: { not: null }, accountId: { not: null }, publishedAt: { lte: new Date(Date.now() - LIKE_AFTER_MS) } },
     orderBy: { publishedAt: 'desc' }, include: { account: true },

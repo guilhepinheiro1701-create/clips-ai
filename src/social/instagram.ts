@@ -16,7 +16,7 @@
  */
 import { PlatformError, request } from './http';
 import type { Connector, Tokens } from './types';
-import { captionWithTags } from './types';
+import { ALREADY_HERE, captionWithTags } from './types';
 
 const VERSION = 'v21.0';
 const GRAPH = `https://graph.facebook.com/${VERSION}`;
@@ -60,7 +60,7 @@ export const instagram: Connector = {
     return `${DIALOG}?${q}`;
   },
 
-  async exchange(cfg, { code, not }) {
+  async exchange(cfg, { code, not, want }) {
     const q = new URLSearchParams({
       client_id: cfg.clientId,
       client_secret: cfg.clientSecret,
@@ -73,8 +73,10 @@ export const instagram: Connector = {
     const { data } = await request<{
       data?: Array<{ name: string; instagram_business_account?: { id: string; username: string; name?: string; profile_picture_url?: string } }>;
     }>(`${GRAPH}/me/accounts?fields=${encodeURIComponent(fields)}&access_token=${encodeURIComponent(tokens.accessToken)}`);
-    const ig = data.data?.find((p) => p.instagram_business_account && p.instagram_business_account.id !== not)?.instagram_business_account;
+    const all = (data.data ?? []).flatMap((p) => p.instagram_business_account ?? []);
+    const ig = all.find((a) => a.id === want) ?? all.find((a) => !not?.includes(a.id));
     if (!ig) {
+      if (all.length) throw new Error(ALREADY_HERE);
       throw new Error(
         'No Instagram Business or Creator account was found. Link the Instagram account to a Facebook Page, and pick that Page when Facebook asks.',
       );

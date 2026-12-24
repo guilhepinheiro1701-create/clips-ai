@@ -57,8 +57,11 @@ export interface Connector {
   scopes: string[];
   /** `scopes` replaces the ones above, to ask for the metrics too. */
   authorizeUrl(cfg: AppConfig, a: { state: string; verifier: string; scopes?: string[] }): string;
-  /** `not` is an account that must not come back: the one that posts, when connecting the one that only likes. */
-  exchange(cfg: AppConfig, a: { code: string; verifier: string; not?: string }): Promise<{ tokens: Tokens; profile: AccountProfile }>;
+  /**
+   * One sign-in can bring several accounts. `not` are the ones already here,
+   * when adding one that only likes; `want` is the one being connected again.
+   */
+  exchange(cfg: AppConfig, a: { code: string; verifier: string; not?: string[]; want?: string }): Promise<{ tokens: Tokens; profile: AccountProfile }>;
   /** A fresh token, or null when this one is still good. */
   refresh(cfg: AppConfig, tokens: Tokens): Promise<Tokens | null>;
   /** Upload and publish (or hand over to the platform's processing). */
@@ -81,3 +84,6 @@ export function captionWithTags(caption: string, tags: string[]): string {
   const line = hashtagLine(tags);
   return [caption.trim(), line].filter(Boolean).join('\n\n');
 }
+
+/** Meta's sign-in goes through with the old choice unless the owner edits it there. */
+export const ALREADY_HERE = 'Every account this sign-in gave is already here. Sign in again, choose to edit the previous settings and tick the other one.';

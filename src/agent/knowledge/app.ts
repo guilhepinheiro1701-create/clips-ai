@@ -14,7 +14,7 @@ Agenda mostra o calendário; Postar mostra a fila, o que saiu e o que falhou. Ca
 ## Como postar ou agendar um clipe | como postar publicar agendar clipe video app tiktok youtube instagram facebook passo | app
 1. Abra o clipe, em Revisão ou em Projetos. 2. Se ainda não foi renderizado, toque em Renderizar e espere. 3. Toque em Postar este clipe. 4. Escolha as redes e confira título, legenda e hashtags. 5. Escolha Agora ou Agendar, com dia e hora, e confirme. No TikTok, enquanto o app não é aprovado por eles, o vídeo chega na caixa de entrada do TikTok e você termina lá. O Lumi também pode preparar o post: basta você dizer qual clipe e tocar em confirmar.
 ## Conectar uma rede social | conectar conta rede social tiktok youtube instagram facebook login ligar | app
-Em Configurações, Redes sociais, escolha a rede e toque em Conectar. O login é no site da própria rede. Se aparecer "Conectar de novo", a permissão venceu: repita. Na mesma tela dá para ligar as curtidas da própria conta e as de outra conta sua, que saem 2 minutos depois do post (o TikTok não permite).
+Em Configurações, Redes sociais, escolha a rede e toque em Conectar. O login é no site da própria rede. Se aparecer "Conectar de novo", a permissão venceu: repita. Em Configurações, Curtidas, dá para ligar as curtidas da própria conta e adicionar até três outras contas suas por rede. Elas curtem 2 minutos depois do post (o TikTok não permite).
 ## Widgets, Now Bar e modo descanso | widget tela inicial now bar notificacao ao vivo descanso deitado paisagem celular | app
 Só no app do celular, em Configurações. Widgets: 22 cartões para a tela inicial, toque em Adicionar. Ao vivo e Now Bar: notificação com contagem do próximo post, views por rede e outras, desligada até você ligar. Modo descanso: com o celular deitado e parado por um minuto, os cartões passam sozinhos.
 ## Métricas no app | metricas tela views producao painel | app
@@ -22,7 +22,7 @@ Métricas > Views mostra total, por dia, por canal e os mais vistos. Produção 
 ## Aprendizado e seu gosto | aprendizado preset exemplos ensinar ia gosto neuronios | app
 Em Aprendizado você dá exemplos do que quer e do que não quer, e a IA que escolhe clipes ajusta os pesos. Renderizar, apagar e cortar também ensinam. "Seu gosto" fica em Ajustes.
 ## Ajustes importantes | ajustes configuracoes redes conta ia claude avisos notificacoes | app
-Redes sociais: conectar contas e liberar métricas. IA: qual modelo escolhe os clipes. Claude: endereço e token do MCP, e a rotina que o Lumi aciona. Avisos no celular: o que chega. Cookies do YouTube: quando um link é recusado.
+Redes sociais: conectar contas e liberar métricas. Curtidas: contas que curtem os seus posts sozinhas. IA: qual modelo escolhe os clipes. Claude: endereço e token do MCP, e a rotina que o Lumi aciona. Avisos no celular: o que chega. Cookies do YouTube: quando um link é recusado.
 ## O que o Lumi pode fazer | lumi voce pode fazer capacidade ajuda quem e | app
 Ler todos os números, explicar, comparar, desenhar gráficos e tabelas na conversa, criar projetos, clipes e correções simples, mexer em favoritos, metas e aprendizado, e mandar pedidos ao Claude. Para postar, agendar, mudar ou apagar, mostra um cartão e só age depois do seu toque. Roda no próprio servidor, sem mandar a conversa para fora, a não ser o pedido que você manda ao Claude.
 ## Quando pedir ao Claude | claude pedir mandar tarefa dificil editar varios videos produzir | app

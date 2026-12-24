@@ -62,7 +62,8 @@ export const youtube: Connector = {
       scope: (scopes ?? this.scopes).join(' '),
       access_type: 'offline',
       // Without consent Google gives no refresh token on a second connect.
-      prompt: 'consent',
+      // Choosing the account each time is how a second channel gets in.
+      prompt: 'select_account consent',
       state,
       code_challenge: challengeS256(verifier),
       code_challenge_method: 'S256',

@@ -73,7 +73,8 @@ const SAME: Record<string, string> = {
   'Facebook Reels can be at most 90 seconds long.': 'O Reel do Facebook pode ter no máximo 90 segundos.',
   'Instagram Reels must be at least 3 seconds long.': 'O Reel do Instagram precisa ter pelo menos 3 segundos.',
   'Instagram Reels can be at most 15 minutes long.': 'O Reel do Instagram pode ter no máximo 15 minutos.',
-  'Connect the other account first.': 'Conecte a outra conta primeiro.',
+  'Every account this sign-in gave is already here. Sign in again, choose to edit the previous settings and tick the other one.': 'Todas as contas desse login já estão aqui. Entre de novo, toque em editar as configurações anteriores e marque a outra.',
+  'Three other accounts per network is the most.': 'O máximo é três outras contas por rede.',
   'There is no published post on this network to like yet.': 'Ainda não há post publicado nesta rede para curtir.',
   'That is the account that posts. Sign in with the other one to like from it.': 'Essa é a conta que posta. Entre com a outra para curtir por ela.',
   'This Google account has no YouTube channel.': 'Esta conta do Google não tem canal no YouTube.',
@@ -357,7 +358,7 @@ export function inPortuguese(message: string | null | undefined) {
   const text = message.trim();
   if (Object.hasOwn(SAME, text)) return SAME[text];
   for (const [shape, say] of SHAPED) { const m = text.match(shape); if (m) return say(m); }
-  // "field: message", as a refused form comes.
-  const field = text.match(/^[\w.]+: (.+)$/s);
+  // "field: message", as a refused form comes, or "Instagram Reels: message".
+  const field = text.match(/^[\w. ]+: (.+)$/s);
   return field && Object.hasOwn(SAME, field[1]!) ? SAME[field[1]!] : message;
 }

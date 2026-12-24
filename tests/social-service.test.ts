@@ -24,9 +24,10 @@ import {
   parseReturnUrl,
   saveConfig,
   startConnect,
-  switchFan, tryLike,
+  fansOf, removeFan, switchFan, tryLike,
   tick,
 } from '@/social/service';
+import { inPortuguese } from '@/lib/errors-pt';
 import { setLike } from '@/social/like';
 import { sealKey } from '@/ai/keys';
 
@@ -299,7 +300,7 @@ describe('liking our own posts', () => {
   const later = (minutes: number) => vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + minutes * 60_000 });
   afterEach(() => vi.useRealTimers());
 
-  it('likes from the other account too, which can never post and starts switched off', async () => {
+  it('likes from the other accounts too, which can never post, each with its own switch and record', async () => {
     await setup();
     const start = await startConnect(USER, 'youtube', undefined, true);
     const asked = new URL(start.authorizeUrl).searchParams;
@@ -309,18 +310,53 @@ describe('liking our own posts', () => {
     stubFetch(channel('UC-other'));
     await finishConnect(USER, `http://127.0.0.1/?code=c&state=${asked.get('state')}`);
     expect(db.tables.socialAccount).toHaveLength(1);
+    // One kept by 1.23.0, under a key without its id, is still there after a second one comes in.
+    const kept = db.tables.appSetting!.find((r) => String(r.key).startsWith('socialFan:'))!;
+    kept.key = `socialFan:${USER}:youtube`;
+    const add = async (id: string) => {
+      const state = new URL((await startConnect(USER, 'youtube', undefined, true)).authorizeUrl).searchParams.get('state');
+      stubFetch(channel(id));
+      await finishConnect(USER, `http://127.0.0.1/?code=c&state=${state}`);
+    };
+    await add('UC-third');
+    expect((await fansOf(USER, 'youtube')).map((f) => f.externalId).sort()).toEqual(['UC-other', 'UC-third']);
+    await switchFan(USER, 'youtube', 'UC-third', false);
     const calls = stubFetch(() => ({}));
-    later(3);
-    await tick();
-    expect(calls).toEqual([]);
-    vi.useRealTimers();
-    await switchFan(USER, 'youtube', true);
     later(3);
     await tick();
     await tick();
     expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like']);
-    expect(db.tables.socialPost![0]!.options).toMatchObject({ fan: { done: true } });
+    vi.useRealTimers();
+    await switchFan(USER, 'youtube', 'UC-third', true);
+    // Switched on after the post went out: it only likes what comes next.
+    Object.assign(db.tables.socialPost![0]!, { publishedAt: new Date(Date.now() + 1000) });
+    later(3);
+    await tick();
+    expect(calls).toHaveLength(2);
+    expect(db.tables.socialPost![0]!.options).toMatchObject({ auto: true, fans: { 'UC-other': { done: true, tries: 1 }, 'UC-third': { done: true, tries: 1 } } });
     expect(db.tables.socialPost![0]!.options).not.toHaveProperty('like');
+    vi.useRealTimers();
+    await add('UC-fourth');
+    await expect(startConnect(USER, 'youtube', undefined, true)).rejects.toThrow(/Three other accounts/);
+    await removeFan(USER, 'youtube', 'UC-other');
+    expect(await fansOf(USER, 'youtube')).toHaveLength(2);
+  });
+
+  it('takes the next Page of a Meta sign-in that brings several, or the one being connected again', async () => {
+    await saveConfig('facebook', { clientId: 'k', clientSecret: 's' });
+    db.tables.socialAccount = [{ id: 'fb', userId: USER, platform: 'facebook', externalId: 'p1', name: 'P1', handle: null, tokens: sealKey(JSON.stringify({ accessToken: 'a' })), createdAt: new Date() }];
+    const pages = ['p1', 'p2', 'p3'].map((id) => ({ id, name: id, access_token: `t-${id}` }));
+    const connect = async (fan: true | string) => {
+      const state = new URL((await startConnect(USER, 'facebook', undefined, fan)).authorizeUrl).searchParams.get('state');
+      stubFetch((url) => (url.includes('/me/accounts') ? { json: { data: pages } } : { json: { access_token: 'u', expires_in: 86400 } }));
+      return (await finishConnect(USER, `http://127.0.0.1/?code=c&state=${state}`)).externalId;
+    };
+    expect(await connect(true)).toBe('p2');
+    expect(await connect(true)).toBe('p3');
+    expect(await connect('p3')).toBe('p3');
+    const refused = await connect(true).catch((e: Error) => e.message);
+    expect(refused).toMatch(/already here/);
+    expect(inPortuguese(refused as string)).toMatch(/já estão aqui/);
   });
 
   it('refuses the posting account as the other one', async () => {
@@ -335,14 +371,14 @@ describe('liking our own posts', () => {
     Object.assign(db.tables.socialPost![0]!, { title: 'V' });
     let calls = stubFetch(() => ({}));
     later(3);
-    expect(await tryLike(USER, 'youtube', false)).toMatchObject({ done: true, error: null });
+    expect(await tryLike(USER, 'youtube')).toMatchObject({ done: true, error: null });
     expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like']);
-    await expect(tryLike(USER, 'youtube', true)).rejects.toThrow(/other account/);
+    await expect(tryLike(USER, 'youtube', 'nobody')).rejects.toThrow();
     await saveConfig('facebook', { clientId: 'k', clientSecret: 's' });
     db.tables.socialAccount!.push({ id: 'fb', userId: USER, platform: 'facebook', externalId: 'page1', name: 'P', handle: null, tokens: sealKey(JSON.stringify({ accessToken: 'a' })), createdAt: new Date() });
     db.tables.socialPost = [{ ...rows()[1]!, id: 'reel', platform: 'facebook', accountId: 'fb', title: 'T', externalId: '77' }];
     calls = stubFetch((url) => (url.includes('fields=post_id') ? { json: { post_id: '88' } } : { status: 403, json: { error: { message: 'No permission' } } }));
-    expect(await tryLike(USER, 'facebook', false)).toMatchObject({ done: false, error: expect.stringContaining('No permission'), title: 'T' });
+    expect(await tryLike(USER, 'facebook')).toMatchObject({ done: false, error: expect.stringContaining('No permission'), title: 'T' });
     expect(calls.at(-1)).toBe('https://graph.facebook.com/v25.0/page1_88/likes');
   });
 
