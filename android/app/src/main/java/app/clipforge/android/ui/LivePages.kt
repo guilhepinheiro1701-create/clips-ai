@@ -139,8 +139,9 @@ fun LiveSettingsScreen() = Lit(Accent(225f)) {
         Board(gap = 6.dp) {
             Panel("Geral") {
                 Toggle("Mostrar ao vivo", p.on, "Fica fixa até você desligar aqui ou no botão dela") { on -> if (on && !Notifier.allowed(context)) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else set(p.copy(on = on)) }
-                if (p.on && Build.VERSION.SDK_INT >= 36 && !promoted) {
-                    Text("O celular ainda não deixa o ClipForge aparecer na Now Bar.", style = Type.Footnote, color = Ink.Warn)
+                if (p.on && Build.VERSION.SDK_INT >= 36 && (!promoted || LiveNote.samsung)) {
+                    if (LiveNote.samsung) Text("Não apareceu na Now Bar? Abra Configurações › Notificações › Configurações avançadas › Notificações ao vivo e deixe o ClipForge ligado.", style = Type.Footnote, color = Ink.Secondary)
+                    else Text("O celular ainda não deixa o ClipForge aparecer ao vivo.", style = Type.Footnote, color = Ink.Warn)
                     GlassButton("Liberar na Now Bar", Modifier.fillMaxWidth(), icon = Icons.Check) {
                         val page = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                         runCatching { context.startActivity(page) }.recoverCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }

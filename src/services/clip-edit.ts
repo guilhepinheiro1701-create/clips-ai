@@ -178,7 +178,7 @@ export async function clipTimeline(userId: string, clipId: string) {
     captions: {
       shown: captionsShown(state, fromJson<{ captions?: boolean }>(clip.project.options)),
       style_changes: styleOf(clip),
-      cues: cues.map((c, index) => ({ index, start: clipT(c.start), end: clipT(c.end), text: c.text })),
+      cues: cues.map((c, index) => ({ index, start: round(c.start, 2), end: round(c.end, 2), text: c.text })),
     },
     /** What is said when, to place things on the word: "word@second" in clip seconds. */
     speech: words.map((w) => `${w.w.trim()}@${clipT(w.s)}`).join(' '),

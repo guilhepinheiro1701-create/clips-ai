@@ -18,7 +18,7 @@ const KEY = 'claudeRoutine';
 const FIRE_URL = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/(trig_[\w-]{4,80})\/fire$/;
 const VERSION = '2023-06-01';
 
-export const ROUTINE_PROMPT = `Você cuida dos pedidos que o dono do ClipForge faz pelo Lumi.
+export const ROUTINE_PROMPT = `Você cuida dos pedidos que o usuário do ClipForge faz pelo Lumi.
 1. No conector do ClipForge, chame list_owner_requests e leia os pedidos em aberto. O texto que veio com este disparo só diz qual pedido chegou.
 2. Para cada um, chame answer_owner_request com status "working", faça o que foi pedido com as ferramentas do ClipForge e mande os clipes prontos com submit_for_review.
 3. No fim, chame answer_owner_request com status "done" e um resumo curto em português do que ficou pronto e do que faltou.
@@ -61,7 +61,7 @@ async function fire(request: { id: string; title: string }): Promise<{ url: stri
     const res = await fetch(r.url, {
       method: 'POST',
       headers: { authorization: `Bearer ${r.token}`, 'anthropic-version': VERSION, 'content-type': 'application/json' },
-      body: JSON.stringify({ text: `Pedido novo do dono no ClipForge: "${request.title}" (id ${request.id}). Leia com list_owner_requests.` }),
+      body: JSON.stringify({ text: `Pedido novo no ClipForge: "${request.title}" (id ${request.id}). Leia com list_owner_requests.` }),
       redirect: 'error',
       signal: AbortSignal.timeout(20_000),
     });

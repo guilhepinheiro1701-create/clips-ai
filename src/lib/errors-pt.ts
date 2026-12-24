@@ -28,9 +28,9 @@ const SAME: Record<string, string> = {
   'That record already exists.': 'Isso já existe.',
   'The database is unreachable. Check DATABASE_URL and that Postgres is running.': 'O banco de dados não responde. Confira DATABASE_URL e se o Postgres está rodando.',
   'Start PostgreSQL, then retry.': 'Ligue o PostgreSQL e tente de novo.',
-  'Only the owner can set up the posting apps.': 'Só o dono pode configurar os apps de postagem.',
-  'Only the owner can choose the AI server.': 'Só o dono pode escolher o servidor de IA.',
-  'Only the owner can change the YouTube cookies.': 'Só o dono pode trocar os cookies do YouTube.',
+  'Only the owner can set up the posting apps.': 'Só a conta principal pode configurar os apps de postagem.',
+  'Only the owner can choose the AI server.': 'Só a conta principal pode escolher o servidor de IA.',
+  'Only the owner can change the YouTube cookies.': 'Só a conta principal pode trocar os cookies do YouTube.',
   'That file link is invalid or has expired.': 'Este link de arquivo é inválido ou venceu.',
   'Invalid file path.': 'Caminho de arquivo inválido.',
   'Invalid settings.': 'Ajustes inválidos.',
@@ -42,7 +42,7 @@ const SAME: Record<string, string> = {
   'The two files are from different Firebase projects.': 'Os dois arquivos são de projetos diferentes do Firebase.',
   'Send the two Firebase files first.': 'Envie primeiro os dois arquivos do Firebase.',
   'No phone has signed up yet. Open the ClipForge app and turn notifications on.': 'Nenhum celular se cadastrou ainda. Abra o app do ClipForge e ligue as notificações.',
-  'Only the owner can set up the push.': 'Só o dono pode configurar o push.',
+  'Only the owner can set up the push.': 'Só a conta principal pode configurar o push.',
 
   // Review and posting
   'TikTok takes 5 videos per 24 hours: this one waits for the next free time.': 'O TikTok aceita 5 vídeos a cada 24 horas por este caminho. Este espera a próxima vaga e sai sozinho.',
@@ -183,7 +183,7 @@ const SAME: Record<string, string> = {
   'Save a topic first.': 'Salve um tópico primeiro.',
 
   // Everything else an owner may meet
-  'The owner cancelled this request.': 'O dono cancelou este pedido.',
+  'The owner cancelled this request.': 'Este pedido foi cancelado.',
   'Could not load the job.': 'Não deu para carregar a tarefa.',
   'That URL points at a private or internal address, which cannot be imported.': 'Esse link aponta para um endereço interno. Não dá para importar.',
   'That URL redirected too many times.': 'Esse link redireciona vezes demais.',

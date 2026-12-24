@@ -85,7 +85,7 @@ export const audioSettingsSchema = z
 export const processingOptionsSchema = z.object({
   language: z.string().trim().min(2).max(10).default('auto'),
   clipCount: z.enum(['auto', '3', '5', '10']).default('auto'),
-  durationPreset: z.enum(['15-30', '30-60', '60-90']).default('30-60'),
+  durationPreset: z.enum(['15-30', '15-45', '30-60', '60-90']).default('15-45'),
   aspectRatio: aspectRatioSchema.default('9:16'),
   captionPreset: z.string().trim().min(1).max(40).default('viral'),
   intensity: z.enum(['balanced', 'strict', 'broad']).default('balanced'),
@@ -305,7 +305,7 @@ export const settingsSchema = z.object({
   defaultLanguage: z.string().trim().min(2).max(10).optional(),
   defaultAspect: aspectRatioSchema.optional(),
   defaultClipCount: z.enum(['auto', '3', '5', '10']).optional(),
-  defaultDuration: z.enum(['15-30', '30-60', '60-90']).optional(),
+  defaultDuration: z.enum(['15-30', '15-45', '30-60', '60-90']).optional(),
   emailNotifications: z.boolean().optional(),
   autoApplyBrandKit: z.boolean().optional(),
   autoZoom: z.boolean().optional(),

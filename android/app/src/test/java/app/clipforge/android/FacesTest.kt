@@ -47,6 +47,22 @@ class FacesTest {
         }
     }
 
+    /** Glass covers more than half of what is behind it everywhere, and still lets some of it through. */
+    @Test fun glass() {
+        val dir = File("build/screens").apply { mkdirs() }
+        for (face in listOf(Face.entries.first(), Face.entries.last())) {
+            val b = paint(context, face, Sample.pulse, 350f, 170f, 2f, 0.62f) { null }
+            for ((x, y) in listOf(350 to 30, 30 to 300, 690 to 170)) assertTrue(android.graphics.Color.alpha(b.getPixel(x, y)) in 190..254)
+            val wall = Bitmap.createBitmap(b.width + 80, b.height + 80, Bitmap.Config.ARGB_8888)
+            Canvas(wall).apply {
+                drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, wall.width.toFloat(), wall.height.toFloat(), intArrayOf(0xFFFFB36B.toInt(), 0xFFE0567A.toInt(), 0xFF3E6BD6.toInt()), null, android.graphics.Shader.TileMode.CLAMP) })
+                clipPath(android.graphics.Path().apply { addRoundRect(40f, 40f, 40f + b.width, 40f + b.height, 56f, 56f, android.graphics.Path.Direction.CW) })
+                drawBitmap(b, 40f, 40f, null)
+            }
+            File(dir, "glass-${face.name}.png").outputStream().use { wall.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
+
     /** A new house has nothing to show yet, and every card has to say so instead of breaking. */
     @Test fun drawsNothing() {
         for (face in Face.entries) for ((w, h) in listOf(60 to 60, 170 to 170, 350 to 80, 350 to 260)) paint(context, face, Pulse(), w.toFloat(), h.toFloat(), 1f) { null }
@@ -80,6 +96,12 @@ class FacesTest {
             if (card.progress != null) assertTrue(card.progress!! in 0..1000)
             val n = LiveNote.build(context, card, LivePrefs(on = true), null)
             assertTrue(n.flags and android.app.Notification.FLAG_ONGOING_EVENT != 0)
+            if (android.os.Build.VERSION.SDK_INT >= 36) {
+                // What Android asks of a live notification, and the word Samsung's Now Bar waits for.
+                assertTrue(n.hasPromotableCharacteristics())
+                assertTrue(n.extras.getBoolean("android.ongoingActivityNoti.automation"))
+                assertEquals(false, n.extras.containsKey("android.ongoingActivityNoti.style"))
+            }
         }
         assertEquals(null, LiveNote.card(LiveKind.Next, Pulse()))
         // Turning, and a post about to go out comes first.

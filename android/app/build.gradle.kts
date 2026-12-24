@@ -20,8 +20,8 @@ android {
         applicationId = "app.clipforge.android"
         minSdk = 31 // Real backdrop blur (RenderEffect) starts here.
         targetSdk = 36
-        versionCode = 20
-        versionName = "1.14.0"
+        versionCode = 21
+        versionName = "1.15.0"
     }
 
     // The very files the export burns captions with, so the phone's preview draws the same letters.

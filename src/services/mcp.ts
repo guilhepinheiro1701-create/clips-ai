@@ -11,6 +11,7 @@
 import 'server-only';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { prisma } from '@/lib/db';
+import { CHAMPION_EDIT } from '@/ai/champions';
 import { DEFAULT_PROCESSING_OPTIONS } from '@/types';
 import { ANALYTICS_TOOLS } from './mcp-analytics';
 import { REQUEST_TOOLS } from './mcp-requests';
@@ -95,23 +96,25 @@ export const EDITING_GUIDE = `How to cut clips that travel (Shorts, Reels, TikTo
 Read the whole transcript first (get_transcript, every page), then pick.
 
 A clip is worth making only if all of this holds:
-1. It stands alone. A stranger who never saw the rest of the video understands all of it: no "like I said", no unnamed "he", nothing that depends on what is on screen (a chart, an object, gameplay you cannot hear).
+1. It stands alone. A stranger who never saw the rest of the video understands all of it: no "like I said", no unnamed "he", nothing that depends on what is on screen, unless the clip shows it (then show it: see the two panels below).
 2. The first sentence is a hook, and the clip starts ON it. Three hooks work: a surprising fact, a bold or controversial claim, or the start of a story. If the speaker warms up first ("so, uh, as I was saying"), start after the warm-up, on the hook's first word.
 3. It ends on the conclusion: the last sentence closes the thought (the punchline, the answer, the lesson). Never end mid-idea, and never run on past it.
-4. 30 to 75 seconds for talk; shorter only when the moment is complete sooner.
+4. 12 to 45 seconds. Try 30 or less first. Past 45 only when every sentence adds something new (money, a mystery, an explanation), up to 2 min 30.
 5. Not an ad, a sponsor read, an intro, an outro or backstage talk.
 
 How many: 5 to 8 from a long video (2 to 4 under 20 minutes), each on a different subject. Score each 0-10 (hook strength + makes sense alone + would someone share it) and make the best first. Fewer good clips beat more weak ones: skip what fails a rule above.
 
 For each clip:
 - create_clip with start_sec on the hook's first word and end_sec just after the conclusion's last word (the transcript gives word times).
-- title: 3 to 8 words, the hook in a line, no lies. It stays on screen the whole clip.
+- title: 5 to 12 words, a headline: known name + strong verb + what set it off, the best words held back, no lies. It stays on screen the whole clip.
 - emphasis_words: 4 to 10 words or short phrases exactly as spoken that carry the point (the number, the name, the word that turns the argument). The captions paint them in the accent colour; numbers are always painted.
 - Read the captions back (get_clip_captions). Fix only what the transcription misheard and the viewer will read: proper names, broken numbers, obvious mistakes (edit_clip_captions). When unsure, leave it.
 - Edit it: get_edit_reference has the recipes. A talking head alone loses people after a few seconds; when the clip talks about something that can be shown (a player, a match, a place, a game), show it.
 - render_clip, then submit_for_review with a title, a one-to-three-sentence description (no hashtags in it) and hashtags per platform.
 
-The render already keeps the picture moving (a punch-in on sentence ends every few seconds, around the face) and loud for phones (-14 LUFS): you do not need to ask for that. Look at the clip before rendering (view_clip) and once more after changes: what reads well in a list of layers can cover a face on screen.`;
+The render already keeps the picture moving (a punch-in on sentence ends every few seconds, around the face) and loud for phones (-14 LUFS): you do not need to ask for that. Look at the clip before rendering (view_clip) and once more after changes: what reads well in a list of layers can cover a face on screen.
+
+${CHAMPION_EDIT}`;
 
 // --- Tools -----------------------------------------------------------------
 
@@ -905,6 +908,20 @@ export const TOOLS: Tool[] = [
       if (!r.insights) throw new Error('No Viewx snapshot yet. Run viewx_sync first.');
       return { my_averages: r.insights.stats, campaigns: r.insights.advice.map((c) => ({ ...c, image: r.data?.campaigns.find((x) => x.id === c.campaignId)?.image ?? null })) };
     },
+  },
+  {
+    name: 'viewx_join',
+    description:
+      'Enter a Viewx campaign for the owner and put their approved accounts in it. Only when the owner asked to enter this campaign. The answer has the link to its rules: read them (hashtags, tags, which episodes count, what is forbidden) before clipping, and tell the owner what they must do themselves.',
+    inputSchema: obj({ slug: str('Campaign slug (viewx_campaigns).') }, ['slug']),
+    run: async (a) => call('POST', '/api/viewx/campaign', { slug: a.slug, action: 'join' }),
+  },
+  {
+    name: 'viewx_leave',
+    description:
+      "Leave a Viewx campaign: the owner's views stop counting there. Only when the owner agreed to leave this one by name. They can enter again while it is open.",
+    inputSchema: obj({ slug: str('Campaign slug (viewx_campaigns).') }, ['slug']),
+    run: async (a) => call('POST', '/api/viewx/campaign', { slug: a.slug, action: 'leave' }),
   },
   {
     name: 'viewx_gains',

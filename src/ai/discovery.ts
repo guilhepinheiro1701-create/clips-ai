@@ -21,6 +21,7 @@ import { ProviderError } from './providers/types';
 import type { CandidateWindow } from './segmentation';
 import type { ContentFocus, ScoreFactor, TranscriptSegmentData } from '@/types';
 import { clamp, round } from '@/lib/utils';
+import { CHAMPION_MOMENTS } from './champions';
 import { MOMENT_KINDS, isMomentKind, playbookPrompt, type MomentKind } from './moment-kinds';
 
 export interface TranscriptLine {
@@ -120,6 +121,8 @@ Each line is "L<id> [m:ss–m:ss] text". Refer to lines only by their id.
 Pick up to ${opts.perChunk} moments, best first. The clip will open exactly on hookLine, so choose it with care. Pick fewer, or none, if the excerpt has nothing strong — never pad.
 For each: startLine and endLine (inclusive), hookLine (the line the clip should open on if it is better than startLine, else the same as startLine), the kind of ideal moment it is (see below) — frame it the way that kind needs — a short title in the transcript's language, a one-sentence reason saying what makes it land, and scores 0-10 for hook, payoff, standalone and emotion.
 ${FOCUS_HINT[opts.focus] ?? ''}
+
+${CHAMPION_MOMENTS}
 
 ${playbookPrompt()}
 

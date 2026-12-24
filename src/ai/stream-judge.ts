@@ -15,6 +15,7 @@
 import type { AIProvider, RequestImage } from './providers/types';
 import { ProviderError } from './providers/types';
 import { extractJson } from './providers/prompts';
+import { CHAMPION_MOMENTS, CHAMPION_TITLES } from './champions';
 import { MOMENT_KINDS, isMomentKind, playbookPrompt, type MomentKind } from './moment-kinds';
 import type { TranscriptLine } from './discovery';
 
@@ -86,11 +87,15 @@ Reply with JSON only:
 - startLine: the first line a viewer needs — the setup, not dead air, never mid-sentence.
 - endLine: after the payoff and the streamer's reaction; stop before it drifts off.
 - The clip must include the ► line and run ${opts.minSec}–${opts.maxSec} seconds.
-- title: in the stream's language, max 60 characters, scroll-stopping but true.
+- title: in the stream's language, max 70 characters, scroll-stopping but true (see the titles that win).
 - hook: the opening line of text to show on screen.
 - reason: one sentence on why it works (or why not), naming what makes this kind of moment land here.
 - score: how well it would do as a short, 0-100, on this scale: 85+ a clip people would share and that works with no context; 65-84 a solid clip for this channel's audience; 45-64 only for existing fans; under 45 not a clip. A moment that fits none of the kinds below scores low. Most moments are 45-75; keep 85+ for the few that clearly earn it.
 - keep=false: leave title, hook, description and hashtags empty — only score, kind and reason are read. Writing them for a clip nobody will see wastes the time.
+
+${CHAMPION_MOMENTS}
+
+${CHAMPION_TITLES}
 
 ${playbookPrompt()}`;
 }

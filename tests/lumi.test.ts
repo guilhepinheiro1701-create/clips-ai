@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { asksToo, daysIn, isHello, orderIn, claimsData, lessonFrom, readAhead, rulesIn } from '@/agent/ahead';
 import { ownCard, toNumber } from '@/agent/draw';
+import { toYou } from '@/agent/lift';
 import { fold, NOTES, search } from '@/agent/knowledge';
 import { cardsFor, textFor, unsupported, unsupportedShares, withoutIds } from '@/agent/present';
 import { findTools, known, needsYes, pickTools } from '@/agent/tools';
@@ -96,11 +97,31 @@ describe('learning from the owner', () => {
   });
 });
 
+describe('talking with you', () => {
+  it.each([
+    ['O dono quer crescer.', 'Você quer crescer.'],
+    ['Os vídeos do dono tiveram 3 mil views.', 'Os seus vídeos tiveram 3 mil views.'],
+    ['Vi a conta do usuário no TikTok.', 'Vi a sua conta no TikTok.'],
+    ['Views dos vídeos do dono subiram.', 'Views dos seus vídeos subiram.'],
+    ['Isso cabe ao dono decidir.', 'Isso cabe a você decidir.'],
+    ['Falta o toque do dono.', 'Falta o seu toque.'],
+    ['Aprovado pelo dono.', 'Aprovado por você.'],
+    ['Peça ao dono da página.', 'Peça ao dono da página.'],
+    ['O dono do vídeo pode bloquear.', 'O dono do vídeo pode bloquear.'],
+    ['Peça a autorização do dono do vídeo.', 'Peça a autorização do dono do vídeo.'],
+    ['O nome do usuário @fulano aparece.', 'O nome do usuário @fulano aparece.'],
+  ])('%s', (said, right) => expect(toYou(said)).toBe(right));
+  it('has no "dono" in the study except owners of other things', () => {
+    for (const n of NOTES) expect(toYou(n.text), n.title).toBe(n.text);
+  });
+});
+
 describe('what it may do', () => {
   it('asks before anything that changes something', () => {
     const free = TOOLS.filter((t) => !needsYes(t.name, {})).map((t) => t.name);
     for (const name of ['post_clip', 'retry_post', 'schedule_review_item', 'delete_media', 'edit_clip', 'render_clip', 'create_project_from_link', 'copy_scheduled_posts', 'set_neuron', 'save_social_handles', 'import_media']) expect(free, name).not.toContain(name);
     expect(needsYes('viewx_goals', { monthly: 1 })).toBe(true);
+    expect(needsYes('viewx_join', { slug: 'x' }) && needsYes('viewx_leave', { slug: 'x' })).toBe(true);
     expect(needsYes('copy_scheduled_posts', { dry_run: true })).toBe(false);
   });
   it('offers few tools at a time, all real', () => {
@@ -161,9 +182,9 @@ describe('answers that must rest on real numbers', () => {
   });
 
   it('keeps a correction as a rule, without the scolding', () => {
-    expect(lessonFrom('Tá errado, o que importa pra mim é retenção, não views')).toBe('O dono quer: o que importa pra mim é retenção, não views.');
-    expect(lessonFrom('Não, você errou. Posto às 18h', 'qual horário?')).toBe('Quando a pergunta for como "qual horário?", o dono quer: posto às 18h.');
-    expect(lessonFrom('errado')).toBe('O dono quer: errado.');
+    expect(lessonFrom('Tá errado, o que importa pra mim é retenção, não views')).toBe('A regra é: o que importa pra mim é retenção, não views.');
+    expect(lessonFrom('Não, você errou. Posto às 18h', 'qual horário?')).toBe('Quando a pergunta for como "qual horário?", a regra é: posto às 18h.');
+    expect(lessonFrom('errado')).toBe('A regra é: errado.');
   });
 
   it('never shows an id', () => {

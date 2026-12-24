@@ -19,6 +19,20 @@ export async function register() {
     console.warn('[startup] could not seed caption presets:', (err as Error).message);
   }
 
+  // 1.22.0: the default length became the one winning clips have. Once, so choosing 30-60 again afterwards sticks.
+  try {
+    const { prisma } = await import('@/lib/db');
+    const key = 'defaultDuration:15-45';
+    if (!(await prisma.appSetting.findUnique({ where: { key } }))) {
+      await prisma.$transaction([
+        prisma.userSettings.updateMany({ where: { defaultDuration: '30-60' }, data: { defaultDuration: '15-45' } }),
+        prisma.appSetting.create({ data: { key, value: new Date().toISOString() } }),
+      ]);
+    }
+  } catch (err) {
+    console.warn('[startup] could not set the new default length:', (err as Error).message);
+  }
+
   // Scheduled social posts, and posts a platform is still processing. Not
   // tied to WORKER_MODE: posting is network work, and it lives in the web tier.
   if (env.WORKER_MODE !== 'off') {

@@ -49,7 +49,7 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
     var more by rememberSaveable { mutableStateOf(false) }
     var language by rememberSaveable { mutableStateOf("auto") }
     var count by rememberSaveable { mutableStateOf("auto") }
-    var duration by rememberSaveable { mutableStateOf("30-60") }
+    var duration by rememberSaveable { mutableStateOf("15-45") }
     var aspect by rememberSaveable { mutableStateOf("9:16") }
     var intensity by rememberSaveable { mutableStateOf("balanced") }
     var focus by rememberSaveable { mutableStateOf("auto") }
@@ -58,7 +58,7 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
     var zoom by rememberSaveable { mutableStateOf(true) }
     var pauses by rememberSaveable { mutableStateOf(true) }
     var watch by rememberSaveable { mutableStateOf(true) }
-    var headline by rememberSaveable { mutableStateOf(false) }
+    var headline by rememberSaveable { mutableStateOf(true) }
     var brand by rememberSaveable { mutableStateOf(true) }
     var instructions by rememberSaveable { mutableStateOf("") }
     var vocabulary by rememberSaveable { mutableStateOf("") }
@@ -140,7 +140,7 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
 
         }; Group {
         if (longVideos) { FieldLabel("Duração de cada vídeo"); Segments(listOf("5-15" to "5–15 min", "10-30" to "10–30 min", "20-60" to "20–60 min"), long) { long = it } }
-        else { FieldLabel("Duração dos clipes"); Segments(listOf("15-30" to "15–30 s", "30-60" to "30–60 s", "60-90" to "60–90 s"), duration) { duration = it } }
+        else { FieldLabel("Duração dos clipes"); Segments(listOf("15-30" to "15–30 s", "15-45" to "15–45 s", "30-60" to "30–60 s", "60-90" to "60–90 s"), duration) { duration = it } }
         FieldLabel("Quantos clipes")
         Segments(listOf("auto" to "Auto", "3" to "3", "5" to "5", "10" to "10"), count) { count = it }
         FieldLabel("Formato")
@@ -176,7 +176,7 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
                 Toggle("Legendas", captions) { captions = it }
                 Toggle("Zoom automático", zoom) { zoom = it }
                 Toggle("Cortar pausas", pauses) { pauses = it }
-                Toggle("Gancho escrito no começo", headline) { headline = it }
+                Toggle("Título na tela o clipe todo", headline) { headline = it }
                 if (stream) Toggle("IA assiste à live", watch, "Um modelo que enxerga percorre a live e marca o que vê na tela") { watch = it }
                 Toggle("Usar o Brand Kit", brand) { brand = it }
                 if (brand && kits.size > 1) ChipRow { kits.forEach { b -> Chip(b.name, (kit ?: kits.find { it.isDefault }?.id) == b.id) { kit = b.id } } }

@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { json, parseBody, parseQuery, route } from '@/lib/api';
 import { prisma } from '@/lib/db';
+import { lessonNow } from '@/agent/ahead';
 import { NOTES } from '@/agent/knowledge';
 import { studiedAt, studyChannel } from '@/agent/study';
 
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
 const list = async (userId: string) => {
   const rows = await prisma.agentMemory.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, select: { id: true, kind: true, text: true } });
   const themes = [...new Set(NOTES.map((n) => n.theme))].map((theme) => ({ theme, notes: NOTES.filter((n) => n.theme === theme).map((n) => n.title) }));
-  return { facts: rows.filter((r) => r.kind === 'fact'), taught: rows.filter((r) => r.kind === 'taught'), lessons: rows.filter((r) => r.kind === 'lesson'), studiedAt: await studiedAt(userId), themes };
+  return { facts: rows.filter((r) => r.kind === 'fact'), taught: rows.filter((r) => r.kind === 'taught').map((r) => ({ ...r, text: lessonNow(r.text) })), lessons: rows.filter((r) => r.kind === 'lesson'), studiedAt: await studiedAt(userId), themes };
 };
 
 export const GET = route(async ({ user }) => json(await list(user.id)));

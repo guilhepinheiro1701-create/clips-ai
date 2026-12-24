@@ -186,7 +186,7 @@ const SHORTER: Record<string, (r: Json) => Json> = {
   }),
   list_posts: (r) => list(r).map((p) => ({ post_id: p.post_id, clip_id: p.clip_id, title: p.title, platform: p.platform, status: p.status, when: when(p.published_at ?? p.scheduled_at), views: p.views, error: p.error })),
   get_posting_heatmap: (r) => ({ videos: r.videos, days: r.days, best_times: list(r.best).map((b) => ({ dia: bandWord(b.weekday), horario: b.slot, against_usual: b.against_usual, videos: b.videos, weak: b.weak })) }),
-  get_posting_mode: (r) => ({ modo: MODE_NAME[r.settings?.mode], times: r.settings?.times, platforms: r.settings?.platforms, waiting: r.waiting, review: r.review, next: list(r.next).slice(0, 10).map((p) => ({ title: p.title, platform: p.platform, when: when(p.at) })), what_each_does: 'Manual: só o dono posta. Regrado: o que ele aprova na Revisão sai sozinho. Sem leis: todo clipe pronto sai, aprovado ou não.' }),
+  get_posting_mode: (r) => ({ modo: MODE_NAME[r.settings?.mode], times: r.settings?.times, platforms: r.settings?.platforms, waiting: r.waiting, review: r.review, next: list(r.next).slice(0, 10).map((p) => ({ title: p.title, platform: p.platform, when: when(p.at) })), what_each_does: 'Manual: só o usuário posta. Regrado: o que ele aprova na Revisão sai sozinho. Sem leis: todo clipe pronto sai, aprovado ou não.' }),
   viewx_forecast: (r) => ({ ...r, daily_views: undefined, dailyRevenue: undefined, daily_revenue: undefined }),
   get_video_analytics: (r) => ({ ...r, history: list(r.history).slice(-5), retention: r.retention && { ...r.retention, curve: undefined }, platform_numbers: undefined, url: undefined }),
 };

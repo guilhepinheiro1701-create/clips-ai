@@ -41,10 +41,13 @@ export function vodBounds(mode: VodMode, options: ProcessingOptions): { minSec: 
     const maxSec = Math.max(minSec + 60, options.long?.maxMin ? options.long.maxMin * 60 : preset.max);
     return { minSec, maxSec, target };
   }
-  const preset = DURATION_PRESETS[options.durationPreset] ?? DURATION_PRESETS['30-60'];
+  const preset = DURATION_PRESETS[options.durationPreset] ?? DURATION_PRESETS['15-45'];
   // Stream Shorts run a little shorter at the bottom: a reaction clip can be
   // complete in twenty seconds where a talking point cannot.
-  return { minSec: Math.max(15, Math.round(preset.min * 0.7)), maxSec: preset.max, target };
+  // A learning preset's own seconds come as they are (applyPresetParams).
+  const own = options.learningPreset && (options.minDurationSec !== preset.min || options.maxDurationSec !== preset.max);
+  if (own) return { minSec: options.minDurationSec, maxSec: options.maxDurationSec, target };
+  return { minSec: Math.max(12, Math.round(preset.min * 0.7)), maxSec: preset.max, target };
 }
 
 export function newVodState(info: VodState['info'], mode: VodMode): VodState {

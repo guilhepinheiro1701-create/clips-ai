@@ -29,6 +29,7 @@ import {
 } from "@/lib/viewx/insights";
 import { bestSplit, clipper, clippers, moneyOf, type Clipper, type ClipperCompare, type MoneyFlow, type Split } from "@/lib/viewx/clippers";
 import {
+  ViewxAuthError,
   ViewxError,
   cookieFromPaste,
   refreshSession,
@@ -173,6 +174,45 @@ export async function disconnectViewx() {
   });
   await saveState({ authExpired: false, username: null });
   return viewxStatus();
+}
+
+/**
+ * Enter or leave a campaign, as the site's own buttons do. Entering also puts
+ * the owner's approved accounts in it: without that Viewx counts no post. The
+ * rules stay for the owner to read and accept on the site. These two are the
+ * only things ClipForge ever changes on Viewx, and only when asked to.
+ */
+export async function setViewxCampaign(slug: string, action: "join" | "leave") {
+  const cookie = await sessionCookie();
+  if (!cookie) throw new ViewxAuthError();
+  type Campaign = { id: string; name: string; hasJoined?: boolean; targeting?: { platforms?: string[] }; requirements?: { rules?: { links?: { url: string }[] } }; alternativeRules?: { rulesPdf?: { url?: string } } };
+  const c = await rpc<Campaign | null>("campaigns.getBySlug", { slug }, cookie);
+  if (!c) throw new ViewxError(`No Viewx campaign "${slug}".`, "NOT_FOUND", 404);
+  if (action === "leave") {
+    if (c.hasJoined) await rpc("campaigns.leave", { campaignId: c.id }, cookie);
+    void syncViewx().catch(() => {});
+    return { campaign: c.name, joined: false, accounts: [], rules: null };
+  }
+  if (!c.hasJoined)
+    await rpc("campaigns.join", { campaignId: c.id }, cookie).catch((err) => {
+      // Already in.
+      if (!(err instanceof ViewxError && err.code === "CONFLICT")) throw err;
+    });
+  type Mine = { id: string; platform: string; username: string; status: string };
+  type Sent = { connectedAccountId: string; status: string };
+  const mine = await rpc<Mine[]>("connectedAccounts.listMy", {}, cookie);
+  const sent = await rpc<Sent[]>("campaignAccounts.listMyAccountSubmissions", { campaignId: c.id }, cookie);
+  const allowed = c.targeting?.platforms;
+  const accounts: { platform: string; username: string; status: string }[] = [];
+  for (const a of mine.filter((x) => x.status === "approved" && (!allowed?.length || allowed.includes(x.platform)))) {
+    const before = sent.find((s) => s.connectedAccountId === a.id && s.status !== "deleted");
+    const status = before?.status ?? (await rpc("campaignAccounts.submitAccountForCampaign", { campaignId: c.id, connectedAccountId: a.id }, cookie)
+      .then(() => "sent")
+      .catch((err: Error) => `failed: ${err.message}`));
+    accounts.push({ platform: a.platform, username: a.username, status });
+  }
+  void syncViewx().catch(() => {});
+  return { campaign: c.name, joined: true, accounts, rules: c.requirements?.rules?.links?.[0]?.url ?? c.alternativeRules?.rulesPdf?.url ?? null };
 }
 
 export async function setViewxInterval(hours: number) {

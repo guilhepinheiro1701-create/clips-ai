@@ -54,11 +54,13 @@ import kotlin.math.roundToInt
 
 /** A card as a picture, [w] by [h] dp at [scale] pixels each. */
 fun paint(c: Context, face: Face, p: Pulse, w: Float, h: Float, scale: Float, ground: Float = 1f, ticking: Boolean = false, mood: Mood? = null, art: (String) -> ImageBitmap?): Bitmap {
+    // The launcher rounds the widget by this much; the glass edge follows it.
+    val corner = runCatching { c.resources.getDimension(android.R.dimen.system_app_widget_background_radius) / c.resources.displayMetrics.density }.getOrDefault(26f)
     val size = Size((w * scale).coerceAtLeast(1f), (h * scale).coerceAtLeast(1f))
     val out = ImageBitmap(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
     val letters = TextMeasurer(createFontFamilyResolver(c), Density(scale, 1f), LayoutDirection.Ltr)
     CanvasDrawScope().draw(Density(scale, 1f), LayoutDirection.Ltr, Canvas(out), size) {
-        Pen(this, letters, scale, face.accent, art, clockOutside = ticking, sign = face.icon).apply { ground(ground); card(face, p) }
+        Pen(this, letters, scale, face.accent, art, clockOutside = ticking, sign = face.icon).apply { ground(ground, corner); card(face, p) }
     }
     return out.asAndroidBitmap()
 }

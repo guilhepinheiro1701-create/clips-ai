@@ -226,6 +226,24 @@ export const forPeople = (text: string) => text
   .replace(/(?:^[^\n]{0,60}(?:comando|exemplo|código|chamada)[^\n]{0,30}:\**[ \t]*\n+)?^[ \t]*```\w*[ \t]*\n\s*[a-z]+(?:_[a-z]+)+\([\s\S]*?(?:^[ \t]*```[ \t]*$|(?![\s\S]))/gim, '')
   .replace(/\b(funç(?:ão|ões)|ferramentas?|comandos?)\s+[*`"]*[a-z]+(?:_[a-z]+)+(?:\(\))?[*`"]*/gi, '$1 do app');
 
+const WHO = String.raw`(?:dono|usu[aá]rio)(?!\p{L})(?!\s+(?:(?:d[aeo]s?|que)(?!\p{L})|@))`;
+const you = (find: string) => new RegExp(`(?<!\\p{L})${find}\\s+${WHO}`, 'giu');
+const SEU: Record<string, string> = { o: 'seu', a: 'sua', os: 'seus', as: 'suas' };
+const YOURS = new RegExp(`(?<!\\p{L})(?:(os?|as?|dos?|das?|nos?|nas?)\\s+)(\\p{L}+)\\s+(?:do|deste)\\s+${WHO}`, 'giu');
+const LIKE = (said: string, word: string) => (/^\p{Lu}/u.test(said) ? word[0]!.toUpperCase() + word.slice(1) : word);
+/**
+ * Lumi talks with the person, never about them: "os vídeos do dono" is "os seus vídeos", and "o dono quer" is "você quer".
+ * The owner of something else ("o dono da página") stays.
+ */
+export const toYou = (text: string) => text
+  .replace(YOURS, (_, article: string, thing: string) => `${article} ${SEU[article.toLowerCase().replace(/^[dn]/, '')]} ${thing}`)
+  .replace(new RegExp(`(\\p{L}+)\\s+do\\s+${WHO}`, 'giu'), (_, thing: string) => {
+    const word = `${/(?:a|ão|ade|gem)s?$|ões$/i.test(thing) ? 'sua' : 'seu'}${/s$/i.test(thing) ? 's' : ''}`;
+    return `${LIKE(thing, word)} ${/^\p{Lu}\p{Ll}/u.test(thing) ? thing[0]!.toLowerCase() + thing.slice(1) : thing}`;
+  })
+  .replace(you('ao'), (s) => LIKE(s, 'a você')).replace(you('pelo'), (s) => LIKE(s, 'por você')).replace(you('no'), (s) => LIKE(s, 'em você'))
+  .replace(you('o'), (s) => LIKE(s, 'você'));
+
 // --- Marks of other languages ----------------------------------------------------
 
 /** HTML and formulas, which neither the site nor the phone draws, in the marks both do. */

@@ -150,7 +150,7 @@ private fun NewProjects() {
             Panel("O que já vem escolhido") {
                 FieldLabel("Formato"); Segments(listOf("9:16" to "9:16", "1:1" to "1:1", "16:9" to "16:9"), v.str("defaultAspect").orEmpty()) { set("defaultAspect", it) }
                 FieldLabel("Clipes por vídeo"); Segments(listOf("auto" to "Auto", "3" to "3", "5" to "5", "10" to "10"), v.str("defaultClipCount").orEmpty()) { set("defaultClipCount", it) }
-                FieldLabel("Duração"); Segments(listOf("15-30" to "15 a 30 s", "30-60" to "30 a 60 s", "60-90" to "60 a 90 s"), v.str("defaultDuration").orEmpty()) { set("defaultDuration", it) }
+                FieldLabel("Duração"); Segments(listOf("15-30" to "15–30 s", "15-45" to "15–45 s", "30-60" to "30–60 s", "60-90" to "60–90 s"), v.str("defaultDuration").orEmpty()) { set("defaultDuration", it) }
                 Pick("Idioma falado", v.str("defaultLanguage") ?: "auto", Languages) { set("defaultLanguage", it) }
             }
             Panel("Sozinho") {

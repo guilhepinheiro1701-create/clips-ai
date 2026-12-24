@@ -15,7 +15,7 @@ export interface ToolSpec { name: string; description: string; inputSchema: Reco
 const GROUPS: Array<{ words: RegExp; tools: string[] }> = [
   { words: /comentario|comentam|publico (diz|fala|acha)/, tools: ['get_video_comments', 'list_video_analytics'] },
   { words: /modo|regrado|sem leis|automatic|sozinh/, tools: ['get_posting_mode', 'set_posting_mode'] },
-  { words: /viewx|campanha|campeonato|ranking|premio|lucro|ganh[aeo]|dinheiro|renda|posicao|colocad|saque|saldo|quanto (eu )?(vou|faturei)/, tools: ['viewx_overview', 'viewx_advice', 'viewx_forecast', 'viewx_gains', 'viewx_campaigns', 'viewx_campaign_ranking', 'viewx_goals', 'viewx_simulate', 'viewx_clipper', 'viewx_best_split'] },
+  { words: /viewx|campanha|campeonato|ranking|premio|lucro|ganh[aeo]|dinheiro|renda|posicao|colocad|saque|saldo|quanto (eu )?(vou|faturei)/, tools: ['viewx_overview', 'viewx_advice', 'viewx_forecast', 'viewx_gains', 'viewx_campaigns', 'viewx_campaign_ranking', 'viewx_goals', 'viewx_simulate', 'viewx_clipper', 'viewx_best_split', 'viewx_join', 'viewx_leave'] },
   { words: /revis|aprovad|pedir ajuste|correc/, tools: ['list_review_items', 'get_review_item', 'schedule_review_item'] },
   { words: /post(ar|ad|e|o|s|ou|agem)|agend|public(ar|ad|a|ou)|falh|fila|calendario/, tools: ['list_posts', 'get_dashboard', 'retry_post', 'schedule_review_item', 'post_clip', 'copy_scheduled_posts', 'list_review_items'] },
   { words: /melhor|pior|padrao|compar|horario|hora|dia da semana|duracao|hashtag|gancho|funciona|repete|dica|estrategia|analis/, tools: ['compare_video_groups', 'get_posting_heatmap', 'list_video_analytics', 'list_top_videos'] },
@@ -40,6 +40,7 @@ export function needsYes(name: string, args: Record<string, unknown>): boolean {
   if (FREE.has(name)) return false;
   if (name === 'viewx_goals') return Object.keys(args).length > 0;
   if (name === 'copy_scheduled_posts') return args.dry_run !== true;
+  if (name === 'viewx_join' || name === 'viewx_leave') return true;
   return !/^(get|list|query|compare|search)_|^viewx_/.test(name);
 }
 
@@ -55,7 +56,9 @@ export function pickTools(message: string, before = ''): string[] {
 
 /** A tool as a small model needs it: what it is for in a sentence or two, and short arguments. */
 export function slim(tool: ToolSpec) {
-  const cut = (s: string, n: number) => {
+  const cut = (whole: string, n: number) => {
+    // Written for Claude, who works for "the owner". A model that talks with that person would call them so.
+    const s = whole.replace(/\bowner\b/g, 'user');
     if (s.length <= n) return s;
     const end = s.slice(0, n).lastIndexOf('. ');
     return end > n * 0.4 ? s.slice(0, end + 1) : `${s.slice(0, n - 1)}…`;
@@ -71,20 +74,20 @@ const text = (description: string) => ({ type: 'string', description });
 /** What Lumi has beyond the MCP tools. */
 export const OWN_TOOLS = [
   own('consultar_estudo', 'Procura no estudo sobre redes sociais, SEO, ganchos, retenção, títulos, horários, monetização, direitos autorais, Viewx e uso do ClipForge.', { assunto: text('O assunto, em poucas palavras.') }, ['assunto']),
-  own('desenhar', 'Desenha um cartão na conversa, no lugar certo da resposta. Escolha o tipo pelo que o dono precisa ver: textos (ganchos, títulos, legendas para copiar), plano (tarefas), roteiro (vídeo por tempo), post (título, legenda e hashtags juntos), passos (como fazer), comparar (dois lados), antes_depois, pros_contras, prioridade (ideias por impacto e esforço), opcoes (o dono escolhe com um toque), linha_do_tempo, funil, medidor, barras, colunas, linha, linhas (várias séries), pizza, tabela. Só números que vieram das ferramentas ou do dono.', {
+  own('desenhar', 'Desenha um cartão na conversa, no lugar certo da resposta. Escolha o tipo pelo que o usuário precisa ver: textos (ganchos, títulos, legendas para copiar), plano (tarefas), roteiro (vídeo por tempo), post (título, legenda e hashtags juntos), passos (como fazer), comparar (dois lados), antes_depois, pros_contras, prioridade (ideias por impacto e esforço), opcoes (o usuário escolhe com um toque), linha_do_tempo, funil, medidor, barras, colunas, linha, linhas (várias séries), pizza, tabela. Só números que vieram das ferramentas ou do usuário.', {
     tipo: { type: 'string', enum: ['textos', 'plano', 'roteiro', 'post', 'passos', 'comparar', 'antes_depois', 'pros_contras', 'prioridade', 'opcoes', 'linha_do_tempo', 'funil', 'medidor', 'barras', 'colunas', 'linha', 'linhas', 'pizza', 'tabela'] },
     titulo: text('Título curto.'),
     unidade: { type: 'string', enum: ['whole', 'pct', 'brl', 'sec', 'times'], description: 'Para os que têm números.' },
     itens: { type: 'array', description: 'Barras, colunas, pizza e funil: [nome, número]. Linha: [data AAAA-MM-DD, número]. Tabela: cada linha, a primeira com os nomes das colunas. Plano: [tarefa, quando]. Comparar: primeira linha ["", lado A, lado B], depois [o quê, valor A, valor B]. Pros_contras: ["pro" ou "contra", frase]. Textos: [texto, por que funciona]. Roteiro: ["0-3s", fala, o que aparece]. Post: ["titulo", ...], ["legenda", ...], ["hashtags", ...], ["rede", ...]. Passos: [passo, detalhe]. Antes_depois: [o quê, antes, agora]. Prioridade: [ideia, impacto 1 a 5, esforço 1 a 5]. Opcoes: [opção, explicação]. Linha_do_tempo: [quando, o quê]. Medidor: [nome, valor, máximo]. Linhas: a primeira ["", série A, série B], depois [data, valor A, valor B].', items: { type: 'array', items: { type: 'string' } } },
   }, ['tipo', 'titulo', 'itens']),
-  own('lembrar', 'Guarda algo que o dono contou sobre si, o canal ou como prefere as coisas, para as próximas conversas.', { fato: text('Uma frase completa.') }, ['fato']),
-  own('aprender', 'Guarda uma lição quando o dono corrige você ou diz como quer as coisas, para não errar de novo.', { licao: text('Uma regra curta e completa, com o certo escrito. Ex.: "Posts do TikTok vão como rascunho: não contam como publicados."') }, ['licao']),
-  own('pedir_ao_claude', 'Escreve um pedido para o Claude, a IA maior que produz e edita vídeos: fazer clipes novos, procurar vídeos, edições complexas, tarefas em quantidade. O dono confirma antes de enviar.', { titulo: text('Título curto do pedido.'), pedido: text('O pedido completo, com quantidade, assunto, redes, prazo e tudo o que o dono disse.') }, ['titulo', 'pedido']),
+  own('lembrar', 'Guarda algo que o usuário contou sobre si, o canal ou como prefere as coisas, para as próximas conversas.', { fato: text('Uma frase completa.') }, ['fato']),
+  own('aprender', 'Guarda uma lição quando o usuário corrige você ou diz como quer as coisas, para não errar de novo.', { licao: text('Uma regra curta e completa, com o certo escrito. Ex.: "Posts do TikTok vão como rascunho: não contam como publicados."') }, ['licao']),
+  own('pedir_ao_claude', 'Escreve um pedido para o Claude, a IA maior que produz e edita vídeos: fazer clipes novos, procurar vídeos, edições complexas, tarefas em quantidade. O usuário confirma antes de enviar.', { titulo: text('Título curto do pedido.'), pedido: text('O pedido completo, com quantidade, assunto, redes, prazo e tudo o que o usuário disse.') }, ['titulo', 'pedido']),
   own('achar_ferramenta', 'Encontra outra função do app quando nenhuma das suas serve.', { preciso: text('O que precisa fazer.') }, ['preciso']),
 ];
 
 const FIND_WORDS: Record<string, string> = {
-  set_posting_mode: 'modo postagem automatico regrado sem leis manual ligar desligar', delete_media: 'apagar excluir midia biblioteca', join_clips: 'juntar compilacao unir clipes', save_social_handles: 'arroba perfil criador marcar', undo_edit: 'desfazer', edit_clip: 'editar camada musica efeito cor velocidade', reframe_clip: 'enquadrar rosto camera', edit_clip_captions: 'legenda corrigir palavra', import_media: 'importar baixar midia imagem audio', search_videos: 'procurar video youtube internet', set_neuron: 'neuronio peso fator', viewx_query: 'viewx consulta avancada', resolve_review_notes: 'resolver nota revisao', create_project_from_media: 'projeto da biblioteca', cancel: 'cancelar',
+  viewx_join: 'entrar participar inscrever campanha campeonato viewx', viewx_leave: 'sair deixar abandonar campanha campeonato viewx',  set_posting_mode: 'modo postagem automatico regrado sem leis manual ligar desligar', delete_media: 'apagar excluir midia biblioteca', join_clips: 'juntar compilacao unir clipes', save_social_handles: 'arroba perfil criador marcar', undo_edit: 'desfazer', edit_clip: 'editar camada musica efeito cor velocidade', reframe_clip: 'enquadrar rosto camera', edit_clip_captions: 'legenda corrigir palavra', import_media: 'importar baixar midia imagem audio', search_videos: 'procurar video youtube internet', set_neuron: 'neuronio peso fator', viewx_query: 'viewx consulta avancada', resolve_review_notes: 'resolver nota revisao', create_project_from_media: 'projeto da biblioteca', cancel: 'cancelar',
 };
 
 /** Other tools by what they do, best first. */
@@ -106,7 +109,7 @@ const WORDS: Record<string, [string, string?]> = {
   get_metrics: ['Lendo as views'], get_dashboard: ['Vendo a situação geral'], list_top_videos: ['Buscando os vídeos mais vistos'], list_video_analytics: ['Lendo os números dos vídeos'], get_video_analytics: ['Analisando um vídeo'],
   compare_video_groups: ['Comparando grupos de vídeos'], get_channel_analytics: ['Lendo os números das contas'], get_posting_heatmap: ['Montando o mapa de horários'], get_posting_mode: ['Vendo o modo de postagem'], set_posting_mode: ['Preparando a mudança', 'Mudar o modo de postagem'], get_video_comments: ['Lendo os comentários'], query_youtube_analytics: ['Consultando o YouTube'], get_analytics_access: ['Vendo as permissões'],
   list_posts: ['Vendo os posts'], list_clips: ['Vendo os clipes'], list_projects: ['Vendo os projetos'], list_review_items: ['Vendo a revisão'], get_transcript: ['Lendo a transcrição'], get_job_status: ['Vendo o andamento'],
-  viewx_overview: ['Lendo a sua conta Viewx'], viewx_advice: ['Avaliando as campanhas'], viewx_forecast: ['Calculando a previsão'], viewx_gains: ['Vendo quem ganhou mais views'], viewx_campaigns: ['Vendo as campanhas'], viewx_campaign_ranking: ['Lendo o ranking'], viewx_goals: ['Vendo as metas', 'Mudar as metas da Viewx'], viewx_simulate: ['Simulando'], viewx_clipper: ['Comparando clipadores'], viewx_best_split: ['Achando a melhor divisão das views'], viewx_sync: ['Atualizando a Viewx'], viewx_my_posts: ['Vendo os seus posts na Viewx'],
+  viewx_overview: ['Lendo a sua conta Viewx'], viewx_advice: ['Avaliando as campanhas'], viewx_forecast: ['Calculando a previsão'], viewx_gains: ['Vendo quem ganhou mais views'], viewx_campaigns: ['Vendo as campanhas'], viewx_campaign_ranking: ['Lendo o ranking'], viewx_goals: ['Vendo as metas', 'Mudar as metas da Viewx'], viewx_simulate: ['Simulando'], viewx_join: ['Preparando a entrada', 'Entrar na campanha'], viewx_leave: ['Preparando a saída', 'Sair da campanha'], viewx_clipper: ['Comparando clipadores'], viewx_best_split: ['Achando a melhor divisão das views'], viewx_sync: ['Atualizando a Viewx'], viewx_my_posts: ['Vendo os seus posts na Viewx'],
   favorite_clip: ['Marcando favorito'], search_videos: ['Procurando vídeos'],
   post_clip: ['Preparando o post', 'Postar o clipe'], retry_post: ['Preparando o post', 'Postar de novo'], schedule_review_item: ['Preparando o agendamento', 'Agendar o clipe'], copy_scheduled_posts: ['Vendo a agenda', 'Copiar os agendamentos para outra rede'],
   create_project_from_link: ['Preparando o projeto', 'Criar um projeto'], create_project_from_media: ['Preparando o projeto', 'Criar um projeto'], create_clip: ['Preparando o clipe', 'Criar um clipe'], update_clip: ['Preparando a mudança', 'Mudar o clipe'], render_clip: ['Preparando a renderização', 'Renderizar o clipe'],
@@ -137,7 +140,7 @@ export function together(labels: string[]): string {
 export const asking = (name: string) => WORDS[name]?.[1] ?? 'Fazer esta mudança';
 
 export const ARG_WORDS: Record<string, string> = {
-  mode: 'Modo', times: 'Horários', min_score: 'Nota mínima', include_old: 'Incluir clipes antigos', auto_render: 'Renderizar sozinho',
+  slug: 'Campanha',   mode: 'Modo', times: 'Horários', min_score: 'Nota mínima', include_old: 'Incluir clipes antigos', auto_render: 'Renderizar sozinho',
   clip_id: 'Clipe', clip_ids: 'Clipes', post_id: 'Post', review_id: 'Clipe', project_id: 'Projeto', media_id: 'Arquivo', platforms: 'Redes', platform: 'Rede', title: 'Título', name: 'Nome', caption: 'Legenda', hashtags: 'Hashtags', privacy: 'Privacidade', schedule_at: 'Quando', url: 'Link',
   start_sec: 'Início (s)', end_sec: 'Fim (s)', from: 'De', to: 'Para', monthly_earnings: 'Ganhos no mês', daily_views: 'Views por dia', positions: 'Posições', on_screen_title: 'Título na tela', emphasis_words: 'Palavras em destaque', message: 'Recado', resolution: 'O que mudou', operations: 'Edições', preset_id: 'Aprendizado', learning_preset: 'Aprendizado', factor: 'Fator', value: 'Valor', texts: 'Textos', vod_mode: 'Formato', include_published: 'Incluir já publicados', per_platform: 'Por rede',
 };

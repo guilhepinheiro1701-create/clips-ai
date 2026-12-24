@@ -11,6 +11,7 @@
  */
 import type { AIProvider } from './providers/types';
 import { extractJson } from './providers/prompts';
+import { CHAMPION_MOMENTS } from './champions';
 import { playbookPrompt } from './moment-kinds';
 import { clamp, round } from '@/lib/utils';
 import type { ClipCandidate } from '@/types';
@@ -50,7 +51,7 @@ export function rankSystemPrompt(mode: RankMode): string {
 
 Judge the content, not the writing of the title: does it open strong, does it make sense without the rest of the video, is there a payoff (a punchline, a reveal, a play, a strong opinion)? A clip that is clearly one of the ideal kinds below, framed the way that kind needs, beats one where "something happened". Prefer variety over two clips of the same thing.
 
-${playbookPrompt()}
+${mode === 'long' ? '' : `${CHAMPION_MOMENTS}\n\n`}${playbookPrompt()}
 
 Reply with JSON only: {"order":["<id>", ...]} listing every id exactly once.`;
 }

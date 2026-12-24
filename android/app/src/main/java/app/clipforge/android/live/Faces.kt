@@ -4,8 +4,16 @@
  */
 package app.clipforge.android.live
 
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -565,8 +573,9 @@ private fun Pen.names(days: List<LocalDate?>, y: Float) {
 }
 
 /** Behind every card: night, with the card's own light in a corner. */
-fun Pen.ground(alpha: Float) {
+fun Pen.ground(alpha: Float, corner: Float = 26f) {
     if (alpha <= 0f) return
+    if (alpha < 1f) return glass(corner)
     box(0f, 0f, w, h, 0f, Color(0xFF101014), alpha)
     glow(w * 0.12f + 8f * wave(9f), -h * 0.05f, maxOf(w, h) * 0.75f, accent.deep, 0.34f * alpha)
     glow(w * 0.98f, h * 1.05f + 6f * wave(11f, 2f), maxOf(w, h) * 0.55f, accent.deep, 0.16f * alpha)
@@ -589,3 +598,31 @@ fun Pen.strip(face: Face, p: Pulse) {
 
 /** The whole card, for the room there is. */
 fun Pen.card(face: Face, p: Pulse) { if (h < 96f && face != Face.Keys && (face != Face.Summary || w < 220f)) strip(face, p) else face.draw(this, p) }
+
+/** Frost: a few hundred grains, drawn once and repeated. */
+private val Frost: ShaderBrush by lazy {
+    val side = 96
+    val dice = kotlin.random.Random(7)
+    val grains = IntArray(side * side) { val a = dice.nextInt(0, 20); if (dice.nextInt(3) == 0) (a shl 24) or 0xFFFFFF else (a / 2) shl 24 }
+    ShaderBrush(ImageShader(android.graphics.Bitmap.createBitmap(grains, side, side, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
+}
+
+/**
+ * Frosted glass. A widget cannot blur what is behind it (no launcher offers that), so the frost is painted: a milky
+ * body that still lets the wallpaper's colours through, the accent caught inside, light falling across it, and the
+ * bright edge real glass has.
+ */
+private fun Pen.glass(corner: Float) {
+    fun light(vararg stops: Pair<Float, Float>) = stops.map { (at, a) -> at to Color.White.copy(alpha = a) }.toTypedArray()
+    box(0f, 0f, w, h, 0f, Brush.verticalGradient(listOf(Color(0xFF565766), Color(0xFF30313C), Color(0xFF22232C))), 0.80f)
+    glow(w * 0.10f + 8f * wave(9f), -h * 0.05f, maxOf(w, h) * 0.8f, accent.color, 0.26f)
+    glow(w * 0.98f, h * 1.05f + 6f * wave(11f, 2f), maxOf(w, h) * 0.6f, accent.deep, 0.34f)
+    // Light from the top left, cut off along a slant.
+    box(0f, 0f, w, h, 0f, Brush.linearGradient(*light(0f to 0.20f, 0.34f to 0.07f, 0.345f to 0.015f, 1f to 0.05f), start = Offset.Zero, end = Offset(w * u, h * u)))
+    box(0f, 0f, w, h, 0f, Frost)
+    val edge = 1.2f * u
+    on.drawRoundRect(
+        Brush.verticalGradient(*light(0f to 0.62f, 0.22f to 0.20f, 0.7f to 0.10f, 1f to 0.30f)), Offset(edge / 2, edge / 2), Size(w * u - edge, h * u - edge),
+        CornerRadius((corner * u - edge / 2).coerceAtLeast(0f)), style = Stroke(edge),
+    )
+}

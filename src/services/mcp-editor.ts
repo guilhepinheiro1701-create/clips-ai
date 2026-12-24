@@ -51,13 +51,19 @@ COORDINATES AND TIME
 - Layers are drawn in order: the last is on top. over_captions puts one above the captions.
 
 THE RECIPE THAT WORKS BEST (debate and opinion clips: speaker on top, what they talk about below)
-- 20 to 40 seconds. The first 3 seconds hold a provocative claim, a comparison or a question; the clip ends on the punchline, with no goodbye.
+- 13 to 45 seconds. The first 3 seconds hold a provocative claim, a comparison or a question; the clip ends on the punchline, with no goodbye.
 - set_layout {kind:"react", share:0.43}: the speaker's face in the top panel.
 - The lower panel is never empty: footage of exactly who or what is being named, a new shot every 4 to 7 seconds, switched when the subject changes. Goals and dribbles while praising a player, their misses while criticising. In a comparison, alternate both.
   import_media the compilation, then auto_broll {media_ids, every:5}, view_clip, and replace the wrong shots with update_broll. Prefer footage without big watermarks, other people's captions or black bars (zoom 1.1-1.3 with focus_x/focus_y crops them).
 - set_look {target:"broll", preset:"vivo"} makes the footage pop. Its sound stays off (volume 0) or very low (0.05-0.1).
-- set_title: 4 to 9 words, two lines, on the seam, the whole clip: who and what is at stake, with the key name between asterisks ("NEYMAR FOI MELHOR QUE *MESSI*?"). Write it in the language of the clip and never claim what the clip does not say.
+- set_title: 5 to 12 words, two lines, on the seam, the whole clip: who and what is at stake, with the key name between asterisks ("NEYMAR FOI MELHOR QUE *MESSI*?"). Write it in the language of the clip and never claim what the clip does not say.
 - Captions: in react they sit low on the footage; hide them (set_captions {shown:false}) only if the speech is perfectly clear.
+
+OTHER RECIPES THAT WIN (measured by campaign in get_editing_guide)
+- Joke or laugh: one panel, the title in a bar on top, 8 to 20 seconds, cut dry on the laughter. add_effect bw on the punchline, with a known tune, only when the line has a double meaning.
+- Game round or quiz: the whole table in the middle, title above in a friend's words, short captions, the absurd answer and the laughter.
+- Money or explanation: the number spoken and written in the first 3 seconds, close face, big captions with the numbers painted, a small card for each sum.
+- Reaction: the person and what they watch, both visible all the time.
 
 OTHER MOVES, WHEN THEY HELP
 - Name a person or thing: add_image with their picture on the word, in {type:"pop"}, for 1.5 to 3 seconds, with add_sound pop.

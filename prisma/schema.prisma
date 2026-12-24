@@ -144,7 +144,7 @@ model UserSettings {
   defaultLanguage    String  @default("auto")
   defaultAspect      String  @default("9:16")
   defaultClipCount   String  @default("auto")
-  defaultDuration    String  @default("30-60")
+  defaultDuration    String  @default("15-45")
   emailNotifications Boolean @default(true)
   autoApplyBrandKit  Boolean @default(true)
   /// Off: no clip gets punch-in zooms, planned or already planned.

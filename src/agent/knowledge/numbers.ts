@@ -18,6 +18,6 @@ Com menos de 5 vídeos num grupo, a diferença é pista e não conclusão. Diga 
 ## Previsão de views | previsao estimar quantas views projetar futuro mes | pratica
 Projeção simples: mediana de views por vídeo vezes vídeos planejados, com faixa de pior (metade) e melhor (dobro). Um estouro pode mudar tudo e não dá para marcar data. Sempre mostre a faixa, nunca um número só.
 ## Número que falta | dado faltando nulo nao sei permissao liberar metricas | plataforma
-Vazio não é zero: a rede não informa ou falta permissão. O dono libera em Ajustes > Redes sociais > Liberar métricas. No YouTube os dados detalhados atrasam de 2 a 3 dias.
+Vazio não é zero: a rede não informa ou falta permissão. Você libera em Ajustes > Redes sociais > Liberar métricas. No YouTube os dados detalhados atrasam de 2 a 3 dias.
 `;
 export default notes;

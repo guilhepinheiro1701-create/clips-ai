@@ -1068,7 +1068,8 @@ measurements; this is what an agent needs on top of it.
       it on (they once asked for no permanent notification). ProgressStyle on
       API 36, MetricStyle on 37 by reflection, promoted through the extra
       `android.requestPromotedOngoing`. Checked on Android 17: promoted, chip
-      with countdown, buttons. Not seen on Samsung's Now Bar itself.
+      with countdown, buttons. On One UI it needed
+      one more extra: see entry 38.
     - **Rest mode** (`ui/Rest.kt`): on its side and untouched for a minute, or
       by the moon button. Settings › Modo descanso.
     - **Lumi's cards** (`src/agent/lift.ts`): a call or JSON the model typed
@@ -1085,6 +1086,43 @@ measurements; this is what an agent needs on top of it.
     - **Movement** (`ui/Moves.kt`): `counted` (numbers), `grown` (bars),
       `drawnTo` (charts), `arrival` (panes of `Board` in turn), `Skeleton`.
       Each runs once and stops.
+
+38. Now Bar, glass, the champions' style (server 1.22.0, APK 1.15.0).
+    - **Now Bar** (`LiveNote.build`): Samsung promotes only its own list of
+      apps unless the note has the extra `android.ongoingActivityNoti.automation`
+      = true. Never set `android.ongoingActivityNoti.style`, `setColorized`
+      or a custom view with it. On Samsung the note uses ProgressStyle or
+      BigText, never MetricStyle. Learnt from public pull requests of
+      open-source apps (tafra #364, tigerduck-app-android #126, vlr-gg #418),
+      whose authors saw it work on One UI 8.5 and 9; not seen by us on the
+      owner's phone yet. The phone also has a switch: Configurações ›
+      Notificações › Configurações avançadas › Notificações ao vivo.
+    - **Glass** (`Pen.glass` in `Faces.kt`): no launcher blurs behind a
+      widget, so the frost is painted. Any ground between 0 and 1 is glass.
+      `FacesTest.glass` writes `build/screens/glass-*.png` over a wallpaper.
+    - **Lumi says "você"**: the prompt, the study and the tool descriptions
+      no longer call the reader "o dono" (the small model repeated it).
+      `toYou()` in `lift.ts` fixes what still slips through and old messages;
+      "o dono do vídeo / da página" stays. `lessonNow()` rewrites old lessons
+      when read. Write "você" in anything Lumi reads.
+    - **The champions' style** (`src/ai/champions.ts`): one text for finding,
+      one for titles, one for editing, used by discovery, stream judge, rank,
+      titles, the vision prompts, the MCP editing guide and Lumi's study.
+      From the most seen clips of the owner's seven campaigns on 2026-12-24
+      (only two authors were confirmed first places): median about 31 s, 14
+      of 20 up to 45 s, a fixed headline in 19 of 23, two panels in about two
+      thirds. New projects start at `15-45` with the headline on; a saved
+      default of `30-60` moved once (AppSetting `defaultDuration:15-45`). A
+      learning preset's own seconds now reach a live too (`vodBounds`).
+    - **Join and leave** (`setViewxCampaign`, MCP `viewx_join`/`viewx_leave`):
+      the only Viewx writes. They need the owner's yes. Joining enters every
+      approved account on the campaign's networks. It does not accept a
+      campaign's rules: that stays with the owner on the site.
+    - **Podcast 3 Irmãos**: 22/12/2026 to 31/01/2027, `#podcast3irmaos` on
+      every video, `@podcast3irmaos` on Instagram, episodes of 2026 only, no
+      repeats on a network, no cuts that harm a guest, WhatsApp group
+      required. The clips were cut by hand through the MCP (score 0), so the
+      "Sem leis" mode sends them only once approved.
 
 ## Open items (in rough order of value)
 

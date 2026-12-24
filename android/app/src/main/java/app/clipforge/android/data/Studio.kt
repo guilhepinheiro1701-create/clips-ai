@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class ImportAnswer(val source: ImportSource? = null)
 
 @Serializable data class Defaults(
-    val defaultLanguage: String = "auto", val defaultAspect: String = "9:16", val defaultClipCount: String = "auto", val defaultDuration: String = "30-60",
+    val defaultLanguage: String = "auto", val defaultAspect: String = "9:16", val defaultClipCount: String = "auto", val defaultDuration: String = "15-45",
     val autoApplyBrandKit: Boolean = true,
 )
 @Serializable data class DefaultsAnswer(val settings: Defaults = Defaults())

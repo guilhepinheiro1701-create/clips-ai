@@ -63,7 +63,7 @@ export const PRESET_PARAM_FIELDS: Array<
   { key: 'intensity', group: 'shorts', label: 'Seleção', hint: 'Rigorosa fica só com os certeiros; ampla dá mais opções.', kind: 'choice', choices: ['strict', 'balanced', 'broad'] },
   { key: 'zoomStrength', group: 'shorts', label: 'Zoom automático', hint: 'Força da aproximação nos momentos de ênfase.', kind: 'choice', choices: ZOOM_STRENGTHS },
   { key: 'captions', group: 'shorts', label: 'Legendas', hint: 'Coloca as legendas no clipe.', kind: 'boolean' },
-  { key: 'headline', group: 'shorts', label: 'Gancho na tela', hint: 'Mostra o gancho nos primeiros segundos.', kind: 'boolean' },
+  { key: 'headline', group: 'shorts', label: 'Título na tela', hint: 'Uma manchete curta do começo ao fim do clipe.', kind: 'boolean' },
   { key: 'longMinMin', group: 'long', label: 'Vídeo longo mais curto', hint: 'Cada vídeo longo dura pelo menos isto.', kind: 'number', min: 2, max: 120, step: 1, unit: 'min' },
   { key: 'longMaxMin', group: 'long', label: 'Vídeo longo mais longo', hint: 'Trechos maiores são divididos no ponto mais calmo.', kind: 'number', min: 3, max: 240, step: 1, unit: 'min' },
   { key: 'longPerActivity', group: 'long', label: 'Vídeos por atividade', hint: 'Quantos vídeos longos um jogo ou react pode dar.', kind: 'number', min: 1, max: 4, step: 1, unit: '' },
@@ -75,7 +75,7 @@ export const PRESET_PARAM_FIELDS: Array<
 
 /** What a field starts at when it stops following the project. */
 export const PRESET_PARAM_STARTS: Required<PresetParams> = {
-  clipMinSec: 25, clipMaxSec: 60, maxClips: 8, minScore: 55, zoomStrength: 'normal', intensity: 'balanced', captions: true, headline: true,
+  clipMinSec: 15, clipMaxSec: 45, maxClips: 8, minScore: 55, zoomStrength: 'normal', intensity: 'balanced', captions: true, headline: true,
   longMinMin: 8, longMaxMin: 25, longPerActivity: 1, minActivityMin: 6, skipOpening: true, skipClosing: true, skipBreaks: true,
 };
 export const PRESET_CHOICE_WORDS: Record<string, string> = { strict: 'Rigorosa', balanced: 'Equilibrada', broad: 'Ampla', off: 'Sem', subtle: 'Leve', normal: 'Normal', strong: 'Forte' };

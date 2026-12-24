@@ -110,8 +110,11 @@ export function rulesIn(message: string): string[] | null {
 export function lessonFrom(message: string, before = ''): string {
   const said = message.replace(/^\s*((lumi|n[aã]o|(isso |voc[eê] )?(t[aá]|est[aá]|tava)?\s*(muito |tudo )?(errad[oa]|incorret[oa])|(voc[eê] )?errou|na verdade|corrigindo|mentira)[\s,.:!]+)+/i, '').trim();
   const rule = (said.length > 5 ? said : message.trim()).replace(/[.!\s]+$/, '').slice(0, 220);
-  return before ? `Quando a pergunta for como "${before.slice(0, 80)}", o dono quer: ${rule.charAt(0).toLowerCase()}${rule.slice(1)}.` : `O dono quer: ${rule.charAt(0).toLowerCase()}${rule.slice(1)}.`;
+  return before ? `Quando a pergunta for como "${before.slice(0, 80)}", a regra é: ${rule.charAt(0).toLowerCase()}${rule.slice(1)}.` : `A regra é: ${rule.charAt(0).toLowerCase()}${rule.slice(1)}.`;
 }
+
+/** Lessons kept before they stopped calling the person "o dono". */
+export const lessonNow = (lesson: string) => lesson.replace(/\bo dono quer:/, 'a regra é:').replace(/^O dono quer:/, 'A regra é:');
 
 const ORDERS: Array<{ words: RegExp; tool: string; how: string }> = [
   { words: /\b(liga|ligue|ativa|ative|muda|mude|troca|troque|coloca|coloque|bota|deixa|usa|volta|desliga)\w*\b.*(\bmodo\b|\bregrado\b|sem leis)/, tool: 'set_posting_mode', how: 'com mode: manual, approved (Regrado) ou free (Sem leis)' },

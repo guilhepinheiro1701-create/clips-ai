@@ -9,6 +9,7 @@ import { SCORE_FACTORS } from '@/types';
 import { MEASURED_FACTORS } from '../scoring';
 import { clamp } from '@/lib/utils';
 import { generateMetadata } from '../metadata';
+import { CHAMPION_MOMENTS, CHAMPION_TITLES } from '../champions';
 import { MOMENT_KINDS, isMomentKind, playbookPrompt } from '../moment-kinds';
 import {
   ProviderError,
@@ -57,10 +58,12 @@ Use the whole scale, anchored like this (a small change in wording should not mo
 - Talk that only makes sense while seeing something the words point at ("look at this chart", "this one here") is not selfContained.
 Most excerpts are ordinary: around 0.5 is the normal score, not a failure. Keep 0.8+ for the few that clearly earn it, so the best stand out.
 
+${CHAMPION_MOMENTS}
+
 ${
   judgeOnly
     ? 'Also name the kind of ideal moment each excerpt is (see below) and give a one-sentence reason saying what makes it land (or not). Do not write titles or tags: only judge.'
-    : 'Also name the kind of ideal moment each excerpt is (see below), write a short viral title (max 10 words), a one-line hook, a two-sentence description, up to 6 hashtags, up to 6 keywords, and a one-sentence reason saying what makes it land (or not).'
+    : 'Also name the kind of ideal moment each excerpt is (see below), write a title (max 12 words, see the titles that win), a one-line hook, a two-sentence description, up to 6 hashtags, up to 6 keywords, and a one-sentence reason saying what makes it land (or not).\n\n' + CHAMPION_TITLES
 }
 
 ${playbookPrompt()}
@@ -72,7 +75,9 @@ ${
     : `{"segments":[{"id":"<id>","kind":"<one of: ${MOMENT_KINDS.join(', ')}>","factors":{"hook":0.0,...},"title":"...","hook":"...","description":"...","hashtags":["#a"],"keywords":["a"],"reason":"..."}]}`
 }`;
 
-export const METADATA_SYSTEM_PROMPT = `You write metadata for short-form video clips. Given a transcript, produce a scroll-stopping title (max 10 words, no clickbait lies), a one-line hook, a two-sentence description, up to 6 hashtags and up to 6 keywords. Match the language of the transcript.
+export const METADATA_SYSTEM_PROMPT = `You write metadata for short-form video clips. Given a transcript, produce a scroll-stopping title (max 12 words, no clickbait lies), a one-line hook, a two-sentence description, up to 6 hashtags and up to 6 keywords. Match the language of the transcript.
+
+${CHAMPION_TITLES}
 
 Respond with JSON only: {"title":"...","hook":"...","description":"...","hashtags":["#a"],"keywords":["a"]}`;
 

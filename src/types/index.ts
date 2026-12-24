@@ -355,7 +355,7 @@ export interface CaptionPreset {
 // ---------------------------------------------------------------------------
 
 export type ClipCountOption = 'auto' | '3' | '5' | '10';
-export type DurationPreset = '15-30' | '30-60' | '60-90';
+export type DurationPreset = '15-30' | '15-45' | '30-60' | '60-90';
 /** Long videos cut from a stream, in minutes. */
 export type LongDurationPreset = '5-15' | '10-30' | '20-60';
 export type SelectionIntensity = 'balanced' | 'strict' | 'broad';
@@ -434,9 +434,11 @@ export interface ProcessingOptions {
 export const DEFAULT_PROCESSING_OPTIONS: ProcessingOptions = {
   language: 'auto',
   clipCount: 'auto',
-  durationPreset: '30-60',
-  minDurationSec: 30,
-  maxDurationSec: 60,
+  // The length most winning clips have, and their title on screen (ai/champions.ts).
+  durationPreset: '15-45',
+  minDurationSec: 15,
+  maxDurationSec: 45,
+  headline: true,
   aspectRatio: '9:16',
   captionPreset: 'viral',
   intensity: 'balanced',
@@ -454,6 +456,7 @@ export const LONG_DURATION_PRESETS: Record<LongDurationPreset, { min: number; ma
 
 export const DURATION_PRESETS: Record<DurationPreset, { min: number; max: number; label: string }> = {
   '15-30': { min: 15, max: 30, label: '15–30s' },
+  '15-45': { min: 15, max: 45, label: '15–45s' },
   '30-60': { min: 30, max: 60, label: '30–60s' },
   '60-90': { min: 60, max: 90, label: '60–90s' },
 };

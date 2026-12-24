@@ -139,7 +139,7 @@ function Projects() {
       <Panel className="space-y-5">
         <Labelled label="Formato"><Segments small label="Formato" value={s.defaultAspect} onChange={(v) => set({ defaultAspect: v })} options={[{ value: '9:16', label: '9:16 vertical' }, { value: '1:1', label: '1:1' }, { value: '16:9', label: '16:9' }]} /></Labelled>
         <Labelled label="Clipes por vídeo"><Segments small label="Clipes por vídeo" value={s.defaultClipCount} onChange={(v) => set({ defaultClipCount: v })} options={[{ value: 'auto', label: 'Automático' }, { value: '3', label: '3' }, { value: '5', label: '5' }, { value: '10', label: '10' }]} /></Labelled>
-        <Labelled label="Duração"><Segments small label="Duração" value={s.defaultDuration} onChange={(v) => set({ defaultDuration: v })} options={[{ value: '15-30', label: '15 a 30 s' }, { value: '30-60', label: '30 a 60 s' }, { value: '60-90', label: '60 a 90 s' }]} /></Labelled>
+        <Labelled label="Duração"><Segments small label="Duração" value={s.defaultDuration} onChange={(v) => set({ defaultDuration: v })} options={[{ value: '15-30', label: '15 a 30 s' }, { value: '15-45', label: '15 a 45 s' }, { value: '30-60', label: '30 a 60 s' }, { value: '60-90', label: '60 a 90 s' }]} /></Labelled>
         <Labelled label="Idioma falado" htmlFor="default-language"><Choice id="default-language" value={s.defaultLanguage} onChange={(v) => set({ defaultLanguage: v })} options={LANGUAGE_OPTIONS} /></Labelled>
       </Panel>
       <Panel className="space-y-2">
