@@ -46,12 +46,12 @@ async function view(user: SessionUser) {
     canChange: canChange(user),
     engine: currentEngine(),
     options: [
-      { id: 'main' as const, label: 'Ollama (this server)', model: mainModel(), ready: true },
+      { id: 'main' as const, label: 'Ollama (neste servidor)', model: mainModel(), ready: true },
       ...(altEngineConfigured()
         ? [{ id: 'alt' as const, label: env.OLLAMA_ALT_LABEL || 'Second AI server', model: env.OLLAMA_ALT_MODEL, ready: true }]
         : []),
-      { id: 'anthropic' as const, label: 'Claude (API key)', model: claude.model, ready: claude.set, keyFrom: claude.from },
-      { id: 'openai' as const, label: 'ChatGPT (API key)', model: chatgpt.model, ready: chatgpt.set, keyFrom: chatgpt.from },
+      { id: 'anthropic' as const, label: 'Claude (com chave)', model: claude.model, ready: claude.set, keyFrom: claude.from },
+      { id: 'openai' as const, label: 'ChatGPT (com chave)', model: chatgpt.model, ready: chatgpt.set, keyFrom: chatgpt.from },
     ],
   };
 }

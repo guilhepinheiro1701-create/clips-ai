@@ -97,7 +97,7 @@ fun NotifySettingsScreen() = Lit(Accent(28f)) {
                 )
                 if (!push) Text(
                     if (Push.state == Push.State.Broken) "O push do Google não respondeu neste celular. Confira se o Google Play Services está ativo e abra o app de novo."
-                    else "Para chegarem na hora, ligue o push do Google no site, em Ajustes › Avisos no celular.",
+                    else "Para chegarem na hora, ligue o push do Google em Ajustes › Avisos no celular.",
                     style = Type.Footnote, color = if (Push.state == Push.State.Broken) Ink.Warn else Ink.Tertiary,
                 )
                 if (!push && !unrestricted) GlassButton("Liberar em segundo plano", Modifier.fillMaxWidth(), icon = Icons.Alert) {

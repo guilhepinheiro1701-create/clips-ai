@@ -52,7 +52,7 @@ import kotlinx.serialization.Serializable
     val title: String = "", val description: String = "", val hook: String = "", val reason: String = "",
     val hashtags: List<String> = emptyList(), val thumbnailKey: String? = null, val favorite: Boolean = false,
     val errorMessage: String? = null, val createdAt: String = "", val score: Score? = null, val render: Render? = null,
-    val aspectRatio: String = "9:16",
+    val aspectRatio: String = "9:16", val thumbnailTime: Double? = null,
 ) {
     /** Changed after its last render: the finished file shows the clip as it was. */
     val stale get() = render?.file != null && status == "READY"
@@ -121,6 +121,7 @@ fun platformName(id: String) = when (id.lowercase()) {
 @Serializable data class ReviewPostBody(val platforms: List<String>, val scheduleAt: String? = null)
 @Serializable data class PostTarget(
     val accountId: String, val title: String, val caption: String, val hashtags: List<String>, val privacy: String? = null,
+    val options: Map<String, String>? = null,
 )
 @Serializable data class PostsBody(val clipId: String, val targets: List<PostTarget>, val scheduleAt: String? = null)
 @Serializable data class ActionBody(val action: String)

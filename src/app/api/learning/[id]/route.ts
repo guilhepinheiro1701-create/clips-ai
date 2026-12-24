@@ -4,7 +4,8 @@ import { prisma } from '@/lib/db';
 import { errors } from '@/lib/errors';
 import { json, parseBody, route } from '@/lib/api';
 import { toJson } from '@/lib/json';
-import { presetParamsSchema, readPresetParams } from '@/lib/preset-params';
+import { PRESET_CHOICE_WORDS, PRESET_PARAM_FIELDS, PRESET_PARAM_STARTS, presetParamsSchema, readPresetParams } from '@/lib/preset-params';
+import { factorWord } from '@/lib/words';
 import { NEURON_FACTORS, NEURON_MAX, NEURON_MIN, neuronsOf } from '@/services/learning';
 import { factorLabel, STREAM_SCORE_FACTORS } from '@/types';
 import { getStorage } from '@/storage';
@@ -37,10 +38,13 @@ function presetView(profile: Awaited<ReturnType<typeof owned>>) {
     kind: profile.kind,
     summary: profile.summary,
     params: readPresetParams(profile.params),
+    // For the phone, which draws the same controls without holding the ranges and words itself.
+    paramFields: PRESET_PARAM_FIELDS.map((f) => ({ ...f, start: PRESET_PARAM_STARTS[f.key], ...(f.kind === 'choice' ? { choices: f.choices.map((c) => ({ value: c, label: PRESET_CHOICE_WORDS[c] ?? c })) } : {}) })),
     updatedAt: profile.updatedAt,
     factors: NEURON_FACTORS.map((f) => ({
       key: f,
       label: factorLabel(f),
+      word: factorWord(f),
       stream: (STREAM_SCORE_FACTORS as readonly string[]).includes(f),
       value: neurons.values[f],
       learned: neurons.learned[f],

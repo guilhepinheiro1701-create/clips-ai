@@ -9,14 +9,7 @@ import { useState } from 'react';
 import { Panel, Segments, Status } from '@/components/glass';
 import { Slide, Toggle } from '@/components/glass/controls';
 import { api } from '@/lib/client/api';
-import { PRESET_PARAM_FIELDS, type PresetParams } from '@/lib/preset-params';
-
-/** What a field starts at when it stops following the project. */
-const STARTS: Required<PresetParams> = {
-  clipMinSec: 25, clipMaxSec: 60, maxClips: 8, minScore: 55, zoomStrength: 'normal', intensity: 'balanced', captions: true, headline: true,
-  longMinMin: 8, longMaxMin: 25, longPerActivity: 1, minActivityMin: 6, skipOpening: true, skipClosing: true, skipBreaks: true,
-};
-const CHOICES: Record<string, string> = { strict: 'Rigorosa', balanced: 'Equilibrada', broad: 'Ampla', off: 'Sem', subtle: 'Leve', normal: 'Normal', strong: 'Forte' };
+import { PRESET_CHOICE_WORDS, PRESET_PARAM_FIELDS, PRESET_PARAM_STARTS, type PresetParams } from '@/lib/preset-params';
 
 export function ParamsCard({ presetId, kind, params, onSaved }: { presetId: string; kind: string; params: PresetParams; onSaved: (params: PresetParams) => void }) {
   const [draft, setDraft] = useState<PresetParams>(params);
@@ -42,7 +35,7 @@ export function ParamsCard({ presetId, kind, params, onSaved }: { presetId: stri
           const on = value !== undefined;
           return (
             <div key={f.key} className="py-1.5">
-              <Toggle title={f.label} detail={f.hint} checked={on} onChange={(v) => void set(f.key, v ? STARTS[f.key] : undefined)} />
+              <Toggle title={f.label} detail={f.hint} checked={on} onChange={(v) => void set(f.key, v ? PRESET_PARAM_STARTS[f.key] : undefined)} />
               {on && f.kind === 'number' && (
                 <Slide className="pb-2 pt-1" label="Valor" value={value as number} min={f.min} max={f.max} step={f.step} format={(v) => `${v}${f.unit && ` ${f.unit}`}`} onChange={(v) => setDraft((d) => ({ ...d, [f.key]: v }))} onCommit={(v) => void set(f.key, v)} />
               )}
@@ -50,7 +43,7 @@ export function ParamsCard({ presetId, kind, params, onSaved }: { presetId: stri
                 <Segments small label={f.label} className="mb-2 mt-1" value={value ? 'yes' : 'no'} onChange={(v) => void set(f.key, v === 'yes')} options={[{ value: 'yes', label: 'Sim' }, { value: 'no', label: 'Não' }]} />
               )}
               {on && f.kind === 'choice' && (
-                <Segments small label={f.label} className="mb-2 mt-1" value={value as string} onChange={(v) => void set(f.key, v)} options={f.choices.map((c) => ({ value: c, label: CHOICES[c] ?? c }))} />
+                <Segments small label={f.label} className="mb-2 mt-1" value={value as string} onChange={(v) => void set(f.key, v)} options={f.choices.map((c) => ({ value: c, label: PRESET_CHOICE_WORDS[c] ?? c }))} />
               )}
             </div>
           );

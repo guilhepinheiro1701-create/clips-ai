@@ -326,8 +326,9 @@ fun Chart(points: List<ChartPoint>, label: (Double) -> String, modifier: Modifie
         }
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
             fun short(d: String) = runCatching { LocalDate.parse(d).format(ptBr("d MMM")) }.getOrDefault(d)
-            Text(short(points.first().date), style = Type.Caption, color = Ink.Tertiary)
-            Text("Hoje", style = Type.Caption, color = Ink.Secondary)
+            // Today can be either end: a forecast starts there, a history stops there.
+            Text(if (today == 0) "Hoje" else short(points.first().date), style = Type.Caption, color = Ink.Tertiary)
+            if (today in 1 until points.lastIndex) Text("Hoje", style = Type.Caption, color = Ink.Secondary)
             Text(short(points.last().date), style = Type.Caption, color = Ink.Tertiary)
         }
     }

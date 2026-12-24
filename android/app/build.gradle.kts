@@ -24,6 +24,9 @@ android {
         versionName = "1.12.0"
     }
 
+    // The very files the export burns captions with, so the phone's preview draws the same letters.
+    sourceSets["main"].assets.srcDir("../../public/fonts")
+
     testOptions.unitTests {
         isIncludeAndroidResources = true
         all {
@@ -33,7 +36,7 @@ android {
             if (!project.hasProperty("screens")) it.exclude("**/ScreensTest*")
             if (!project.hasProperty("screens")) { it.exclude("**/PagesTest*"); it.exclude("**/NotifierTest*"); it.exclude("**/DeckTest*"); it.exclude("**/WritingTest*") }
             // The app's calls against a running ClipForge (ServerTest): -Pserver=http://127.0.0.1:3000
-            if (project.hasProperty("server")) it.systemProperty("server", project.property("server")!!) else it.exclude("**/ServerTest*")
+            if (project.hasProperty("server")) it.systemProperty("server", project.property("server")!!) else { it.exclude("**/ServerTest*"); it.exclude("**/LivePagesTest*") }
             it.systemProperty("screens.dir", rootProject.file("build/screens").absolutePath)
             // Where Robolectric downloads its Android jars, when Maven Central is out of reach: -ProbolectricRepo=<url>
             project.findProperty("robolectricRepo")?.let { url -> it.systemProperty("robolectric.dependency.repo.url", url.toString()) }

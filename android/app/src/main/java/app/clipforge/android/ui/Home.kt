@@ -311,11 +311,12 @@ private fun ColumnScope.Settings() {
                 )
             }
         }
-        GlassButton("Conectar ou trocar contas", Modifier.fillMaxWidth(), icon = Icons.External) { sheets.hide(); sheets.goTo(studioRoute("/settings", "Configurações")) }
+        GlassButton("Conectar ou trocar contas", Modifier.fillMaxWidth(), icon = Icons.Send) { sheets.hide(); sheets.goTo("settings/social") }
     }
     Column(Modifier.fillMaxWidth().well().padding(horizontal = 18.dp, vertical = 8.dp)) {
         ActionRow(Icons.Bell, "Notificações", if (Notifier.prefs(LocalContext.current).on) "Ligadas. Como juntar, silêncio, redes" else "Desligadas") { sheets.hide(); sheets.goTo("notify-settings") }
-        ActionRow(Icons.Tools, "Todas as ferramentas", "Modelos, Brand Kit, aprendizado e configurações") { sheets.hide(); sheets.goTo("tools") }
+        ActionRow(Icons.Settings, "Ajustes do ClipForge", "Conta, redes, IA, Claude, push, cookies, servidor") { sheets.hide(); sheets.goTo("settings") }
+        ActionRow(Icons.Tools, "Todas as ferramentas", "Legendas, Brand Kit, aprendizado, postar") { sheets.hide(); sheets.goTo("tools") }
     }
     QuickNotesCard()
     UpdatesCard()

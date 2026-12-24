@@ -84,6 +84,8 @@ class Api(val base: HttpUrl) {
     suspend fun projectJob(id: String) = get<JobAnswer>("projects/$id/job").job
     suspend fun clip(id: String) = get<ClipAnswer>("clips/$id").clip
     suspend fun recentClips() = get<Page<Clip>>("clips?status=RENDERED&sort=recent&pageSize=12").items
+    suspend fun finishedClips() = get<Page<Clip>>("clips?status=RENDERED&sort=recent&pageSize=100").items
+    suspend fun plan() = get<app.clipforge.android.ui.Plan>("plan")
     suspend fun setFavorite(id: String, on: Boolean) = send<ClipAnswer, _>("PATCH", "clips/$id", FavoriteBody(on)).clip
 
     suspend fun review() = get<ReviewList>("review?status=open").items
@@ -220,6 +222,16 @@ class Api(val base: HttpUrl) {
     suspend fun viewxInterval(hours: Int) = send<VxStatus, _>("PATCH", "settings/viewx", VxIntervalBody(hours))
     suspend fun disconnectViewx() = send<VxStatus, Unit>("DELETE", "settings/viewx", null)
     suspend fun tiktokPrivacy(accountId: String) = get<CreatorAnswer>("social/accounts/$accountId/creator-info").creator.privacyOptions
+
+    // --- Everything else ------------------------------------------------------
+    // The editing pages work on whole answers (data/Loose.kt): a field this app does not know must survive a save.
+
+    suspend fun read(path: String): JsonObject = get(path)
+    suspend fun change(method: String, path: String, body: JsonObject? = null): JsonObject = send(method, path, body)
+    /** Many minutes may pass before the server answers (a whole video read again, frames drawn). */
+    suspend fun slowly(method: String, path: String, body: JsonObject? = null): JsonObject =
+        json.decodeFromString(long(request(path).method(method, if (method == "GET") null else (body?.toString() ?: "").toRequestBody(JSON)).build()))
+    suspend fun sendFile(path: String, file: Picked, body: RequestBody): JsonObject = json.decodeFromString(long(raw(path, file, body)))
 
     private suspend inline fun <reified T> get(path: String): T = json.decodeFromString(call(request(path).build()))
 

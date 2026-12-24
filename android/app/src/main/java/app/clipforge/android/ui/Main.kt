@@ -140,6 +140,15 @@ fun Main(backdrop: HazeState) {
                                     nav.openTab(Tab.Lumi)
                                 }
                             }
+                            screen("post?clip={clip}&when={when}") { PostScreen(it.arguments?.getString("clip"), it.arguments?.getString("when"), overview) }
+                            screen("plan") { Lit(Tab.Calendar.accent) { CalendarScreen(overview, "campaigns") } }
+                            screen("covers") { CoversScreen() }
+                            screen("styles") { StylesScreen() }
+                            screen("brand") { BrandScreen() }
+                            screen("learning") { LearningScreen() }
+                            screen("learning/{id}") { PresetScreen(it.arguments?.getString("id").orEmpty()) }
+                            screen("settings") { SettingsScreen(overview) }
+                            screen("settings/{part}") { SettingsPart(it.arguments?.getString("part").orEmpty()) }
                             screen("tools") { ToolsScreen() }
                             screen("studio?path={path}&title={title}") { StudioScreen(it.arguments?.getString("path") ?: "/", it.arguments?.getString("title").orEmpty()) }
                         }

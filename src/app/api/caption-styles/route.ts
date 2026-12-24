@@ -3,7 +3,8 @@ import { json, parseBody, route } from '@/lib/api';
 import { captionStyleSchema } from '@/lib/validation';
 import { toJson } from '@/lib/json';
 import { ensureSystemCaptionStyles } from '@/services/onboarding';
-import { CAPTION_PRESETS } from '@/lib/captions/presets';
+import { CAPTION_FONTS, CAPTION_PRESETS } from '@/lib/captions/presets';
+import { presetNote } from '@/lib/words';
 
 export const runtime = 'nodejs';
 
@@ -21,8 +22,10 @@ export const GET = route(async ({ user }) => {
       key: p.key,
       name: p.name,
       description: p.description,
+      note: presetNote(p),
       config: p.config,
     })),
+    fonts: CAPTION_FONTS.map((f) => ({ value: f.value, label: f.label, emRatio: f.emRatio, bundled: f.bundled })),
   });
 });
 

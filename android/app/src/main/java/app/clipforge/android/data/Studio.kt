@@ -45,7 +45,17 @@ fun routeFor(href: String): String {
         "clips" -> id?.let { "clip/$it" }
         "projects" -> if (id == null) "projects" else if (id == "new") "new" else "project/$id"
         "review" -> "review"
-        "post" -> "calendar"
+        "post" -> "post"
+        "plano" -> "plan"
+        "calendar" -> "calendar"
+        "analytics", "metrics" -> "metrics"
+        "viewx" -> "ranking"
+        "thumbnails" -> "covers"
+        "templates" -> "styles"
+        "brand-kit" -> "brand"
+        "learning" -> "learning"
+        "library" -> "library"
+        "settings" -> href.substringAfter('#', "").let { if (it.isEmpty()) "settings" else if (it == "modes") "modes" else "settings/$it" }
         "lumi" -> "lumi?chat=" + (Regex("[?&]chat=([a-z0-9]+)").find(href)?.groupValues?.get(1) ?: "")
         "favorites" -> "clips?favorites=true"
         "dashboard", "" -> "home"

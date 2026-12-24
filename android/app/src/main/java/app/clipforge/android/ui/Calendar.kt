@@ -23,21 +23,36 @@ import java.time.YearMonth
 import java.time.ZoneId
 
 @Composable
-fun CalendarScreen(o: Overview) {
+fun CalendarScreen(o: Overview, start: String = "calendar") {
     val app = LocalApp.current
     val nav = LocalNav.current
     var day by remember { mutableStateOf(LocalDate.now()) }
     var month by remember { mutableStateOf(YearMonth.now()) }
+    val api = LocalApi.current
+    var part by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(start) }
+    var plan by remember { mutableStateOf(PlanMemory.last) }
+    var planProblem by remember { mutableStateOf<String?>(null) }
+    suspend fun loadPlan() { app.attempt({ planProblem = it }) { plan = api.plan().also { PlanMemory.last = it }; planProblem = null } }
+    LaunchedEffect(o.posts) { loadPlan() }
     val days = remember(o.posts) { o.posts.orEmpty().byDay(ZoneId.systemDefault()) }
     Column(
         Modifier.fillMaxSize().fadeTop(statusBarHeight()).verticalScroll(rememberScrollState()).padding(screenPadding()), Arrangement.spacedBy(12.dp),
     ) {
         LargeTitle("Agenda") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundButton(Icons.Plus, "Postar um clipe") { nav.navigate("post") { launchSingleTop = true } }
             RoundButton(Icons.FastForward, "Modos de postagem") { nav.navigate("modes") { launchSingleTop = true } }
-            if (day != LocalDate.now() || month != YearMonth.now()) Text(
+            if (part == "calendar" && (day != LocalDate.now() || month != YearMonth.now())) Text(
                 "Hoje",
                 Modifier.pressable { day = LocalDate.now(); month = YearMonth.now() }.glass(Shapes.Pill).padding(horizontal = 18.dp, vertical = 13.dp), style = Type.Subhead,
             )
+            }
+        }
+        Segments(listOf("calendar" to "Calendário", "campaigns" to "Campanhas", "goals" to "Projeção"), part) { part = it }
+        if (part != "calendar") {
+            val p = plan
+            if (p == null) Loading(planProblem) { app.act { loadPlan() } } else if (part == "campaigns") PlanCampaigns(p) else PlanGoals(p)
+            return@Column
         }
         if (o.posts == null) { Loading(o.problem) { app.act { app.refresh() } }; return@Column }
         val theMonth = @Composable { Column(Modifier.glass().padding(if (isWide()) 8.dp else 12.dp)) {
@@ -51,6 +66,7 @@ fun CalendarScreen(o: Overview) {
                 SectionTitle(when (shown) { LocalDate.now() -> "Hoje"; LocalDate.now().plusDays(1) -> "Amanhã"; else -> shown.format(ptBr("EEEE, d 'de' MMMM")) })
                 if (posts.isEmpty()) Text("Nenhum post neste dia.", Modifier.padding(horizontal = 20.dp), color = Ink.Tertiary)
                 else Column(Modifier.fillMaxWidth().glass().padding(vertical = 8.dp, horizontal = 18.dp)) { posts.forEach { PostRow(it) } }
+                plan?.let { PlanDayPanels(it, shown) }
             }
         } }
         // Side by side when there is width for both: the month stays in view while the days go by.
@@ -99,12 +115,14 @@ private fun ColumnScope.PostSheet(snapshot: Post) {
     post.url?.takeIf { it.startsWith("https://") }?.let { url ->
         GlassButton("Abrir no ${platformName(post.platform)}", Modifier.fillMaxWidth(), Look.Solid, Icons.External) { runCatching { links.openUri(url) } }
     }
-    if (post.kind == PostKind.Failed) GlassButton("Tentar de novo", Modifier.fillMaxWidth(), Look.Solid, Icons.Retry) {
-        sheets.confirm("Postar agora?", "Tentar de novo posta no ${platformName(post.platform)} na hora, não no horário antigo.", "Postar agora") {
+    // The site lets a cancelled post go back in the queue the same way.
+    val again = post.kind == PostKind.Failed || post.kind == PostKind.Cancelled
+    if (again) GlassButton(if (post.kind == PostKind.Failed) "Tentar de novo" else "Postar agora", Modifier.fillMaxWidth(), Look.Solid, Icons.Retry) {
+        sheets.confirm("Postar agora?", "Ele sai no ${platformName(post.platform)} na hora, não no horário antigo.", "Postar agora") {
             app.act("Postando de novo") { api.changePost(post.id, "retry") }
         }
     }
-    if (post.kind == PostKind.Failed) GlassButton("Tentar em outro horário", Modifier.fillMaxWidth(), icon = Icons.Clock) {
+    if (again) GlassButton("Agendar em outro horário", Modifier.fillMaxWidth(), icon = Icons.Clock) {
         sheets.pickTime("Quando postar?", "Agendar") { at -> app.act("Agendado de novo") { api.retryPost(post.id, at.toString()) } }
     }
     post.clipId?.let { clip -> GlassButton("Ver o clipe", Modifier.fillMaxWidth(), icon = Icons.Film) { sheets.hide(); sheets.goTo("clip/$clip") } }

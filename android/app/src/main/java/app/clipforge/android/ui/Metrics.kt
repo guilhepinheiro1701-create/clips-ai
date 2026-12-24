@@ -58,6 +58,7 @@ fun MetricsScreen() {
     var m by remember { mutableStateOf(MetricsMemory.last) }
     var problem by remember { mutableStateOf<String?>(null) }
     var channel by rememberSaveable { mutableStateOf<String?>(null) }
+    var side by rememberSaveable { mutableStateOf("views") }
     LaunchedEffect(api) { if (m == null) Store.read(context, api.base.toString(), "metrics", Metrics.serializer())?.let { if (m == null) m = it } }
 
     suspend fun load() {
@@ -74,10 +75,12 @@ fun MetricsScreen() {
         val window: @Composable (Modifier) -> Unit = { Segments(Windows, days, it) { d -> days = d; prefs.edit { putInt("days", d) } } }
         LargeTitle("Métricas") {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (isWide()) window(Modifier.width(320.dp))
+                if (isWide() && side == "views") window(Modifier.width(320.dp))
                 RoundButton(Icons.Retry, "Atualizar") { app.act { load() } }
             }
         }
+        Segments(listOf("views" to "Visualizações", "made" to "Produção"), side) { side = it }
+        if (side == "made") { Production(); return@Column }
         if (!isWide()) window(Modifier)
         val r = m
         if (r == null) { Loading(problem) { app.act { load() } }; return@Column }

@@ -37,7 +37,7 @@ export const CAMPAIGNS: PlanCampaign[] = [
     hashtag: '#lumo',
     mentions: ['@eulumoo'],
     status: 'active',
-    note: 'Começou hoje. O líder tem 925 views: o 1º lugar está aberto.',
+    note: 'No começo o líder tinha só 925 views: vale disputar o 1º lugar.',
     leaders: [
       { handle: '@Tavinzx7', views: 925, posts: 3 },
       { handle: '@wiliand', views: 260, posts: 1 },

@@ -42,7 +42,7 @@ private val Groups by lazy {
         ToolGroup("Criar", listOf(
             Tool(Icons.Plus, "Novo projeto", "Link, live ou arquivo do celular", "new"),
             Tool(Icons.Inbox, "Biblioteca", "Vídeos, fotos e áudios para usar nos clipes", "library"),
-            web(Icons.Image, "Thumbnails", "A capa de cada clipe", "/thumbnails"),
+            Tool(Icons.Image, "Capas", "O melhor quadro de cada clipe", "covers"),
         )),
         ToolGroup("Organizar", listOf(
             Tool(Icons.Projects, "Projetos", "Todos os vídeos e seus clipes", "projects"),
@@ -52,18 +52,18 @@ private val Groups by lazy {
         ToolGroup("Postar e crescer", listOf(
             Tool(Icons.Calendar, "Agenda", "O que saiu e o que vai sair", "calendar"),
             Tool(Icons.FastForward, "Modos de postagem", "Manual, Regrado ou Sem leis", "modes"),
-            web(Icons.Send, "Postar", "Escrever e agendar com sugestões", "/post"),
-            web(Icons.Trend, "Plano", "Campeonatos, cotas e metas de views", "/plano"),
-            web(Icons.Chart, "Analytics", "Uso do ClipForge e resultados", "/analytics"),
+            Tool(Icons.Send, "Postar", "Escrever e agendar com sugestões", "post"),
+            Tool(Icons.Trend, "Plano", "Campeonatos, cotas e metas de views", "plan"),
+            Tool(Icons.Chart, "Métricas e produção", "Views, melhores vídeos e o que o ClipForge fez", "metrics"),
         )),
         ToolGroup("Estilo e IA", listOf(
-            web(Icons.Note, "Modelos de legenda", "Fontes, cores e animação", "/templates"),
-            web(Icons.Wand, "Brand Kit", "Logo, cores e marca d'água", "/brand-kit"),
-            web(Icons.Cpu, "Aprendizado", "Ensine a IA com exemplos", "/learning"),
+            Tool(Icons.Note, "Legendas", "Modelos, fontes, cores e animação", "styles"),
+            Tool(Icons.Wand, "Brand Kit", "Logo, cores e marca d'água", "brand"),
+            Tool(Icons.Cpu, "Aprendizado", "Ensine a IA com exemplos", "learning"),
         )),
         ToolGroup("Ajustes", listOf(
             Tool(Icons.Bell, "Notificações", "O que avisar, como juntar, silêncio", "notify-settings"),
-            web(Icons.Settings, "Configurações do ClipForge", "Contas, IA, cookies do YouTube, conector", "/settings"),
+            Tool(Icons.Settings, "Ajustes do ClipForge", "Contas, IA, Claude, cookies do YouTube, servidor", "settings"),
         )),
     )
 }

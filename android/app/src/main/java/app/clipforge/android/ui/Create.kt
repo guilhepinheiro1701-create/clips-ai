@@ -28,7 +28,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
-private val Languages = listOf("auto" to "Detectar", "pt" to "Português", "en" to "Inglês", "es" to "Espanhol", "fr" to "Francês", "de" to "Alemão", "it" to "Italiano", "ja" to "Japonês", "ko" to "Coreano", "zh" to "Chinês", "hi" to "Hindi", "nl" to "Holandês")
 private val Focus = listOf("auto" to "Automático", "podcast" to "Podcast", "gameplay" to "Gameplay", "vlog" to "Vlog", "interview" to "Entrevista", "education" to "Educação", "motivation" to "Motivação", "entertainment" to "Entretenimento", "product" to "Produto")
 
 @Composable

@@ -73,6 +73,13 @@ export const PRESET_PARAM_FIELDS: Array<
   { key: 'skipBreaks', group: 'long', label: 'Pular intervalos', hint: 'Telas de “já volto” e pausas em silêncio.', kind: 'boolean' },
 ];
 
+/** What a field starts at when it stops following the project. */
+export const PRESET_PARAM_STARTS: Required<PresetParams> = {
+  clipMinSec: 25, clipMaxSec: 60, maxClips: 8, minScore: 55, zoomStrength: 'normal', intensity: 'balanced', captions: true, headline: true,
+  longMinMin: 8, longMaxMin: 25, longPerActivity: 1, minActivityMin: 6, skipOpening: true, skipClosing: true, skipBreaks: true,
+};
+export const PRESET_CHOICE_WORDS: Record<string, string> = { strict: 'Rigorosa', balanced: 'Equilibrada', broad: 'Ampla', off: 'Sem', subtle: 'Leve', normal: 'Normal', strong: 'Forte' };
+
 /** Read stored parameters, dropping anything out of range rather than failing a run. */
 export function readPresetParams(raw: unknown): PresetParams {
   if (!raw || typeof raw !== 'object') return {};

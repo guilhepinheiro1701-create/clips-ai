@@ -13,8 +13,13 @@ async function requireKit(id: string, userId: string) {
 }
 
 export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
-  await requireKit(params.id, user.id);
+  const before = await requireKit(params.id, user.id);
   const body = await parseBody(req, brandKitSchema.partial());
+
+  // One kit is always the default: it stops being so when another takes over, not on its own.
+  if (before.isDefault && body.isDefault === false) delete body.isDefault;
+  if (body.captionStyleId && !(await prisma.captionStyle.findFirst({ where: { id: body.captionStyleId, OR: [{ userId: user.id }, { isSystem: true }] }, select: { id: true } })))
+    throw errors.notFound('Caption style');
 
   const kit = await prisma.$transaction(async (tx) => {
     if (body.isDefault) {

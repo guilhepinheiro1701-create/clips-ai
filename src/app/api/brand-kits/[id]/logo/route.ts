@@ -49,16 +49,14 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
     throw new AppError('invalid_format', 'Upload a PNG, JPEG or WebP image.');
   }
 
+  // A new name every time: files are cached for good, so the old picture would stay on screen.
   const storage = getStorage();
-  const key = storageKeys.brandAsset(user.id, `logo-${kit.id}.${sniffed.ext}`);
-
-  // Replacing a logo of a different type would otherwise leave the old file.
-  if (kit.logoKey && kit.logoKey !== key) {
-    await storage.delete(kit.logoKey).catch(() => {});
-  }
+  const key = storageKeys.brandAsset(user.id, `logo-${kit.id}-${Date.now()}.${sniffed.ext}`);
 
   await storage.putBuffer(key, buffer, sniffed.type);
   const updated = await prisma.brandKit.update({ where: { id: kit.id }, data: { logoKey: key } });
+  // The old file goes only once the new one is in place.
+  if (kit.logoKey) await storage.delete(kit.logoKey).catch(() => {});
   const url = (await storage.getSignedUrl(key, 3600)).url;
 
   return json({ brandKit: updated, url });
