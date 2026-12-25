@@ -63,7 +63,11 @@ export async function facebookPost(videoId: string, pageId: string, tokens: Toke
 export async function like(p: Platform, tokens: Tokens, videoId: string, accountExternalId: string): Promise<void> {
   if (p === 'youtube') {
     const q = new URLSearchParams({ id: videoId, rating: 'like' });
-    await request(`https://www.googleapis.com/youtube/v3/videos/rate?${q}`, { method: 'POST', headers: { authorization: `Bearer ${tokens.accessToken}` } });
+    const headers = { authorization: `Bearer ${tokens.accessToken}` };
+    await request(`https://www.googleapis.com/youtube/v3/videos/rate?${q}`, { method: 'POST', headers });
+    // YouTube says yes to every like and drops some: ask the account what it kept.
+    const kept = await request<{ items?: Array<{ rating?: string }> }>(`https://www.googleapis.com/youtube/v3/videos/getRating?id=${encodeURIComponent(videoId)}`, { headers }).then((r) => r.data?.items?.[0]?.rating, () => undefined);
+    if (kept && kept !== 'like') throw new Error('YouTube accepted the like and did not keep it.');
   } else if (p === 'instagram') {
     await request(`https://graph.facebook.com/v26.0/${accountExternalId}/likes`, { form: { media_id: videoId, access_token: tokens.accessToken } });
   } else if (p === 'facebook') {

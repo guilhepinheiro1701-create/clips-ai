@@ -1290,3 +1290,8 @@ measurements; this is what an agent needs on top of it.
       everyday ones; `rivalBrief` asks for a weight of 20.
     - The YouTube channel's low median is real, not a bug: most Shorts posted
       since 2026-12-16 have under 10 views, against over 400 the week before.
+    - YouTube likes: `videos.rate` answers 204 even for likes it drops, so
+      `like()` asks `videos.getRating` before calling one done. Read live on
+      2026-12-25: 4 accounts reported as liked, public count 1 (0 on one
+      video). YouTube leaves the extra accounts out; do not try to get around
+      that (artificial engagement).

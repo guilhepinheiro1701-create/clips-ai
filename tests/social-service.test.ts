@@ -344,14 +344,14 @@ describe('liking our own posts', () => {
     later(3);
     await tick();
     await tick();
-    expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like']);
+    expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like', 'https://www.googleapis.com/youtube/v3/videos/getRating?id=v1']);
     vi.useRealTimers();
     await switchFan(USER, 'youtube', 'UC-third', true);
     // Switched on after the post went out: it only likes what comes next.
     Object.assign(db.tables.socialPost![0]!, { publishedAt: new Date(Date.now() + 1000) });
     later(3);
     await tick();
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(4);
     expect(db.tables.socialPost![0]!.options).toMatchObject({ auto: true, fans: { 'UC-other': { done: true, tries: 1 }, 'UC-third': { done: true, tries: 1 } } });
     expect(db.tables.socialPost![0]!.options).not.toHaveProperty('like');
     vi.useRealTimers();
@@ -391,7 +391,7 @@ describe('liking our own posts', () => {
     let calls = stubFetch(() => ({}));
     later(3);
     expect(await tryLike(USER, 'youtube')).toMatchObject({ done: true, error: null });
-    expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like']);
+    expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like', 'https://www.googleapis.com/youtube/v3/videos/getRating?id=v1']);
     await expect(tryLike(USER, 'youtube', 'nobody')).rejects.toThrow();
     await saveConfig('facebook', { clientId: 'k', clientSecret: 's' });
     db.tables.socialAccount!.push({ id: 'fb', userId: USER, platform: 'facebook', externalId: 'page1', name: 'P', handle: null, tokens: sealKey(JSON.stringify({ accessToken: 'a' })), createdAt: new Date() });
@@ -413,8 +413,17 @@ describe('liking our own posts', () => {
     later(3);
     await tick();
     await tick();
-    expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like']);
+    expect(calls).toEqual(['https://www.googleapis.com/youtube/v3/videos/rate?id=v1&rating=like', 'https://www.googleapis.com/youtube/v3/videos/getRating?id=v1']);
     expect(db.tables.socialPost![0]!.options).toMatchObject({ auto: true, like: { done: true, tries: 1 } });
+  });
+
+  it('does not call a like done when YouTube did not keep it', async () => {
+    await setup();
+    await setLike(USER, 'youtube', true);
+    stubFetch((url) => (url.includes('getRating') ? { json: { items: [{ rating: 'none' }] } } : {}));
+    later(3);
+    await tick();
+    expect(db.tables.socialPost![0]!.options).toMatchObject({ like: { done: false, tries: 1, error: expect.stringContaining('did not keep it') } });
   });
 
   it('leaves the post published when the like is refused, and does not insist', async () => {

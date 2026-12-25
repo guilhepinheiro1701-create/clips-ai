@@ -247,6 +247,7 @@ const SAME: Record<string, string> = {
   'A clip from this project is still rendering. Cancel it before deleting.': 'Um clipe deste projeto ainda está renderizando. Cancele antes de apagar.',
   'This upload link is invalid or has expired. Ask for a new one.': 'Este link de envio é inválido ou venceu. Peça outro.',
   'Only a post that has not started can be changed.': 'Só dá para mudar um post que ainda não começou a sair.',
+  'YouTube accepted the like and did not keep it.': 'O YouTube aceitou a curtida e não guardou.',
   'That time has already passed.': 'Esse horário já passou.',
   'The form has no file.': 'O formulário veio sem arquivo.',
   'That URL does not serve a recognised video container.': 'Esse link não entrega um vídeo reconhecido.',

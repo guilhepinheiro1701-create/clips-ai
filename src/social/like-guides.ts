@@ -49,6 +49,7 @@ export const LIKE_GUIDES: Partial<Record<Platform, LikeGuide>> = {
       },
     ],
     trouble: [
+      { when: 'O vídeo mostra menos curtidas do que contas ligadas', do: 'O YouTube decide quais curtidas entram no número público. Várias contas da mesma pessoa curtindo os mesmos vídeos costumam ficar de fora, e insistir pode contar como engajamento falso. Deixe só a conta que posta.' },
       { when: 'O Google diz “acesso bloqueado” ou “acesso negado”', do: 'Seu app está em modo de teste. No Google Cloud, abra Google Auth Platform › Público-alvo e toque em Publicar app, ou adicione o e-mail da outra conta em Usuários de teste.' },
       { when: 'Parou de curtir depois de 7 dias', do: 'É o limite do modo de teste. Publique o app em Google Auth Platform › Público-alvo e conecte a conta de novo.' },
       { when: 'Diz que essa é a conta que posta', do: 'O Google entrou com a conta de sempre. Adicione de novo e escolha a outra na lista.' },
