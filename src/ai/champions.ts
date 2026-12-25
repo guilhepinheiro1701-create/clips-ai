@@ -32,6 +32,14 @@ export const CHAMPION_TITLES = `The titles that win are headlines about a person
 - for a joke among friends, how a friend would send it: "POV: seu amigo quer resolver a prova na régua"
 Use a name only when the transcript or the context gives it; otherwise say who it is ("o streamer", "o convidado").`;
 
+/** For the prompts that write the text of a post. */
+export const CHAMPION_POSTS = `HOW THE MOST VIEWED POSTS ARE WRITTEN (53 clips of 1 to 41 million views):
+- Like a friend sending the video, not like an announcer: "Paquetá mandou a real!", "Quem é mais forte? 🤔", "ai se quebra o amigo kkkk", "Ninguém acreditou na força dela...". Sentence case, one word in capitals at most, one emoji at the end at most (😂 😱 🔥 🤔 😢).
+- One person or one event, said by name, and the payoff held back. A question people argue about works as well as a statement.
+- The description is ONE short line, 2 to 12 words. Never a summary of the clip, never "neste vídeo", never "topics".
+- Hashtags: 2 to 5, all about THIS clip: the campaign's tag first, then the names of the people and the thing talked about (#neymar #paqueta, #lula #politica, #padrefabiomarinho). No English filler (#clips #tips #entertainment #success) and at most one feed tag (#fyp or #viral).
+These are shapes, for the form only: never reuse their names, facts or sentences.`;
+
 /** The same, for whoever edits: Claude through the MCP server. */
 export const CHAMPION_EDIT = `THE STYLE THAT WINS (most viewed clips of the owner's seven Viewx campaigns, watched on 2026-12-24)
 In common, whatever the subject:
@@ -41,6 +49,13 @@ In common, whatever the subject:
 - The picture shows what is being talked about. About two in three use two panels: the person above, the subject below (the plays, the video they react to, the proof), title on the seam in white capitals on a red tag.
 - Little decoration: hard cuts, real voices and real laughter, no transitions, almost no effects, and often no music (the clip with 10.9 million views in Podcast 3 Irmãos has none): a bed is felt, never heard over the voice. The one effect that earned its place sat on the punchline (black and white plus a sax).
 - It ends dry on the peak: the last strong line or the laughter, no goodbye. It loops well.
+Post text, per network (campaign tag and @ are always kept):
+- YouTube: title of 3 to 12 words in a friend's voice, then 1 to 3 hashtags IN the title, the campaign's first ("Paquetá mandou a real! #campanha #neymar #paqueta"). Description empty or one line.
+- TikTok: the same line as caption, 3 to 5 hashtags about the subject. For a long explanation (60 s and more) one or two sentences more, and who is speaking.
+- Instagram and Facebook: caption of 2 to 8 words, sometimes a question, 1 to 5 hashtags at the end.
+- submit_for_review puts the tags in this order and into the YouTube title for you; write good names, not generic tags.
+Pictures: show the very person, place or thing being named, at the moment it is named; two shots of the right thing beat ten of stock. Stock footage of an anonymous church, city, laptop or crowd is what makes a clip look generic: leave the speaker's face full screen instead. Order of choice: footage of the same event or person, a real photo of them, the document, message or headline being discussed (its text readable), a simple card with the number or the name. For photos with a free licence use Wikimedia Commons or a public archive, read the licence on the file's own page and put the author in the caption (a 2.3 million view clip of Podcast 3 Irmãos does this).
+Music: of the 18 most viewed Reels, 15 carry the clip's own audio (which may hold a bed already mixed in) and two a famous phonk or funk beat. set_music {mood:"beat"} gives trap and rap beats; for a famous phonk the owner adds it inside the app when posting.
 By campaign:
 - Cris Guedes, Canal Tri, Luquet4 (football talk): layout react, plays of the very player named, 13 to 50 s. Title: name + strong verb + what set it off, or a comparison that splits fans ("NEYMAR FOI MELHOR QUE O RONALDINHO NA SELEÇÃO" drew over a thousand comments). No captions needed when title and voice are clear. Cris Guedes requires kick.com/crisguedes written on the video.
 - Luquet4 (jokes): one panel, white bar on top with the joke's title, about 15 s, stop on the laugh.

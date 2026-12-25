@@ -109,32 +109,34 @@ export function pickHeadlineSentence(text: string): string {
   return best.trim();
 }
 
+/** Closes a list that is short of subjects. In Portuguese: that is what the clips are in, and what the top posts use. */
 const FOCUS_TAGS: Record<ContentFocus, string[]> = {
-  auto: ['shorts', 'viral', 'clips'],
-  education: ['learning', 'education', 'howto', 'tips'],
-  entertainment: ['funny', 'entertainment', 'viral', 'fyp'],
-  interview: ['interview', 'conversation', 'insights'],
-  podcast: ['podcast', 'podcastclips', 'talkshow'],
-  motivation: ['motivation', 'mindset', 'success', 'discipline'],
-  product: ['product', 'startup', 'business', 'saas'],
-  gameplay: ['gaming', 'gameplay', 'gamer', 'clutch'],
-  vlog: ['vlog', 'dayinmylife', 'behindthescenes'],
+  auto: ['cortes'],
+  education: ['curiosidades'],
+  entertainment: ['humor'],
+  interview: ['entrevista', 'cortes'],
+  podcast: ['podcast', 'cortes'],
+  motivation: ['mentalidade', 'motivacao'],
+  product: ['negocios', 'empreendedorismo'],
+  gameplay: ['gameplay', 'games'],
+  vlog: ['vlog'],
 };
 
-export function generateHashtags(text: string, focus: ContentFocus = 'auto', limit = 6): string[] {
-  const keywords = extractKeywords(text, 10)
-    .filter((k) => k.length >= 4 && k.length <= 16)
-    .map((k) => k.replace(/[^a-z0-9]/g, ''))
-    .filter(Boolean);
+/** Names said in the middle of a sentence ("Neymar", "Padre Fábio"), the ones said most first. */
+function namesIn(text: string): string[] {
+  const found = new Map<string, number>();
+  for (const m of text.matchAll(/(?<=[\p{Ll},;]\s)\p{Lu}\p{Ll}{2,}(?:\s\p{Lu}\p{Ll}{2,}){0,2}/gu)) found.set(m[0], (found.get(m[0]) ?? 0) + 1);
+  return [...found].sort((a, b) => b[1] - a[1]).map(([name]) => name);
+}
 
+/** Who the clip names, then what it talks about, then its genre. */
+export function generateHashtags(text: string, focus: ContentFocus = 'auto', limit = 5): string[] {
   const base = FOCUS_TAGS[focus] ?? FOCUS_TAGS.auto;
-  const tags: string[] = [];
-  for (const k of [...keywords, ...base]) {
-    const tag = `#${k}`;
-    if (!tags.includes(tag)) tags.push(tag);
-    if (tags.length >= limit) break;
-  }
-  return tags;
+  const flat = (k: string) => k.toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  const names = namesIn(text).map(flat).filter((k) => k.length >= 4 && k.length <= 24).slice(0, 3);
+  const keywords = extractKeywords(text, 10).map(flat).filter((k) => k.length >= 4 && k.length <= 16);
+  const own = [...new Set([...names, ...keywords.filter((k) => !names.some((n) => n.includes(k)))])].filter((k) => !base.includes(k));
+  return [...own.slice(0, Math.max(1, limit - base.length)), ...base].slice(0, limit).map((k) => `#${k}`);
 }
 
 export function generateTitle(text: string, focus: ContentFocus = 'auto'): string {
@@ -165,12 +167,11 @@ export function generateHook(text: string): string {
   return truncateWords(opener.trim(), 16);
 }
 
-export function generateDescription(text: string, keywords: string[]): string {
+/** One short line: the top posts never summarise the clip. */
+export function generateDescription(text: string): string {
   const sentences = sentenceSplit(text);
-  const body = sentences.slice(0, 2).join(' ').trim() || truncateWords(text, 30);
-  const topic = keywords.slice(0, 3).join(', ');
-  const summary = truncateWords(body, 34);
-  return topic ? `${summary}\n\nTopics: ${topic}` : summary;
+  const line = sentences.find((x) => x.includes('?') && tokenize(x).length <= 14) ?? sentences.find((x) => tokenize(x).length >= 3) ?? text;
+  return truncateWords(line.trim(), 14);
 }
 
 /** Explain, in one sentence, why this window was picked. */
@@ -202,7 +203,7 @@ export function generateMetadata(
   const keywords = extractKeywords(text, 8, documentFreq, totalDocs);
   return {
     title: generateTitle(text, focus),
-    description: generateDescription(text, keywords),
+    description: generateDescription(text),
     hook: generateHook(text),
     hashtags: generateHashtags(text, focus),
     keywords,

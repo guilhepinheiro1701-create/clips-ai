@@ -21,6 +21,7 @@ import { ACTIVE, createPosts, listPosts, type PostDto, type PostTarget } from '.
 import { PLATFORMS, type Platform } from './types';
 import { lightCopyOf } from '@/services/review-copy';
 import { TIKTOK_PUBLIC } from '@/lib/autopost';
+import { winningPost } from '@/lib/post-style';
 
 export interface PlatformText {
   title: string;
@@ -169,11 +170,18 @@ export async function getReview(userId: string, id: string) {
 }
 
 /** Put a clip up for review (or update its proposal): the owner's turn again. */
+/** Proposed texts in the pattern of the most viewed posts (lib/post-style.ts). */
+function inPattern(texts: ReviewTexts | undefined, projectName: string): ReviewTexts | undefined {
+  if (!texts) return undefined;
+  const campaign = campaignOf(projectName);
+  return Object.fromEntries(PLATFORMS.flatMap((p) => { const t = cleanText(texts[p]); return t ? [[p, winningPost(p, t, campaign)]] : []; }));
+}
+
 export async function submitForReview(userId: string, input: { clipId: string; texts?: ReviewTexts; message?: string | null }) {
-  const clip = await prisma.clip.findFirst({ where: { id: input.clipId, project: { userId } }, select: { id: true, title: true, thumbnailKey: true } });
+  const clip = await prisma.clip.findFirst({ where: { id: input.clipId, project: { userId } }, select: { id: true, title: true, thumbnailKey: true, project: { select: { name: true } } } });
   if (!clip) throw errors.notFound('Clip');
   const existing = await prisma.reviewItem.findUnique({ where: { clipId: clip.id } });
-  const texts = mergeTexts((existing?.texts as ReviewTexts | null) ?? null, input.texts) as object;
+  const texts = mergeTexts((existing?.texts as ReviewTexts | null) ?? null, inPattern(input.texts, clip.project.name)) as object;
   const row = existing
     ? await prisma.reviewItem.update({ where: { id: existing.id }, data: { texts, status: 'pending', ...(input.message !== undefined ? { message: input.message } : {}) } })
     : await prisma.reviewItem.create({ data: { userId, clipId: clip.id, texts, message: input.message ?? null } });
@@ -285,9 +293,7 @@ export async function postFromReview(userId: string, id: string, input: { platfo
     const t = texts[p] ?? (p === 'facebook' ? texts.instagram : undefined);
     return {
       accountId: account.id,
-      title: t?.title || row.clip.title,
-      caption: t?.caption ?? row.clip.description ?? '',
-      hashtags: t?.hashtags ?? row.clip.hashtags,
+      ...(t ? { title: t.title || row.clip.title, caption: t.caption, hashtags: t.hashtags } : winningPost(p, { title: row.clip.title, caption: row.clip.description ?? '', hashtags: row.clip.hashtags }, campaignOf(row.clip.project.name))),
       privacy: p === 'instagram' || p === 'facebook' ? null : (t?.privacy ?? (p === 'youtube' ? 'public' : TIKTOK_PUBLIC)),
       options: p === 'youtube' && t?.categoryId ? { categoryId: t.categoryId } : {},
     };

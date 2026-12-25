@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.28.0"
+version: "1.29.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,7 +40,14 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.28.0 (app 1.21.0): mude o texto e o horário de um post agendado,
+  Novo na 1.29.0 (app 1.22.0): títulos, legendas e hashtags no padrão dos
+  cortes mais vistos da Viewx: frase curta de amigo, hashtag da campanha
+  primeiro e os nomes de quem aparece, com hashtags no título do YouTube. As
+  músicas ganharam 37 batidas de trap e rap livres para usar, agora as
+  preferidas da escolha automática. Elas baixam sozinhas depois da atualização.
+
+
+  Também nesta versão: mude o texto e o horário de um post agendado,
   no site, no app e pelo Claude. O painel Liberar métricas agora mostra o passo
   a passo de cada rede. Uma atualização no meio de um envio ao Instagram ou ao
   Facebook não derruba mais o post: ele sai de novo sozinho. As curtidas do

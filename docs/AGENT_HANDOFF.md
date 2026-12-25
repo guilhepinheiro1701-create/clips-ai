@@ -1295,3 +1295,27 @@ measurements; this is what an agent needs on top of it.
       2026-12-25: 4 accounts reported as liked, public count 1 (0 on one
       video). YouTube leaves the extra accounts out; do not try to get around
       that (artificial engagement).
+
+49. The text of the posts and the beats (1.29.0 / app 1.22.0; 1.28.0 was never
+    published, its work ships here).
+    - Source: Viewx's public landing data (`design/landing`, no login) lists
+      154 top clips. 33 Shorts, 18 Reels and 2 TikToks were read with their
+      text. Facebook and X texts were not.
+    - Pattern: titles of 3 to 12 words in a friend's voice; on YouTube 1 to 4
+      hashtags inside the title, the campaign's first; about 20 of 33
+      descriptions empty; Instagram 2 to 8 words plus 1 to 5 tags. For 3
+      Irmãos cuts over 60 s also win (41.5 million views at 97 s).
+    - `src/lib/post-style.ts` (`winningPost`) applies it to texts proposed
+      through `submit_for_review` and to clips nobody wrote a text for. What
+      the owner types in Revisão is never touched. A campaign's @ is added on
+      Instagram and Facebook only, when it has a single one.
+    - `CHAMPION_POSTS` (champions.ts) carries it to every AI prompt; the
+      editing guide has it per network, plus what pictures to show.
+    - Music: mood `beat` (Trap e rap). 33 beats by Kontext (CC BY 4.0, read on
+      the archive.org item page, uploaded by the artist) and 4 by Kevin
+      MacLeod. `pickTrack` takes a beat three times in four when the mood has
+      any. Moods and start points came from measurements (tempo, key, bass,
+      loudness over time), not from listening: fix the ones that sound wrong.
+      Whether any of them is claimed by Content ID could not be checked.
+    - Left out: "Stranger Things", a remix and "Mini Mouse Disco" (names or
+      melodies of others), and every phonk found (third-party copies).

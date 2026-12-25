@@ -15,7 +15,7 @@
 import type { AIProvider, RequestImage } from './providers/types';
 import { ProviderError } from './providers/types';
 import { extractJson } from './providers/prompts';
-import { CHAMPION_MOMENTS, CHAMPION_TITLES } from './champions';
+import { CHAMPION_MOMENTS, CHAMPION_POSTS, CHAMPION_TITLES } from './champions';
 import { MOMENT_KINDS, isMomentKind, playbookPrompt, type MomentKind } from './moment-kinds';
 import type { TranscriptLine } from './discovery';
 
@@ -96,6 +96,8 @@ Reply with JSON only:
 ${CHAMPION_MOMENTS}
 
 ${CHAMPION_TITLES}
+
+${CHAMPION_POSTS}
 
 ${playbookPrompt()}`;
 }

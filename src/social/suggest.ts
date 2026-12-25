@@ -23,12 +23,12 @@ import { tokensFor } from './service';
 import type { Platform } from './types';
 import { searchChannels } from './youtube';
 
-/** What each network's own feed is known for (no counts: the networks do not give them to apps). */
+/** What the most viewed clips use, then each network's own feed tags (no counts: the networks do not give them to apps). */
 const POPULAR: Record<Platform, string[]> = {
-  youtube: ['shorts', 'shortsfeed', 'shortsviral', 'shortsvideo', 'viral', 'cortes', 'cortesdelive', 'gaming', 'gameplay', 'humor'],
-  tiktok: ['fyp', 'foryou', 'paravoce', 'viral', 'fy', 'foryoupage', 'cortes', 'humor', 'gaming', 'meme'],
-  instagram: ['reels', 'reelsinstagram', 'reelsbrasil', 'viral', 'explore', 'cortes', 'humor', 'memes', 'gaming', 'instagood'],
-  facebook: ['reels', 'facebookreels', 'reelsfb', 'viral', 'cortes', 'humor', 'memes', 'gaming', 'video', 'brasil'],
+  youtube: ['cortes', 'podcast', 'futebol', 'humor', 'politica', 'fyp', 'viral', 'shorts', 'games', 'curiosidades', 'shortsfeed', 'shortsviral', 'shortsvideo'],
+  tiktok: ['fyp', 'cortes', 'podcast', 'futebol', 'humor', 'politica', 'viral', 'paravoce', 'games', 'curiosidades', 'foryou', 'fy', 'foryoupage'],
+  instagram: ['cortes', 'podcast', 'futebol', 'humor', 'reelsinstagram', 'negocios', 'mentalidade', 'viral', 'reels', 'games', 'reelsbrasil', 'explore'],
+  facebook: ['cortes', 'podcast', 'futebol', 'humor', 'politica', 'brasil', 'reels', 'viral', 'games', 'curiosidades', 'facebookreels'],
 };
 
 const TAG_IN_TEXT = /(?:^|[^\w&])#([\p{L}\p{N}_]{1,100})/gu;

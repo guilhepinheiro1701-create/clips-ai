@@ -9,6 +9,8 @@
  * Clips waiting for a fix, with an open note or archived never go out.
  */
 import 'server-only';
+import { campaignByName } from '@/features/plan/plan-posts';
+import { winningPost } from '@/lib/post-style';
 import { prisma } from '@/lib/db';
 import { errors } from '@/lib/errors';
 import { LONGEST, assign, cleanAutopost, type AutopostSettings, type Candidate, type Network, type Slot } from '@/lib/autopost';
@@ -49,7 +51,7 @@ async function ready(userId: string, s: AutopostSettings) {
         : { OR: [approved, { AND: [{ OR: [{ review: null }, { review: { is: { status: 'pending', notes: { none: { status: 'open' } } } } }] }, { renderJobs: { some: { status: 'COMPLETED' as const, finishedAt: { gte: since } } } }] }] }),
     },
     select: {
-      id: true, title: true, description: true, hashtags: true, projectId: true, createdAt: true,
+      id: true, title: true, description: true, hashtags: true, projectId: true, createdAt: true, project: { select: { name: true } },
       score: { select: { total: true } }, review: { select: { status: true, texts: true, updatedAt: true } }, posts: { select: { platform: true } },
       renderJobs: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, durationSec: true } },
     },
@@ -66,7 +68,7 @@ async function ready(userId: string, s: AutopostSettings) {
       const texts = Object.fromEntries(s.platforms.map((p) => {
         const t = reviewed[p] ?? (p === 'facebook' ? reviewed.instagram : undefined);
         const privacy = p === 'youtube' ? (t?.privacy ?? 'public') : p === 'tiktok' ? (t?.privacy ?? s.tiktokPrivacy) : null;
-        return [p, { title: t?.title || c.title, caption: t?.caption ?? c.description, hashtags: t?.hashtags ?? c.hashtags, privacy, options: { auto: true, ...(p === 'youtube' && t?.categoryId ? { categoryId: t.categoryId } : {}) } }];
+        return [p, { ...(t ? { title: t.title || c.title, caption: t.caption, hashtags: t.hashtags } : winningPost(p, { title: c.title, caption: c.description ?? '', hashtags: c.hashtags }, campaignByName(c.project.name))), privacy, options: { auto: true, ...(p === 'youtube' && t?.categoryId ? { categoryId: t.categoryId } : {}) } }];
       })) as unknown as Ready['texts'];
       return {
         clipId: c.id, title: c.title, group: c.projectId, texts,

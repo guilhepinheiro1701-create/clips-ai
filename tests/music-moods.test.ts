@@ -25,6 +25,15 @@ describe('the track', () => {
     expect(pickTrack(tracks, 'suspense', 'x', ['a'])!.id).toBe('b');
     expect(pickTrack(tracks, 'funny', 'x', ['c'])!.id).toBe('c');
   });
+  it('is a beat three times in four when the mood has one, and something else when it was just used', () => {
+    const mixed = [...['a', 'b', 'c', 'd'].map((id) => ({ id, moods: ['suspense'] })), { id: 'k', moods: ['beat', 'suspense'] }, { id: 'l', moods: ['beat', 'suspense'] }];
+    const picks = Array.from({ length: 400 }, (_, i) => pickTrack(mixed, 'suspense', `clip${i}`)!.id);
+    const beats = picks.filter((p) => p === 'k' || p === 'l').length / 400;
+    expect(beats).toBeGreaterThan(0.7);
+    expect(beats).toBeLessThan(0.95);
+    expect(new Set(picks).size).toBe(6);
+    expect(['a', 'b', 'c', 'd']).toContain(pickTrack(mixed, 'suspense', 'x', ['k', 'l'])!.id);
+  });
   it('comes from a near mood when its own is empty, never from a wrong one', () => {
     expect(pickTrack(tracks, 'horror', 'x')!.id).toBe('b');
     expect(pickTrack(tracks, 'epic', 'x')).toBeNull();

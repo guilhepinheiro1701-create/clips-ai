@@ -7,7 +7,7 @@
  * writes metadata for the eight or so finalists: about half the tokens, and
  * the model's attention on the clips that ship rather than spread thin.
  */
-import { CHAMPION_TITLES } from './champions';
+import { CHAMPION_POSTS, CHAMPION_TITLES } from './champions';
 import { extractJson } from './providers/prompts';
 import type { AIProvider } from './providers/types';
 
@@ -52,10 +52,12 @@ export function titlesSystemPrompt(): string {
 For every clip write, in the language of its transcript:
 - title: what makes a stranger stop scrolling, max 12 words, written as a headline (see below). It stays on screen for the whole clip. Specific to this clip (a name, a number, the actual thing said or done) — never generic ("Incredible moment!"), never a lie about what happens. A complete thought that stands without the video: never the first words of the transcript copied, never a sentence cut in the middle.
 - hook: the first line of on-screen text, max 12 words, that makes the first second land.
-- description: one or two sentences.
-- hashtags: up to 5, specific before generic.
+- description: one short line, as in the posts below.
+- hashtags: 2 to 5, as in the posts below.
 
 ${CHAMPION_TITLES}
+
+${CHAMPION_POSTS}
 
 Each clip must read differently from the others. Reply with JSON only: {"clips":[{"id":"<id>","title":"...","hook":"...","description":"...","hashtags":["#..."]}]}`;
 }

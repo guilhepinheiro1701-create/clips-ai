@@ -5,6 +5,7 @@
 import type { MusicSettings } from './music';
 
 export const MOODS = {
+  beat: { label: 'Trap e rap', about: 'Trap, rap and lo-fi beats, the bed cut channels use. Fits almost any talk; it carries the other moods too.' },
   suspense: { label: 'Suspense', about: 'The classic tension bed of podcast cuts: a pulse or drone that asks "and then?". Stories, confessions, strong opinions.' },
   mystery: { label: 'Mistério', about: 'Crime, investigation, secrets, the unexplained.' },
   horror: { label: 'Terror', about: 'Ghosts, scares, morbid stories.' },
@@ -55,22 +56,30 @@ export function moodFor(kind: string | null | undefined, text: string): Mood {
 
 /** Where to look next when the library has nothing in a mood. */
 const NEAR: Record<Mood, Mood[]> = {
+  beat: ['energy', 'calm'],
   suspense: ['mystery', 'calm'], mystery: ['suspense', 'horror'], horror: ['mystery', 'suspense'], sad: ['touching', 'calm'], touching: ['inspiring', 'sad'],
   inspiring: ['touching', 'calm'], epic: ['energy', 'inspiring'], energy: ['epic'], funny: ['calm'], calm: ['inspiring'],
 };
 
 export interface PickableTrack { id: string; moods: string[] }
 
-/** A track in the mood, one the latest clips did not use when there is a choice. The same clip always gets the same one. */
+/**
+ * A track in the mood, one the latest clips did not use when there is a
+ * choice. Three times in four it is a beat when the mood has any: cut
+ * channels play trap and rap, not film scores. The same clip always gets the
+ * same track.
+ */
 export function pickTrack<T extends PickableTrack>(tracks: T[], mood: Mood, seed: string, recent: string[] = []): T | null {
+  let hash = 0;
+  for (const c of seed) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
   for (const m of [mood, ...NEAR[mood]]) {
     const fits = tracks.filter((t) => t.moods.includes(m)).sort((a, b) => a.id.localeCompare(b.id));
     if (!fits.length) continue;
     const fresh = fits.filter((t) => !recent.includes(t.id));
     const from = fresh.length ? fresh : fits;
-    let hash = 0;
-    for (const c of seed) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
-    return from[hash % from.length]!;
+    const beats = from.filter((t) => t.moods.includes('beat'));
+    const pool = beats.length && hash % 4 ? beats : from;
+    return pool[Math.floor(hash / 4) % pool.length]!;
   }
   return null;
 }

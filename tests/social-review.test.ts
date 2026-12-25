@@ -46,7 +46,8 @@ describe('review queue', () => {
       message: 'Cut at the reaction.',
     });
     expect(item.status).toBe('pending');
-    expect(item.texts.youtube).toEqual({ title: 'Proposed', caption: 'Desc', hashtags: ['shorts', 'gaming'] });
+    // In the pattern of the top posts: the subject first and in the title, the feed's tag last.
+    expect(item.texts.youtube).toEqual({ title: 'Proposed #gaming', caption: 'Desc', hashtags: ['gaming', 'shorts'] });
     expect(item.render?.ready).toBe(true);
 
     const edited = await updateReview(USER, item.id, { texts: { youtube: { title: 'Owner title', caption: 'Desc', hashtags: [] } } });
@@ -129,7 +130,7 @@ describe('posting from review', () => {
     const { posts, item: after } = await postFromReview(USER, item.id, { platforms: 'all' });
     expect(posts.map((p) => p.platform).sort()).toEqual(['instagram', 'youtube']);
     const yt = db.tables.socialPost!.find((p) => p.platform === 'youtube')!;
-    expect(yt).toMatchObject({ title: 'YT title', caption: 'YT desc', hashtags: ['a'], privacy: 'unlisted' });
+    expect(yt).toMatchObject({ title: 'YT title #a', caption: 'YT desc', hashtags: ['a'], privacy: 'unlisted' });
     // Instagram had no proposal: the clip's own text is used.
     expect(db.tables.socialPost!.find((p) => p.platform === 'instagram')).toMatchObject({ caption: 'Clip description', privacy: null });
     expect(after.posts.youtube?.status).toBe('scheduled');

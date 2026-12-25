@@ -117,7 +117,7 @@ For each clip:
 - emphasis_words: 4 to 10 words or short phrases exactly as spoken that carry the point (the number, the name, the word that turns the argument). The captions paint them in the accent colour; numbers are always painted.
 - Read the captions back (get_clip_captions). Fix only what the transcription misheard and the viewer will read: proper names, broken numbers, obvious mistakes (edit_clip_captions). When unsure, leave it.
 - Edit it: get_edit_reference has the recipes. A talking head alone loses people after a few seconds; when the clip talks about something that can be shown (a player, a match, a place, a game), show it.
-- render_clip, then submit_for_review with a title, a one-to-three-sentence description (no hashtags in it) and hashtags per platform.
+- render_clip, then submit_for_review with a title, a one-line caption and 2 to 5 hashtags per platform, written the way the top posts are (Post text, below).
 
 The render already keeps the picture moving (a punch-in on sentence ends every few seconds, around the face) and loud for phones (-14 LUFS): you do not need to ask for that. Look at the clip before rendering (view_clip) and once more after changes: what reads well in a list of layers can cover a face on screen.
 
@@ -447,7 +447,7 @@ export const TOOLS: Tool[] = [
         texts: {
           type: 'object',
           description:
-            'Per platform: { "youtube": { "title", "caption", "hashtags": [], "privacy": "public", "categoryId": "20" }, "tiktok": { "title", "caption", "hashtags": [] }, "instagram": { "caption", "hashtags": [] }, "facebook": { "caption", "hashtags": [] } }. Facebook Reels: 3 to 90 seconds, posted to the owner\'s Facebook Page. TikTok goes to everyone; never ask the owner who may see it.',
+            'Write them as the top posts do (get_editing_guide, "Post text"): a friend\'s voice, one short line, 2 to 5 hashtags about the people and the subject; the campaign\'s tag goes first and into the YouTube title by itself. Per platform: { "youtube": { "title", "caption", "hashtags": [], "privacy": "public", "categoryId": "20" }, "tiktok": { "title", "caption", "hashtags": [] }, "instagram": { "caption", "hashtags": [] }, "facebook": { "caption", "hashtags": [] } }. Facebook Reels: 3 to 90 seconds, posted to the owner\'s Facebook Page. TikTok goes to everyone; never ask the owner who may see it.',
         },
         message: str('Optional note to the owner about the clip or the fix you made.'),
       },

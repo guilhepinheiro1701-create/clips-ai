@@ -659,7 +659,7 @@ fun SoundTool(edit: Editing) {
 
 /** The moods of the library's tracks (src/lib/music-moods.ts on the server). */
 private val Moods = listOf(
-    "suspense" to "Suspense", "mystery" to "Mistério", "horror" to "Terror", "sad" to "Triste", "touching" to "Emocionante",
+    "beat" to "Trap e rap", "suspense" to "Suspense", "mystery" to "Mistério", "horror" to "Terror", "sad" to "Triste", "touching" to "Emocionante",
     "inspiring" to "Inspirador", "epic" to "Épico", "energy" to "Energia", "funny" to "Engraçado", "calm" to "Calmo",
 )
 
