@@ -209,7 +209,7 @@ class PagesTest {
         val deck = remember { Deck().also { it.at = -0.34f } }
         val scope = rememberCoroutineScope()
         DeckView(deck, listOf("1", "2")) { i, _ ->
-            val d = Decide(LocalApp.current, LocalApi.current, LocalSheets.current, deck, scope, o.review!![i], null, null)
+            val d = Decide(LocalApp.current, LocalApi.current, LocalSheets.current, deck, scope, o.review!![i], null)
             ReviewDesk(d, emptyList(), "${i + 1} de 2", i > 0, i == 0)
         }
     }

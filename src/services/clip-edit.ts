@@ -16,6 +16,7 @@ import { applyOperations, type EditContext } from '@/lib/design/ops';
 import { buildScene } from '@/lib/design/scene';
 import { clipDesign } from '@/lib/design/title';
 import { fromJson, fromJsonOr, toJson } from '@/lib/json';
+import { pickTrack } from '@/lib/music-moods';
 import { resolveLayout } from '@/lib/layout';
 import { clipRemovals, outputDuration, toOutputTime } from '@/lib/pauses';
 import { round } from '@/lib/utils';
@@ -56,6 +57,10 @@ export async function editClip(userId: string, clipId: string, operations: Array
       if (!info) return null;
       const row = await prisma.mediaAsset.findUnique({ where: { id }, select: { shots: true, name: true } });
       return { ...info, shots: (row?.shots as number[] | null) ?? [], name: row?.name };
+    },
+    musicFor: async (mood) => {
+      const tracks = await prisma.musicTrack.findMany({ where: { userId, storageKey: { not: '' }, moods: { isEmpty: false } }, select: { id: true, moods: true } });
+      return pickTrack(tracks, mood, `${clip.id}:${mood}`, [stored.audio?.music?.trackId ?? ''])?.id ?? null;
     },
     captionPreset: (key) => CAPTION_PRESET_MAP[key]?.config ?? null,
     findPauses: async (o) => (await findClipPauses(clip, o)).ranges,

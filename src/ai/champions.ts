@@ -39,7 +39,7 @@ In common, whatever the subject:
 - Sound and scene from the first frame: someone is already speaking, laughing or doing it. No intro, no fade.
 - The context is written, not spoken: a headline on screen from the first to the last frame says who and what, and holds the best words back.
 - The picture shows what is being talked about. About two in three use two panels: the person above, the subject below (the plays, the video they react to, the proof), title on the seam in white capitals on a red tag.
-- Little decoration: hard cuts, real voices and real laughter, no transitions, almost no effects or music. The one effect that earned its place sat on the punchline (black and white plus a sax).
+- Little decoration: hard cuts, real voices and real laughter, no transitions, almost no effects, and often no music (the clip with 10.9 million views in Podcast 3 Irmãos has none): a bed is felt, never heard over the voice. The one effect that earned its place sat on the punchline (black and white plus a sax).
 - It ends dry on the peak: the last strong line or the laughter, no goodbye. It loops well.
 By campaign:
 - Cris Guedes, Canal Tri, Luquet4 (football talk): layout react, plays of the very player named, 13 to 50 s. Title: name + strong verb + what set it off, or a comparison that splits fans ("NEYMAR FOI MELHOR QUE O RONALDINHO NA SELEÇÃO" drew over a thousand comments). No captions needed when title and voice are clear. Cris Guedes requires kick.com/crisguedes written on the video.

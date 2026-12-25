@@ -76,8 +76,8 @@ were removed on purpose.
 | Prompts, schemas | `src/ai/providers/prompts.ts`, `src/ai/providers/schema.ts` |
 | User request, vocabulary, timeframe | `src/ai/instructions.ts` |
 | Learning from the user (kept, deleted, trimmed; per family and per channel) | `src/services/feedback.ts`, `src/ai/taste.ts`, `src/ai/scoreboard.ts` |
-| Render (crop/reframe, zoom, layout, captions, overlays, audio chain, music and sound-effect mix) | `src/video/render.ts`, `src/video/audio-chain.ts` |
-| Shared preview/export rules (client-safe) | `src/lib/captions/*`, `src/lib/overlay-text.ts`, `src/lib/music.ts`, `src/lib/sfx.ts`, `src/lib/zoom-curve.ts`, `src/lib/pauses.ts`, `src/lib/layout.ts` |
+| Render (crop/reframe, zoom, layout, captions, overlays, audio chain, music and hand-placed sounds) | `src/video/render.ts`, `src/video/audio-chain.ts` |
+| Shared preview/export rules (client-safe) | `src/lib/captions/*`, `src/lib/overlay-text.ts`, `src/lib/music.ts`, `src/lib/zoom-curve.ts`, `src/lib/pauses.ts`, `src/lib/layout.ts` |
 | Editor | `src/features/editor/*` |
 | Design engine: title, layers, b-roll, looks, effects, sounds, speed | `src/lib/design/*` (shared), `src/video/compose.ts` + `layer-art.ts` (export), `src/features/editor/design-stage.tsx` (preview), `design-panel.tsx` |
 | Media library, editor over MCP | `src/services/media.ts`, `clip-edit.ts`, `frames.ts`, `mcp-editor.ts`; `src/app/api/media/*`, `/api/clips/[id]/edit`, `/api/clips/[id]/frames` |
@@ -504,17 +504,10 @@ measurements; this is what an agent needs on top of it.
     - **Built-in judge prompt:** the three hook types as the 0.8+ anchor;
       ads/sponsor/intro score ≤ 0.2; talk that points at the screen is not
       selfContained.
-    - **Sound effects** (`src/lib/sfx.ts`, the one rule for both sides): a
-      whoosh on every auto-zoom punch-in (its peak on the middle of the ramp)
-      and a soft pop when a highlighted caption word appears (≥ 6 s apart,
-      clear of a whoosh). `planSfx` runs in `buildSpec` (spec `sfx`, clip
-      seconds) and in the editor (`previewSfx`, played as the playhead passes
-      each one); the render maps them past cut pauses (`sfxInOutput`) and
-      mixes them with the music bed under the voice (`beds` in render.ts).
-      Sounds: `public/sfx/*.wav`, made from maths by `scripts/make-sfx.mjs`
-      (no samples); `SFX_PEAK` must match the files. A missing file skips
-      the sound, not the render. Per-clip switch `editorState.sfxOff`
-      ("Sound effects" in the Frame tab). On by default.
+    - **Sound effects:** the automatic whoosh and pop of this release are gone
+      since 1.26.0 (the owner disliked them, entry 42). Do not add automatic
+      sounds back. Sounds the owner or an AI places by hand (`add_sound`)
+      still work.
 
 16. Phone player (APK 1.2.2, `android/.../ui/Player.kt`). The owner reported
     Revisão videos spinning forever on Android over Tailscale. Not reproduced
@@ -1159,6 +1152,34 @@ measurements; this is what an agent needs on top of it.
     - `src/social/like-guides.ts` holds the text for each network. The API
       sends it as `guide`, the site and the phone draw it, and the MCP tools
       take it out (`noGuides`). Change the words there only.
+
+42. No TikTok question, no automatic sounds, a music library, better cuts
+    (server 1.26.0, APK 1.19.0).
+    - **TikTok:** posts are public without asking (`TIKTOK_PUBLIC`), on the
+      site, the phone and in both posting modes.
+    - **Music:** `src/data/music-catalog.json` lists 147 tracks by Kevin
+      MacLeod (incompetech.com, CC BY 4.0, licence read on the site), each
+      downloaded and measured before it went in. `src/services/music-library.ts`
+      has the owner's server fetch each once at start (retry every 30 min, six
+      times), level it to -16 LUFS and keep 150 s. Moods and the choice by
+      topic: `src/lib/music-moods.ts`. New clips get a bed when the "Música de
+      fundo" option is on; the last 12 clips' tracks are avoided. Measured mix:
+      about 14 dB under the voice in pauses, 18 dB while someone speaks.
+      CC BY needs the credit: `queuePosts` adds it to the caption. Do not
+      remove it. Never add a track whose licence was not read at its source
+      (many "public domain" uploads on archive.org are not).
+    - **What competitors use:** the 10.9M-view 3 Irmãos Short has no music and
+      no effects, and of 20 winners watched almost none had music. The owner
+      asked for music anyway; keep it low.
+    - **Scheduled posts keep the render they were approved with.** After an
+      edit the owner asked for, `use_latest_render` (MCP,
+      `POST /api/social/posts/refresh`) points them at the newest one.
+    - **Choosing clips:** scoring v5 (15-40 s peak, greetings and show talk
+      trimmed or penalised), real views teach the judge (`audienceExamples`),
+      and a re-cut clip gets its own words, hook and transcript
+      (`src/services/clip-words.ts`).
+    - **Viewx:** the earnings and withdrawals lists now refuse large limits
+      (100 and 50 work); the unread count changed its input and was dropped.
 
 ## Open items (in rough order of value)
 

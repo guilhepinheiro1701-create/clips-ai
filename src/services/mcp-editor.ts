@@ -71,7 +71,8 @@ OTHER MOVES, WHEN THEY HELP
 - Irony or a fail: add_effect bw plus add_sound wrong. Tension: add_sound suspense low (0.3), or riser ending on the reveal.
 - A swear word: set_voice mutes on it and add_sound beep over it.
 - Long pauses kill retention: remove_silences {min_pause:0.4}. set_speed 1.05 to 1.15 for slow talkers.
-- Music under talk stays at volume 0.08 to 0.15 with duck.
+- Music: new clips already get a quiet bed by the mood of what is said. Read the clip and correct it with set_music {mood}: suspense for stories and confessions, mystery for crime, sad, touching, inspiring, epic, energy, funny, calm. One track, low, never against a joke that needs silence; {media_id:null} when the voice alone is stronger (the most viewed clips often have none). Credits a licence asks for are added to the post by ClipForge.
+- No sound is added by itself: add_sound only when the moment asks for it.
 - Use footage and music the owner may use: when unsure, say in the review notes where it came from.
 
 OPERATIONS (op, then its fields; snake_case; unknown fields are refused)
@@ -141,12 +142,12 @@ export const EDITOR_TOOLS: Tool[] = [
       if (a.media_id) return mediaOut((await call<{ media: MediaDto }>('GET', `/api/media/${a.media_id}?wait=50`)).media);
       const [r, music] = await Promise.all([
         call<{ media: MediaDto[] }>('GET', `/api/media${query({ q: a.search, kind: a.kind })}`),
-        call<{ tracks: Array<{ id: string; name: string; durationSec: number }> }>('GET', '/api/music').catch(() => ({ tracks: [] })),
+        call<{ tracks: Array<{ id: string; name: string; durationSec: number; moods: string[]; credit: string }> }>('GET', '/api/music').catch(() => ({ tracks: [] })),
       ]);
       const wanted = String(a.search ?? '').toLowerCase();
       return {
         media: r.media.map(mediaOut),
-        ...(a.kind && a.kind !== 'audio' ? {} : { music_tracks: music.tracks.filter((t) => t.name.toLowerCase().includes(wanted)).map((t) => ({ media_id: t.id, name: t.name, duration_sec: t.durationSec })) }),
+        ...(a.kind && a.kind !== 'audio' ? {} : { music_tracks: music.tracks.filter((t) => `${t.name} ${t.moods.join(' ')}`.toLowerCase().includes(wanted)).map((t) => ({ media_id: t.id, name: t.name, duration_sec: t.durationSec, moods: t.moods, ...(t.credit ? { credit: t.credit } : {}) })) }),
       };
     },
   },

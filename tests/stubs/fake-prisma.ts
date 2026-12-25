@@ -102,5 +102,6 @@ export const prisma = {
   reviewNote: table('reviewNote'),
   socialHandle: table('socialHandle'),
   notification: table('notification'),
+  musicTrack: table('musicTrack'),
   $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
 };

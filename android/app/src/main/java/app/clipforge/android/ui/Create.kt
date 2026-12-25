@@ -57,6 +57,7 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
     var captions by rememberSaveable { mutableStateOf(true) }
     var zoom by rememberSaveable { mutableStateOf(true) }
     var pauses by rememberSaveable { mutableStateOf(true) }
+    var music by rememberSaveable { mutableStateOf(true) }
     var watch by rememberSaveable { mutableStateOf(true) }
     var headline by rememberSaveable { mutableStateOf(true) }
     var brand by rememberSaveable { mutableStateOf(true) }
@@ -176,6 +177,7 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
                 Toggle("Legendas", captions) { captions = it }
                 Toggle("Zoom automático", zoom) { zoom = it }
                 Toggle("Cortar pausas", pauses) { pauses = it }
+                Toggle("Música de fundo", music, "Baixinha, escolhida pelo clima do momento") { music = it }
                 Toggle("Título na tela o clipe todo", headline) { headline = it }
                 if (stream) Toggle("IA assiste à live", watch, "Um modelo que enxerga percorre a live e marca o que vê na tela") { watch = it }
                 Toggle("Usar o Brand Kit", brand) { brand = it }
@@ -198,7 +200,7 @@ fun NewProjectScreen() = Lit(Accent(165f)) {
             startProject(context, api, name, source!!, buildJsonObject {
                 put("language", language); put("clipCount", count); put("durationPreset", duration); put("aspectRatio", aspect)
                 put("captionPreset", caption); put("intensity", intensity); put("focus", focus); put("applyBrandKit", brand)
-                put("captions", captions); put("autoZoom", zoom); put("cutPauses", pauses); put("aiWatch", watch); put("headline", headline)
+                put("captions", captions); put("autoZoom", zoom); put("cutPauses", pauses); put("music", music); put("aiWatch", watch); put("headline", headline)
                 if (instructions.isNotBlank()) put("instructions", instructions.trim())
                 if (vocabulary.isNotBlank()) put("vocabulary", vocabulary.trim())
                 if (longVideos) put("longDurationPreset", long)

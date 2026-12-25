@@ -13,6 +13,7 @@ import { errors } from '@/lib/errors';
 import { nicheProfile, type Niche } from '@/ai/niche';
 import { wordsBetween } from '@/ai/edges';
 import { spoken } from './clip-words';
+import { autoMusic } from './music-library';
 import { EMPTY_DESIGN } from '@/lib/design/schema';
 import { titleLayer } from '@/lib/design/title';
 import { stripMarks } from '@/lib/design/text';
@@ -64,16 +65,19 @@ export async function createClip(userId: string, projectId: string, input: NewCl
   const onScreen = input.onScreenTitle === undefined ? input.title ?? '' : input.onScreenTitle ?? '';
   const layer = onScreen ? titleLayer(onScreen, options.aspectRatio) : null;
 
+  const said = spoken(words);
+  const music = options.music !== false ? await autoMusic(userId, { text: `${title} ${said.transcript}`, seed: `${projectId}:${start}` }) : null;
+
   const clip = await prisma.clip.create({
     data: {
       projectId, start, end, title,
       index: (last._max.index ?? -1) + 1,
-      ...spoken(words),
+      ...said,
       keywords: input.keywords ?? [],
       aspectRatio: options.aspectRatio,
       thumbnailTime: start + Math.min(1.5, (end - start) * 0.2),
       status: ClipStatus.READY,
-      ...(layer ? { editorState: toJson({ design: { ...EMPTY_DESIGN, layers: [layer] } }) } : {}),
+      ...(layer || music ? { editorState: toJson({ ...(layer ? { design: { ...EMPTY_DESIGN, layers: [layer] } } : {}), ...(music ? { audio: { music } } : {}) }) } : {}),
       score: { create: { total: 0, factors: {}, highlights: [], weights: {}, version: 'v1' } },
     },
   });

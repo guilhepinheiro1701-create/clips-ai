@@ -39,6 +39,8 @@ import type { InsightReader } from './insights/types';
 import { youtubeInsights } from './insights/youtube';
 import { isPlatform, PLATFORMS, type AppConfig, type Connector, type Platform, type Tokens } from './types';
 import { TIKTOK_PUBLIC } from '@/lib/autopost';
+import { withCredit, withoutCredit } from '@/lib/music-moods';
+import { musicCredit } from '@/services/music-library';
 
 export const CONNECTORS: Record<Platform, Connector> = { youtube, tiktok, instagram, facebook };
 
@@ -465,6 +467,7 @@ async function queuePosts(userId: string, input: { clipId: string; targets: Post
     if (p === 'youtube' && render.durationSec > 180) throw errors.validation('YouTube Shorts can be at most 3 minutes long.');
   }
 
+  const credit = await musicCredit(input.clipId);
   const when = input.scheduleAt && input.scheduleAt.getTime() > Date.now() ? input.scheduleAt : new Date();
   const created = await prisma.$transaction(
     input.targets.map((t) =>
@@ -477,7 +480,7 @@ async function queuePosts(userId: string, input: { clipId: string; targets: Post
           renderJobId: render.id,
           videoHash,
           title: t.title.trim(),
-          caption: t.caption.trim(),
+          caption: withCredit(t.caption.trim(), credit),
           hashtags: t.hashtags,
           privacy: t.privacy || (byId.get(t.accountId)!.platform === 'tiktok' ? TIKTOK_PUBLIC : null),
           options: (t.options ?? {}) as object,
@@ -489,6 +492,32 @@ async function queuePosts(userId: string, input: { clipId: string; targets: Post
   );
   if (when.getTime() <= Date.now() + 1000) kick();
   return created.map(postDto);
+}
+
+/**
+ * Point the posts of a clip that still wait for their time at its newest
+ * render. A post keeps the file it was approved with, so an edit made later
+ * does not reach it by itself: this is the deliberate step that does.
+ */
+export async function refreshScheduled(userId: string, clipId: string) {
+  const render = await finishedRender(userId, clipId);
+  const busy = await prisma.renderJob.findFirst({ where: { clipId, status: { in: ['PENDING', 'RUNNING'] } }, select: { id: true } });
+  if (busy) throw errors.conflict('The clip is still rendering. Try again when it is done.');
+  const local = await getStorage().toLocalPath(render.outputKey);
+  let videoHash: string;
+  try {
+    videoHash = await sha256(local.path);
+  } finally {
+    await local.cleanup();
+  }
+  const credit = await musicCredit(clipId);
+  const waiting = await prisma.socialPost.findMany({ where: { userId, clipId, status: 'scheduled' }, select: { id: true, platform: true, caption: true, renderJobId: true, scheduledAt: true } });
+  let updated = 0;
+  for (const p of waiting) {
+    // The status again in the filter: a post that started going out in the meantime keeps its file.
+    updated += (await prisma.socialPost.updateMany({ where: { id: p.id, status: 'scheduled' }, data: { renderJobId: render.id, videoHash, caption: withCredit(withoutCredit(p.caption), credit) } })).count;
+  }
+  return { clipId, renderJobId: render.id, updated, posts: waiting.map((p) => ({ id: p.id, platform: p.platform, scheduledAt: p.scheduledAt })) };
 }
 
 const postInclude = { account: { select: { name: true, handle: true } }, clip: { select: { title: true, projectId: true } } } as const;

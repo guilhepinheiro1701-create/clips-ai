@@ -19,6 +19,7 @@ import {
   configView,
   copyScheduled,
   createPosts,
+  refreshScheduled,
   finishConnect,
   listPosts,
   parseReturnUrl,
@@ -184,6 +185,21 @@ describe('posting', () => {
     expect(new Date(fb!.scheduledAt as Date).getTime()).toBe(at.getTime());
     // Running it again queues nothing new.
     expect((await copyScheduled(USER, { from: 'instagram', to: 'facebook' })).queued).toEqual([]);
+  });
+
+  it('points the waiting posts of a clip at its newest render, with the credit of its music', async () => {
+    const credit = 'Música: "Crypto", Kevin MacLeod (incompetech.com), licença CC BY 4.0: creativecommons.org/licenses/by/4.0';
+    const at = new Date(Date.now() + 3600_000);
+    db.tables.musicTrack = [{ id: 'm1', credit }];
+    Object.assign(db.tables.clip![0]!, { editorState: { audio: { music: { trackId: 'm1' } } } });
+    db.tables.renderJob = [{ id: 'render-new', clipId: 'clip-1', status: 'COMPLETED', outputKey: 'users/u/new.mp4', durationSec: 30 }];
+    db.tables.socialPost = [
+      { id: 'p1', userId: USER, clipId: 'clip-1', platform: 'tiktok', status: 'scheduled', caption: `Oi\n\n${credit.replace('Crypto', 'Old')}`, renderJobId: 'render-old', videoHash: 'x', scheduledAt: at },
+      { id: 'p2', userId: USER, clipId: 'clip-1', platform: 'youtube', status: 'published', caption: 'Foi', renderJobId: 'render-old', videoHash: 'x', scheduledAt: at },
+    ];
+    expect((await refreshScheduled(USER, 'clip-1')).updated).toBe(1);
+    expect(db.tables.socialPost[0]).toMatchObject({ renderJobId: 'render-new', caption: `Oi\n\n${credit}`, scheduledAt: at });
+    expect(db.tables.socialPost[1]).toMatchObject({ renderJobId: 'render-old', caption: 'Foi' });
   });
 
   it('lets a cancelled post free the platform, and retries it', async () => {

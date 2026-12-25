@@ -12,6 +12,7 @@ import type { EditorState } from '@/lib/editor-state';
 import { DEFAULT_REACT_SHARE, layoutSupported } from '@/lib/layout';
 import { mergeRanges, type TimeRange } from '@/lib/pauses';
 import { DEFAULT_MUSIC } from '@/lib/music';
+import { AUTO_MUSIC, isMood, MOOD_KEYS, type Mood } from '@/lib/music-moods';
 import { round } from '@/lib/utils';
 import { svgProblem } from './art';
 import { LOOKS } from './look';
@@ -30,6 +31,8 @@ export interface EditContext {
   /** Changes to the clip's caption style; null puts the project's back. */
   captionStyle: Partial<CaptionStyleConfig> | null;
   rebuildCaptions: boolean;
+  /** A library track in this mood, other than the one on the clip when there is a choice. */
+  musicFor?: (mood: Mood) => Promise<string | null>;
   media: (id: string) => Promise<(MediaInfo & { shots?: number[]; name?: string }) | null>;
   captionPreset: (key: string) => CaptionStyleConfig | null;
   findPauses: (o: { minPauseSec: number; fillers: boolean; repeats: boolean }) => Promise<TimeRange[]>;
@@ -339,8 +342,15 @@ export const OPERATIONS: Record<string, Operation> = {
     },
   },
   set_music: {
-    help: 'media_id (null removes it), volume 0-1 (default 0.15), duck (dip under speech), duck_level, offset_sec.',
-    run: async (c, a) => {
+    help: `media_id (null removes it) or mood (${MOOD_KEYS.join(', ')}: picks a library track that fits), volume 0-1 (default 0.15), duck (dip under speech), duck_level, offset_sec.`,
+    run: async (c, input) => {
+      const { mood, ...a } = input;
+      if (mood !== undefined) {
+        if (!isMood(mood)) throw new Error(`Unknown mood. Use one of: ${MOOD_KEYS.join(', ')}.`);
+        const picked = await c.musicFor?.(mood);
+        if (!picked) throw new Error('The music library has no track for that mood yet. See list_media {kind:"audio"}.');
+        Object.assign(a, { ...AUTO_MUSIC, ...a, mediaId: picked });
+      }
       const music =
         a.mediaId === null
           ? null

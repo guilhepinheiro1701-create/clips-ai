@@ -657,6 +657,12 @@ fun SoundTool(edit: Editing) {
     }
 }
 
+/** The moods of the library's tracks (src/lib/music-moods.ts on the server). */
+private val Moods = listOf(
+    "suspense" to "Suspense", "mystery" to "Mistério", "horror" to "Terror", "sad" to "Triste", "touching" to "Emocionante",
+    "inspiring" to "Inspirador", "epic" to "Épico", "energy" to "Energia", "funny" to "Engraçado", "calm" to "Calmo",
+)
+
 @Composable
 private fun MusicPanel(edit: Editing, music: JsonObject?, onChange: (JsonObject?, String?) -> Unit) {
     val api = LocalApi.current
@@ -665,6 +671,7 @@ private fun MusicPanel(edit: Editing, music: JsonObject?, onChange: (JsonObject?
     val context = LocalContext.current
     val tracks = edit.open.list("music")
     val track = tracks.find { it.str("id") == music.str("trackId") }
+    var mood by remember { mutableStateOf<String?>(null) }
     fun choose(id: String) = onChange((music ?: jsonOf("volume" to 0.15, "duck" to true, "duckLevel" to 0.35)).with("trackId" to id, "offsetSec" to 0), null)
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) edit.work("Enviando a música", "Música no clipe") {
@@ -675,7 +682,18 @@ private fun MusicPanel(edit: Editing, music: JsonObject?, onChange: (JsonObject?
         }
     }
     Panel("Música", { GlassButton("Enviar", icon = Icons.Up, enabled = edit.busy == null, busy = edit.busy == "Enviando a música") { pick.launch("audio/*") } }) {
-        Pick("Música", if (track != null) music.str("trackId")!! else "", listOf("" to "Sem música") + tracks.map { it.str("id")!! to "${it.str("name")} · ${clock(it.num("durationSec") ?: 0.0)}" }) { if (it.isEmpty()) onChange(null, null) else choose(it) }
+        val moods = Moods.filter { (key, _) -> tracks.any { key in it.words("moods") } }
+        if (moods.isNotEmpty()) ChipRow {
+            moods.forEach { (key, name) ->
+                Chip(name, mood == key) {
+                    // Pressed again, the next track of the mood, to hear them in turn.
+                    val fits = tracks.filter { key in it.words("moods") }
+                    mood = key
+                    onChange((music ?: jsonOf("volume" to 0.2, "duck" to true, "duckLevel" to 0.65)).with("trackId" to fits[(fits.indexOfFirst { it.str("id") == track.str("id") } + 1) % fits.size].str("id"), "offsetSec" to 0), null)
+                }
+            }
+        }
+        Pick("Música", if (track != null) music.str("trackId")!! else "", listOf("" to "Sem música") + tracks.filter { mood == null || mood in it.words("moods") || it.str("id") == track.str("id") }.map { it.str("id")!! to "${it.str("name")} · ${clock(it.num("durationSec") ?: 0.0)}" }) { if (it.isEmpty()) onChange(null, null) else choose(it) }
         if (tracks.isEmpty()) Say("Envie uma música que você pode usar. As redes calam ou derrubam vídeos com música sem licença.")
         if (music != null && track == null) Say("Este clipe usa um som que não está nas suas músicas. Escolha outra para trocar.")
         if (music == null || track == null) return@Panel
@@ -684,6 +702,7 @@ private fun MusicPanel(edit: Editing, music: JsonObject?, onChange: (JsonObject?
         Toggle("Abaixar quando alguém fala", music.flag("duck") == true) { put("duck", it) }
         if (music.flag("duck") == true) Slide("Volume durante a fala", music.num("duckLevel") ?: 0.35, 0.0..1.0, 0.01, format = ::percent) { put("duckLevel", it) }
         Slide("Começar a música em", music.num("offsetSec") ?: 0.0, 0.0..maxOf(1.0, (track.num("durationSec") ?: 1.0) - 1), 1.0, format = ::clock) { put("offsetSec", it) }
+        track.str("credit")?.takeIf { it.isNotBlank() }?.let { Say("O crédito desta música entra sozinho na legenda do post: $it") }
         ActionRow(Icons.Trash, "Apagar a música", color = Ink.Bad) {
             sheets.confirm("Apagar “${track.str("name")}”?", "Os clipes que usam esta música saem sem ela.", "Apagar", Look.Danger) { app.act("Música apagada") { api.change("DELETE", "music/${track.str("id")}"); edit.reloadMusic(); onChange(null, null) } }
         }

@@ -413,6 +413,8 @@ export interface ProcessingOptions {
   headline?: boolean;
   /** Cut the dead air between words when the clip is made (default on). */
   cutPauses?: boolean;
+  /** Lay a quiet bed from the music library under each clip, by its mood (default on). */
+  music?: boolean;
   /** Clips scoring under this (0-100) are dropped; the best one is always kept. */
   minScore?: number;
   /** A learning preset's multipliers for the live-stream factors (vod/analyze.ts streamScore). */

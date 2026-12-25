@@ -52,6 +52,7 @@ import { readVodState, vodBounds } from '@/vod/state';
 import { analyzeStream } from '@/vod/analyze';
 import { frameGrabber } from '@/vod/frames';
 import { describeLearned, feedbackService } from '@/services/feedback';
+import { autoMusic } from '@/services/music-library';
 import { applyNeurons, presetForRun, presetParamsFor } from '@/services/learning';
 import { applyPresetParams } from '@/lib/preset-params';
 import { refreshEngine } from '@/ai/engine';
@@ -565,9 +566,14 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       // Dead air between words goes, as an editor would cut it; laughs and
       // gunshots in a gap stay (findPauses keeps loud gaps).
       const pauses = options.cutPauses !== false ? autoPauses(near, edges, energy) : null;
+      // A bed that fits what is said, from the music library.
+      const music = options.music !== false
+        ? await autoMusic(project.userId, { kind: candidate.kind, text: `${candidate.title} ${candidate.transcript}`, seed: `${project.id}:${baseIndex + i}` })
+        : null;
       const editorState = {
         ...(headline ? { design: { ...EMPTY_DESIGN, layers: [headline] } } : {}),
         ...(pauses ? { pauses } : {}),
+        ...(music ? { audio: { music } } : {}),
       };
 
       const clip = await prisma.clip.create({

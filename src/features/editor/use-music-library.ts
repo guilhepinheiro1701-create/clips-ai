@@ -8,6 +8,9 @@ export interface MusicTrackDto {
   id: string;
   name: string;
   durationSec: number;
+  /** src/lib/music-moods.ts; empty for the owner's uploads. */
+  moods: string[];
+  credit: string;
   url: string;
 }
 

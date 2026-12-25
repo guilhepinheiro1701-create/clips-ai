@@ -19,7 +19,6 @@ const EXTRA: Array<[string, unknown]> = [
   ['connectedAccounts.getActivityHeatmap', {}],
   ['connectedAccounts.getMiniRankingGlobal', {}],
   ['connectedAccounts.getMiniRankingByPlatform', {}],
-  ['notifications.countUnreadNotifications', {}],
 ];
 
 const RANKING_ROWS = 100;
@@ -101,8 +100,8 @@ export async function scrapeViewx(cookie: string | null, now = new Date()): Prom
       user,
       balance: await ask('payments.getMyBalance'),
       withdrawalOverview: await ask('withdrawals.getMyWithdrawalOverview'),
-      earnings: await ask('payments.listMyEarnings', { limit: 500 }),
-      withdrawals: await ask('withdrawals.listMyWithdrawals', { limit: 100 }),
+      earnings: await ask('payments.listMyEarnings', { limit: 100 }),
+      withdrawals: await ask('withdrawals.listMyWithdrawals', { limit: 50 }),
       viewsByDay: await ask('submissions.getUserViewsByDay'),
       positions: joined.length ? await ask('leaderboard.getMyPositions', { campaignIds: joined.map((c) => c.id) }) : [],
       connected: await ask('connectedAccounts.listMy'),

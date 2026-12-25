@@ -33,6 +33,11 @@ export async function register() {
     console.warn('[startup] could not set the new default length:', (err as Error).message);
   }
 
+  // The music that comes with ClipForge: downloaded once, in the background.
+  if (env.WORKER_MODE !== 'off') {
+    void import('@/services/music-library').then((m) => m.installCatalog()).catch((err: Error) => console.warn('[startup] could not fill the music library:', err.message));
+  }
+
   // Clips re-cut before 1.26.0 still carry another moment's words. In the background: it reads every transcript once.
   if (env.WORKER_MODE !== 'off') {
     void import('@/services/clip-words').then((m) => m.refreshAllWords()).catch((err: Error) => console.warn('[startup] could not refresh the words of old clips:', err.message));

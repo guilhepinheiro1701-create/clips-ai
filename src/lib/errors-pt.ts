@@ -152,6 +152,8 @@ const SAME: Record<string, string> = {
   'The project has no video yet: import one and wait for the download.': 'O projeto ainda não tem vídeo. Importe um e espere baixar.',
   'Upload a PNG, JPEG or WebP image.': 'Envie uma imagem PNG, JPEG ou WebP.',
   'Logos must be 5 MB or smaller.': 'O logo pode ter até 5 MB.',
+  'The clip is still rendering. Try again when it is done.': 'O clipe ainda está renderizando. Tente de novo quando terminar.',
+  'The music library has no track for that mood yet. See list_media {kind:"audio"}.': 'A biblioteca ainda não tem música para esse clima.',
   'Music files must be 60 MB or smaller.': 'A música pode ter até 60 MB.',
   'Upload an MP3, M4A, AAC, WAV, OGG, Opus or FLAC file.': 'Envie um arquivo MP3, M4A, AAC, WAV, OGG, Opus ou FLAC.',
   'That file has no playable audio.': 'Esse arquivo não tem áudio que toque.',

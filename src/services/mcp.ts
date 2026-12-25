@@ -694,6 +694,15 @@ export const TOOLS: Tool[] = [
       call('POST', '/api/social/posts/copy', { from: a.from, to: a.to, includePublished: a.include_published === true, dryRun: a.dry_run === true }),
   },
   {
+    name: 'use_latest_render',
+    description:
+      'Make the posts of a clip that are already scheduled use its newest render. A scheduled post keeps the file it was approved with: ' +
+      'after an edit and render_clip, wait for the render (get_job_status or list_clips) and call this. Text and times stay; the credit of the music is added to the caption. ' +
+      'Only for changes the owner asked for.',
+    inputSchema: obj({ clip_id: str('Clip id.') }, ['clip_id']),
+    run: (a) => call('POST', '/api/social/posts/refresh', { clipId: a.clip_id }),
+  },
+  {
     name: 'get_post_status',
     description: 'The status of social posts: one post (post_id), every post of a clip (clip_id), or the latest 30. Shows the public link once published, or the error.',
     inputSchema: obj({ post_id: str('Post id.'), clip_id: str('Clip id.') }),

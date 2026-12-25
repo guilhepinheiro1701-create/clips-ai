@@ -116,6 +116,7 @@ export function ProcessingOptionsForm({ value, onChange, disabled, vodMode = nul
         <Setting title="Legenda" detail="Queimada no vídeo. Dá para tirar em cada clipe."><Switch aria-label="Legenda" checked={value.captions ?? true} onCheckedChange={(v) => set('captions', v)} /></Setting>
         <Setting title="Zoom automático" detail="Aproxima nos picos: uma risada, um grito, uma frase forte."><Switch aria-label="Zoom automático" checked={value.autoZoom ?? true} onCheckedChange={(v) => set('autoZoom', v)} /></Setting>
         <Setting title="Cortar pausas" detail="Tira os silêncios e os “éé” de cada clipe. Dá para desfazer no editor."><Switch aria-label="Cortar pausas" checked={value.cutPauses ?? true} onCheckedChange={(v) => set('cutPauses', v)} /></Setting>
+        <Setting title="Música de fundo" detail="Baixinha, escolhida pelo clima do momento. Dá para trocar ou tirar no editor."><Switch aria-label="Música de fundo" checked={value.music ?? true} onCheckedChange={(v) => set('music', v)} /></Setting>
         <Setting title="Título na tela" detail="Uma manchete curta fica no vídeo do começo ao fim, como nos clipes campeões."><Switch aria-label="Título na tela" checked={value.headline ?? true} onCheckedChange={(v) => set('headline', v)} /></Setting>
         <Setting title="Usar meu brand kit" detail="Suas cores, fontes e marca d’água."><Switch aria-label="Usar meu brand kit" checked={value.applyBrandKit} onCheckedChange={(v) => set('applyBrandKit', v)} /></Setting>
         {vodMode && (
