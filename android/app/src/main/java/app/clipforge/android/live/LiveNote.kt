@@ -164,10 +164,8 @@ object LiveNote {
             if (card.until == null) b.setShortCriticalText(card.chip.take(7))
             // Android 16's first version has the request only as this extra (Builder.setRequestPromotedOngoing came later).
             b.extras.putBoolean("android.requestPromotedOngoing", true)
-            // Samsung keeps live notifications and the Now Bar for a list of its own apps, unless the note carries this. Its
-            // sibling "ongoingActivityNoti.style" must stay out, and other phones ignore it. Seen working by other
-            // open-source apps on One UI 8.5 and 9.
-            b.extras.putBoolean("android.ongoingActivityNoti.automation", true)
+            // No Samsung extra: "android.ongoingActivityNoti.automation" does open the Now Bar, but signs the note as
+            // "Gemini Intelligence". Under its own name an app gets there with a developer option (ui/LivePages.kt).
             // One UI draws the progress and big text styles in the bar; the figures of Android 17 it does not know there.
             if (!(Build.VERSION.SDK_INT >= 37 && !samsung && card.figures.isNotEmpty() && figures(b, card))) b.setStyle(if (card.progress != null) line(c, card) else Notification.BigTextStyle().bigText(card.text))
         } else {

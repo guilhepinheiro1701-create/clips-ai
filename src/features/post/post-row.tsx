@@ -3,14 +3,14 @@
 /** One post in a list, and everything about it in a dialog. */
 import { useState } from 'react';
 import Link from 'next/link';
-import { Ban, Clock, ExternalLink, Film, RotateCcw } from 'lucide-react';
+import { Ban, Clock, Pencil, ExternalLink, Film, RotateCcw } from 'lucide-react';
 import { toast } from 'sonner';
-import { Row, Status } from '@/components/glass';
+import { Labelled, Row, Status } from '@/components/glass';
 import { lit } from '@/components/glass/light';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import { Input, Textarea } from '@/components/ui/input';
 import { api, describeError } from '@/lib/client/api';
 import { cn } from '@/lib/utils';
 import { KIND_LABEL, KIND_TONE, explain, instantOf, kindOf, platformBadge, platformHue, platformName, titleOf, type Post } from './posts';
@@ -48,6 +48,7 @@ export function PostRow({ post, onChanged, when = 'full' }: { post: Post; onChan
 export function PostDialog({ post, open, onOpenChange, onChanged }: { post: Post; open: boolean; onOpenChange: (open: boolean) => void; onChanged: () => void }) {
   const [asking, setAsking] = useState<'cancel' | 'retry' | null>(null);
   const [when, setWhen] = useState('');
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const kind = kindOf(post);
   const at = instantOf(post);
@@ -71,9 +72,10 @@ export function PostDialog({ post, open, onOpenChange, onChanged }: { post: Post
 
   return (
     <>
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog open={open} onOpenChange={(o) => { if (!o) setEditing(false); onOpenChange(o); }}>
         <DialogContent className="max-w-md">
-          <DialogHeader><DialogTitle>Post no {name}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>{editing ? `Mudar o post no ${name}` : `Post no ${name}`}</DialogTitle></DialogHeader>
+          {editing ? <EditPost post={post} onDone={(saved) => { setEditing(false); if (saved) { onOpenChange(false); onChanged(); } }} /> : <>
           <div className="well space-y-2 p-[18px]">
             <Status tone={KIND_TONE[kind]}>{KIND_LABEL[kind]}</Status>
             <p className="text-[17px] font-medium leading-[23px]">{titleOf(post)}</p>
@@ -94,8 +96,10 @@ export function PostDialog({ post, open, onOpenChange, onChanged }: { post: Post
               </>
             )}
             {post.clipId && <Button asChild size="lg" variant="outline"><Link href={`/clips/${post.clipId}`}><Film /> Ver o clipe</Link></Button>}
+            {kind === 'scheduled' && <Button size="lg" variant="outline" onClick={() => setEditing(true)}><Pencil /> Mudar texto ou horário</Button>}
             {kind === 'scheduled' && <Button size="lg" variant="destructive" onClick={() => setAsking('cancel')}><Ban /> Cancelar este post</Button>}
           </div>
+          </>}
         </DialogContent>
       </Dialog>
       <ConfirmDialog
@@ -110,5 +114,43 @@ export function PostDialog({ post, open, onOpenChange, onChanged }: { post: Post
         onConfirm={() => asking && void change(asking)}
       />
     </>
+  );
+}
+
+/** What an input of type datetime-local takes: the owner's own clock. */
+const localValue = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+
+/** The words and the time of a post that has not gone out. */
+function EditPost({ post, onDone }: { post: Post; onDone: (saved: boolean) => void }) {
+  const before = post.scheduledAt ? localValue(new Date(post.scheduledAt)) : '';
+  const [title, setTitle] = useState(post.title);
+  const [caption, setCaption] = useState(post.caption ?? '');
+  const [tags, setTags] = useState((post.hashtags ?? []).map((h) => `#${h}`).join(' '));
+  const [when, setWhen] = useState(before);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      const hashtags = [...new Set(tags.split(/[\s,]+/).map((t) => t.replace(/^#+/, '')).filter(Boolean))].slice(0, 30);
+      await api.patch(`/api/social/posts/${post.id}`, { action: 'edit', title, caption, hashtags, ...(when && when !== before ? { scheduleAt: new Date(when).toISOString() } : {}) });
+      toast.success('Post mudado');
+      onDone(true);
+    } catch (err) {
+      toast.error(describeError(err).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <Labelled label="Título" htmlFor="post-title"><Input id="post-title" value={title} maxLength={post.platform === 'youtube' ? 100 : 300} onChange={(e) => setTitle(e.target.value)} /></Labelled>
+      <Labelled label="Legenda" htmlFor="post-caption"><Textarea id="post-caption" rows={5} value={caption} maxLength={post.platform === 'youtube' ? 5000 : 2200} onChange={(e) => setCaption(e.target.value)} /></Labelled>
+      <Labelled label="Hashtags" htmlFor="post-tags"><Input id="post-tags" value={tags} onChange={(e) => setTags(e.target.value)} /></Labelled>
+      <Labelled label="Quando sai" htmlFor="post-when"><Input id="post-when" type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} /></Labelled>
+      <div className="flex gap-2.5">
+        <Button type="button" size="lg" variant="outline" className="flex-1" onClick={() => onDone(false)}>Voltar</Button>
+        <Button type="submit" size="lg" className="flex-1" disabled={busy || !when || (post.platform === 'youtube' && !title.trim())}>Salvar</Button>
+      </div>
+    </form>
   );
 }

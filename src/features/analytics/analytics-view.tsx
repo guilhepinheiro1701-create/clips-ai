@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { BarChart3, Eye, Film, RefreshCw, Trophy } from 'lucide-react';
+import { BarChart3, Eye, Film, RefreshCw, Trophy, Unlock } from 'lucide-react';
 import { EmptyState } from '@/components/common/empty-state';
 import { ErrorState } from '@/components/common/error-state';
 import { PageHeader } from '@/components/common/page-header';
@@ -19,10 +19,11 @@ import { AnimatedNumber } from '@/components/ui/animated-number';
 import { Button } from '@/components/ui/button';
 import { PlatformMark, dayAndTime } from '@/features/post/post-row';
 import { platformHue, platformName } from '@/features/post/posts';
+import { useSetting } from '@/features/settings/use-setting';
 import { api, describeError } from '@/lib/client/api';
 import type { Metrics, MetricsVideo } from '@/lib/metrics';
 import { cn } from '@/lib/utils';
-import { compact, count, whole } from '@/lib/words';
+import { compact, count, listed, whole } from '@/lib/words';
 import { Loading, Production } from './production';
 
 const WINDOWS = [['7', '7 dias'], ['30', '30 dias'], ['90', '90 dias'], ['0', 'Tudo']] as const;
@@ -88,10 +89,24 @@ function Views() {
           </div>
         </>
       )}
+      <MoreNumbers />
       <p className="px-1.5 text-[13px] text-foreground/50">
         {m.sources.viewx ? `Viewx lida em ${dayAndTime(new Date(m.sources.viewx))}` : 'Conecte a Viewx para ver todas as redes'}
         {m.sources.clipforge > 0 && ` · ${count(m.sources.clipforge, 'post')} do ClipForge`}
       </p>
+    </div>
+  );
+}
+
+/** Networks that would tell more if the owner let them, and the way there. */
+function MoreNumbers() {
+  const { data } = useSetting<{ accounts: Array<{ platform: string; permissions: Array<{ granted: boolean }> }> }>('/api/analytics/access');
+  const closed = data?.accounts.filter((a) => a.permissions.some((p) => !p.granted)) ?? [];
+  if (!closed.length) return null;
+  return (
+    <div className="glass flex flex-wrap items-center justify-between gap-3 p-[18px]">
+      <p className="min-w-0 flex-1 basis-64 text-[15px] leading-[21px]">Dá para ler mais números de {listed(closed.map((a) => platformName(a.platform)))}: retenção, alcance, público.</p>
+      <Button asChild size="sm" variant="secondary"><Link href="/settings#social"><Unlock /> Liberar métricas</Link></Button>
     </div>
   );
 }

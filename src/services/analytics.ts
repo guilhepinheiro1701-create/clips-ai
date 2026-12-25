@@ -13,6 +13,7 @@ import { errors } from '@/lib/errors';
 import { engagement, median, heat, patterns, type AnalysedVideo, type Pattern } from '@/lib/analytics';
 import { linkKey } from '@/lib/metrics';
 import { request } from '@/social/http';
+import { metricGuide } from '@/social/metric-guides';
 import { appConfig, CONNECTORS, INSIGHTS, tokensFor } from '@/social/service';
 import { isPlatform, PLATFORMS, type Platform, type Tokens } from '@/social/types';
 import { queryYoutube, type YoutubeQuery } from '@/social/insights/youtube';
@@ -129,7 +130,8 @@ export async function analyticsAccess(userId: string) {
         const day = new Date().toISOString().slice(0, 10);
         problem = await queryYoutube(tokens, { metrics: 'views', startDate: day, endDate: day }).then(() => null, (err: Error) => err.message);
       }
-      return { ...base, ready: scopes.every((s) => s.granted) && !problem, permissions: scopes, problem };
+      const missing = scopes.filter((s) => !s.granted).map((s) => s.permission);
+      return { ...base, ready: !missing.length && !problem, permissions: scopes, problem, ...(missing.length ? { how: metricGuide(p, missing) } : {}) };
     } catch (err) {
       return { ...base, ready: false, permissions: [], problem: (err as Error).message };
     }

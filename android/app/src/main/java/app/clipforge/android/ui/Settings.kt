@@ -180,6 +180,18 @@ private fun console(platform: String) = when (platform) {
 }
 private fun accountName(a: JsonObject) = a.str("handle")?.let { "@" + it.trimStart('@') } ?: a.str("name").orEmpty()
 
+/** Networks that would tell more if the owner let them, and the way there. */
+@Composable
+fun MoreNumbers() {
+    val nav = LocalNav.current
+    val closed = setting("analytics/access").data.list("accounts").filter { a -> a.list("permissions").any { it.flag("granted") == false } }.mapNotNull { it.str("platform") }
+    if (closed.isEmpty()) return
+    Column(Modifier.fillMaxWidth().glass().padding(18.dp), Arrangement.spacedBy(12.dp)) {
+        Say("Dá para ler mais números de ${closed.map(::platformName).let { if (it.size > 1) it.dropLast(1).joinToString(", ") + " e " + it.last() else it[0] }}: retenção, alcance, público.")
+        GlassButton("Liberar métricas", Modifier.fillMaxWidth(), icon = Icons.Chart) { nav.navigate("settings/social") }
+    }
+}
+
 @Composable
 private fun Social() {
     val app = LocalApp.current
@@ -381,8 +393,9 @@ private fun Network(p: JsonObject, accounts: List<JsonObject>, access: JsonObjec
         sign.Form()
         if (accounts.isNotEmpty() && locked.isNotEmpty()) Column(Modifier.fillMaxWidth().well().padding(16.dp), Arrangement.spacedBy(10.dp)) {
             Say("Dá para ler mais números desta rede: ${locked.joinToString("; ") { l -> l.str("permission").orEmpty().let { Opens[it.substringAfterLast('/')] ?: it } }}.")
-            Say(if (id == "youtube") "Antes, ative a “YouTube Analytics API” no mesmo projeto do Google Cloud." else "Antes, adicione ao seu app no ${site.name}: ${locked.joinToString { it.str("permission").orEmpty() }}. Sem isso o login é recusado.", Ink.Tertiary)
-            GlassButton("Liberar métricas", Modifier.fillMaxWidth(), icon = Icons.Chart, busy = s.busy) { sign.start("metrics" to true) }
+            Steps(*access.words("how").toTypedArray())
+            GlassButton("Abrir ${site.name}", Modifier.fillMaxWidth(), icon = Icons.External) { runCatching { links.openUri(site.url) } }
+            GlassButton("Liberar métricas", Modifier.fillMaxWidth(), Look.Solid, Icons.Chart, busy = s.busy) { sign.start("metrics" to true) }
         }
         if (accounts.isNotEmpty()) access.str("problem")?.let { Say("Métricas: " + if ("can no longer be read" in it) "o login salvo não abre mais. Conecte a conta de novo." else it, Ink.Warn) }
         ActionRow(Icons.Tools, "App de desenvolvedor", if (form) "Fechar" else if (ready) "Pronto. Toque para mudar" else "Preencha para conectar") { form = !form }
@@ -475,6 +488,7 @@ private fun Mcp() {
             token?.let { Panel("Seu token") { Status("Copie agora: ele só aparece esta vez", Ink.Warn, lines = 2); CopyBox("Token", it, secret = true) } }
             if (on) Panel("Como conectar") {
                 CopyBox("Endereço", url)
+                if (!url.startsWith("https://")) Say("Este endereço só serve para programas na sua rede, como o Claude Code. Para adicionar como conector no site ou no app do Claude, ele precisa começar com https:// e abrir de fora de casa: use o mesmo que já está lá.", Ink.Tertiary)
                 CopyBox("Claude Code", "claude mcp add --transport http clipforge $url --header \"Authorization: Bearer $shown\"", secret = token != null)
                 CopyBox("Claude Desktop, em Settings, Developer, Edit config", """{
   "mcpServers": {

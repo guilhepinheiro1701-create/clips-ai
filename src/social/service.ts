@@ -392,6 +392,8 @@ export async function tiktokCreatorInfo(userId: string, accountId: string): Prom
 const locks = globalThis as unknown as { __socialCreate?: Promise<unknown>; __socialTick?: Promise<void> | null };
 
 export const ACTIVE = ['scheduled', 'posting', 'processing', 'published'];
+const AHEAD = ['scheduled', 'posting', 'processing'];
+const OVER = ['published', 'failed', 'cancelled'];
 
 export interface PostTarget {
   accountId: string;
@@ -609,13 +611,46 @@ export async function copyScheduled(
 }
 
 export async function listPosts(userId: string, filter: { clipId?: string; id?: string; limit?: number } = {}) {
-  const rows = await prisma.socialPost.findMany({
-    where: { userId, ...(filter.clipId ? { clipId: filter.clipId } : {}), ...(filter.id ? { id: filter.id } : {}) },
+  const read = (status: string[], take?: number) => prisma.socialPost.findMany({
+    where: { userId, status: { in: status }, ...(filter.clipId ? { clipId: filter.clipId } : {}), ...(filter.id ? { id: filter.id } : {}) },
     orderBy: { createdAt: 'desc' },
-    take: Math.min(filter.limit ?? 100, 200),
+    ...(take ? { take } : {}),
     include: postInclude,
   });
-  return rows.map(postDto);
+  // The limit is for what is over. A post still to go out is never left off, however long ago it was queued.
+  const [ahead, over] = await Promise.all([read(AHEAD), read(OVER, Math.min(filter.limit ?? 100, 200))]);
+  return [...ahead, ...over].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).map(postDto);
+}
+
+/** How many posts there are in each state, all of them. */
+export async function countPosts(userId: string): Promise<Record<string, number>> {
+  const rows = await prisma.socialPost.groupBy({ by: ['status'], where: { userId }, _count: { _all: true } });
+  return Object.fromEntries(rows.map((r) => [r.status, r._count._all]));
+}
+
+/**
+ * Change a post that still waits for its time: its words, its time, or both.
+ * One the posting mode queued becomes the owner's own, so a later change of
+ * mode does not take it back.
+ */
+export async function editPost(userId: string, id: string, change: { title?: string; caption?: string; hashtags?: string[]; at?: Date }) {
+  const post = await prisma.socialPost.findFirst({ where: { id, userId } });
+  if (!post) throw errors.notFound('Post');
+  if (change.at && change.at.getTime() < Date.now()) throw errors.validation('That time has already passed.');
+  if (change.title !== undefined && post.platform === 'youtube' && !change.title.trim()) throw errors.validation('YouTube needs a title.');
+  const caption = change.caption === undefined ? undefined : withCredit(change.caption.trim(), post.clipId ? await musicCredit(post.clipId) : null);
+  const { count } = await prisma.socialPost.updateMany({
+    where: { id, status: 'scheduled' },
+    data: {
+      ...(change.title !== undefined ? { title: change.title.trim() } : {}),
+      ...(caption !== undefined ? { caption } : {}),
+      ...(change.hashtags ? { hashtags: change.hashtags } : {}),
+      ...(change.at ? { scheduledAt: change.at, error: null } : {}),
+      options: { ...optionsOf(post), auto: undefined, ...(change.at ? { heldSince: undefined } : {}) } as object,
+    },
+  });
+  if (!count) throw errors.conflict('Only a post that has not started can be changed.');
+  return (await listPosts(userId, { id }))[0];
 }
 
 /** Cancel a post that has not started, or queue a failed one again: now, or at a time to come. */
@@ -640,7 +675,7 @@ export async function changePost(userId: string, id: string, action: 'cancel' | 
     // Connecting an account again makes a new one: the post goes to it.
     const accountId = post.accountId ?? (await prisma.socialAccount.findFirst({ where: { userId, platform: post.platform }, orderBy: { createdAt: 'asc' } }))?.id;
     if (!accountId) throw errors.validation(`No ${CONNECTORS[post.platform as Platform]?.label ?? post.platform} account is connected.`);
-    await prisma.socialPost.update({ where: { id }, data: { accountId, status: 'scheduled', scheduledAt: at && at.getTime() > Date.now() ? at : new Date(), options: { ...optionsOf(post), heldSince: undefined } as object, error: null, externalId: null, startedAt: null } });
+    await prisma.socialPost.update({ where: { id }, data: { accountId, status: 'scheduled', scheduledAt: at && at.getTime() > Date.now() ? at : new Date(), options: { ...optionsOf(post), heldSince: undefined, private: undefined, again: undefined } as object, error: null, externalId: null, startedAt: null } });
     kick();
   }
   return (await listPosts(userId, { id }))[0];
@@ -750,7 +785,12 @@ async function hold(post: { id: string; options: unknown }, from: 'scheduled' | 
 export async function runPost(id: string): Promise<void> {
   const post = await prisma.socialPost.findUnique({ where: { id }, include: { account: true } });
   if (!post) return;
+  // On Meta nothing is public before one last call, so a restart until then can start over.
+  const options = optionsOf(post);
+  const restartable = post.platform === 'instagram' || post.platform === 'facebook';
+  const mark = (on: boolean) => prisma.socialPost.update({ where: { id }, data: { options: { ...options, private: on || undefined } as object } });
   try {
+    if (restartable) await mark(true);
     if (!post.account) throw new Error('The account was disconnected.');
     if (!isPlatform(post.platform)) throw new Error(`Unknown platform ${post.platform}.`);
     const render = post.renderJobId
@@ -767,11 +807,12 @@ export async function runPost(id: string): Promise<void> {
         caption: post.caption,
         hashtags: post.hashtags,
         privacy: post.privacy,
-        options: (post.options as Record<string, unknown> | null) ?? {},
+        options,
         file: { path: local.path, size },
         accountExternalId: post.account.externalId,
         accountHandle: post.account.handle,
         durationSec: render.durationSec,
+        beforePublic: async () => { if (restartable) await mark(false); },
       });
       const saved = await prisma.socialPost.update({
         where: { id },
@@ -918,11 +959,17 @@ export function kick(): void {
 }
 
 /**
- * Posts left "posting" by a previous process stopped mid-upload. They are not
- * retried by themselves (the platform may have the video already): they fail,
+ * Posts left "posting" by a previous process stopped mid-upload (an update of
+ * the server does that). Where nothing can have come out yet the post goes
+ * again, once. Elsewhere the platform may have the video already: it fails,
  * and the owner can look and retry.
  */
 export async function recoverInterruptedPosts(): Promise<void> {
+  for (const post of await prisma.socialPost.findMany({ where: { status: 'posting' } })) {
+    const options = optionsOf(post);
+    if (options.private !== true || options.again === true) continue;
+    await prisma.socialPost.updateMany({ where: { id: post.id, status: 'posting' }, data: { status: 'scheduled', startedAt: null, options: { ...options, private: undefined, again: true } as object } });
+  }
   await prisma.socialPost.updateMany({
     where: { status: 'posting' },
     data: { status: 'failed', error: 'ClipForge restarted during the upload. Check the platform, then retry if the video is not there.' },

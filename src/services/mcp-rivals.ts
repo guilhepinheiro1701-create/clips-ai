@@ -123,7 +123,7 @@ export const RIVAL_TOOLS: Tool[] = [
       const list = videos
         .filter((v) => (!a.platform || v.platform === a.platform) && (!a.min_outlier || (v.outlier ?? 0) >= Number(a.min_outlier)) && (!a.max_seconds || (v.durationSec !== null && v.durationSec <= Number(a.max_seconds))))
         .sort((x, y) => (key ? (y[key] ?? -1) - (x[key] ?? -1) : (y.publishedAt ?? '').localeCompare(x.publishedAt ?? '')));
-      return { found: list.length, videos: list.slice(0, Math.min(100, Math.max(1, Number(a.limit) || 25))).map(lean), legend: LEGEND };
+      return { found: list.length, videos: list.slice(0, Math.min(100, Math.max(1, Number(a.limit) || 25))).map(lean), ...(key && !list.some((v) => v[key] !== null) ? { note: `No video has ${key} yet, so this order means nothing. Views per hour need two readings some hours apart.` } : {}), legend: LEGEND };
     },
   },
   {

@@ -17,6 +17,7 @@ export interface Post {
   accountName: string | null;
   title: string;
   caption?: string;
+  hashtags?: string[];
   privacy?: string | null;
   status: string;
   scheduledAt: string | null;

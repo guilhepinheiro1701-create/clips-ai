@@ -18,7 +18,10 @@ import {
   changePost,
   configView,
   copyScheduled,
+  countPosts,
   createPosts,
+  editPost,
+  recoverInterruptedPosts,
   refreshScheduled,
   finishConnect,
   listPosts,
@@ -433,5 +436,44 @@ describe('liking our own posts', () => {
     expect(await asked()).toContain('youtube.force-ssl');
     await setLike(USER, 'youtube', false);
     expect(await asked()).not.toContain('force-ssl');
+  });
+});
+
+describe('a post that waits', () => {
+  const post = (over: Row): Row => ({ id: 'p', userId: USER, clipId: null, platform: 'tiktok', status: 'scheduled', title: 'Old', caption: 'Old words', hashtags: ['a'], options: {}, createdAt: new Date(), scheduledAt: new Date(Date.now() + 3600_000), error: null, ...over });
+
+  it('takes new words and a new time, and is the owner\'s from then on', async () => {
+    db.tables.socialPost = [post({ options: { auto: true, categoryId: 7 } })];
+    const at = new Date(Date.now() + 7200_000);
+    const p = await editPost(USER, 'p', { title: ' New ', at });
+    expect(p).toMatchObject({ title: 'New', caption: 'Old words', hashtags: ['a'], scheduledAt: at });
+    expect((db.tables.socialPost[0]!.options as Row).auto).toBeUndefined();
+    expect((db.tables.socialPost[0]!.options as Row).categoryId).toBe(7);
+  });
+
+  it('refuses a time gone by, a YouTube post without title, and one already on its way', async () => {
+    db.tables.socialPost = [post({}), post({ id: 'y', platform: 'youtube' }), post({ id: 'go', status: 'posting' })];
+    await expect(editPost(USER, 'p', { at: new Date(Date.now() - 1000) })).rejects.toThrow(/already passed/);
+    await expect(editPost(USER, 'y', { title: ' ' })).rejects.toThrow(/needs a title/);
+    await expect(editPost(USER, 'go', { title: 'x' })).rejects.toThrow(/has not started can be changed/);
+    await expect(editPost('someone-else', 'p', { title: 'x' })).rejects.toThrow();
+  });
+
+  it('is listed however many came after it, and counted', async () => {
+    db.tables.socialPost = [post({ createdAt: new Date(0) }), ...Array.from({ length: 5 }, (_, i) => post({ id: `d${i}`, status: 'published', createdAt: new Date(1000 + i) }))];
+    expect((await listPosts(USER, { limit: 2 })).at(-1)?.id).toBe('p');
+    expect(await countPosts(USER)).toEqual({ scheduled: 1, published: 5 });
+  });
+
+  it('goes again by itself after a restart only while nothing can be public, and only once', async () => {
+    db.tables.socialPost = [
+      post({ id: 'safe', platform: 'facebook', status: 'posting', options: { private: true } }),
+      post({ id: 'twice', platform: 'facebook', status: 'posting', options: { private: true, again: true } }),
+      post({ id: 'maybe', platform: 'facebook', status: 'posting', options: {} }),
+      post({ id: 'tube', platform: 'youtube', status: 'posting', options: {} }),
+    ];
+    await recoverInterruptedPosts();
+    expect(db.tables.socialPost.map((p) => p.status)).toEqual(['scheduled', 'failed', 'failed', 'failed']);
+    expect(db.tables.socialPost[0]!.options).toMatchObject({ again: true });
   });
 });

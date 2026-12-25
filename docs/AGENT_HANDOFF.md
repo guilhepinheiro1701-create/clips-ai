@@ -1081,7 +1081,7 @@ measurements; this is what an agent needs on top of it.
       Each runs once and stops.
 
 38. Now Bar, glass, the champions' style (server 1.22.0, APK 1.15.0).
-    - **Now Bar** (`LiveNote.build`): Samsung promotes only its own list of
+    - **Now Bar** (`LiveNote.build`; changed by entry 47): Samsung promotes only its own list of
       apps unless the note has the extra `android.ongoingActivityNoti.automation`
       = true. Never set `android.ongoingActivityNoti.style`, `setColorized`
       or a custom view with it. On Samsung the note uses ProgressStyle or
@@ -1238,6 +1238,15 @@ measurements; this is what an agent needs on top of it.
     - The networks themselves were not reachable when this was written: the
       readers were tested on recorded shapes. Check the first live reading.
 
+47. The Now Bar under our own name (app 1.21.0). On the owner's S26 Ultra
+    (Android 17) the extra `android.ongoingActivityNoti.automation` did open
+    the Now Bar, signed "Gemini Intelligence" with Gemini's logo: it is the
+    lane for Gemini acting in an app. It is gone; do not bring it back. An app
+    outside Samsung's list gets there as itself only with Developer options ›
+    "Live notifications for all apps"; settings explain it (gymlog #39,
+    ridelink #4, badasugi #83 and tafra #367 found the same). Not yet seen on
+    the owner's phone. `ic_note` is the app's face with the eyes as holes.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.
@@ -1262,3 +1271,22 @@ measurements; this is what an agent needs on top of it.
 - `drawtext` box height follows each line's glyphs unless `y_align=font`.
 - Older tests may encode old behaviour on purpose. Update them only when
   the behaviour change is intended, and say so in the commit.
+
+48. Scheduled posts can be changed (1.28.0 / app 1.21.0).
+    - `editPost` (service.ts): PATCH `/api/social/posts/[id]` with action
+      `edit`; MCP `update_post` and `cancel_post`; the post dialog on the site;
+      PostSheet in the app. An edited post loses `options.auto`, so changing
+      the posting mode no longer deletes or replans it.
+    - `listPosts` returns every post still to go out plus the newest `limit` of
+      the finished ones. Totals come from `countPosts`, never from the list.
+    - Instagram and Facebook posts carry `options.private` until the call that
+      publishes (`PostInput.beforePublic`). A restart before that re-queues the
+      post once (`options.again`); YouTube and TikTok still fail and wait for
+      the owner, since a second copy could come out.
+    - Steps for the metric permissions: `src/social/metric-guides.ts`, served
+      by `/api/analytics/access` as `how`. Reading other Instagram accounts
+      (competitors) needs `instagram_manage_insights` too.
+    - `findMoments` matches whole words and weighs rare ones and phrases above
+      everyday ones; `rivalBrief` asks for a weight of 20.
+    - The YouTube channel's low median is real, not a bug: most Shorts posted
+      since 2026-12-16 have under 10 views, against over 400 the week before.

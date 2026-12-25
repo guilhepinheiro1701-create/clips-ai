@@ -75,6 +75,14 @@ describe.skipIf(!url)('following a channel', () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ start_sec: 10, end_sec: 25, words: ['padre', 'demonio'], already_clipped: true });
     expect(await findMoments('someone-else', ['padre'])).toEqual([]);
+    // A piece of a longer word is another word; a plural is not.
+    expect(await findMoments(userId, ['madr', 'superior'])).toEqual([]);
+    expect(await findMoments(userId, ['superiora', 'sala entrou'])).toHaveLength(1);
+    // The same recording in a second project is one passage.
+    const copy = await db.project.create({ data: { userId, name: 'Podcast (2)', options: {} } });
+    const again = await db.video.create({ data: { projectId: copy.id, originalName: 'a.mp4', mimeType: 'video/mp4' } });
+    await db.transcript.create({ data: { videoId: again.id, provider: 't', segments: { create: [{ index: 0, start: 10, end: 14, text: 'O PADRE entrou na sala' }, { index: 1, start: 20, end: 25, text: 'e expulsou o Demônio dali' }] } } });
+    expect(await findMoments(userId, ['padre', 'demônio'])).toHaveLength(1);
     const brief = await rivalBrief(userId, 30);
     expect(brief.winning_now[0]!.my_moments).toHaveLength(1);
   });

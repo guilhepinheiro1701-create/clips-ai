@@ -41,6 +41,13 @@ describe('MCP posting tools', () => {
     expect(r[0]!.open_notes).toEqual([{ note_id: 'n1', at: '1:12', at_sec: 72.4, text: 'rosto fora do quadro' }]);
   });
 
+  it('update_post sends only what changes, and cancel_post cancels', async () => {
+    const sent = stubApi({ 'PATCH /api/social/posts/p1': { post: { id: 'p1', status: 'scheduled' } } });
+    await tool('update_post').run({ post_id: 'p1', hashtags: ['#a', 'b'], schedule_at: '2027-01-02T18:00:00-03:00' });
+    await tool('cancel_post').run({ post_id: 'p1' });
+    expect(sent.map((s) => s.body)).toEqual([{ action: 'edit', hashtags: ['a', 'b'], scheduleAt: '2027-01-02T18:00:00-03:00' }, { action: 'cancel' }]);
+  });
+
   it('offers list_social_accounts, post_clip and get_post_status', () => {
     expect(TOOLS.map((t) => t.name)).toEqual(expect.arrayContaining([
         'list_social_accounts', 'post_clip', 'get_post_status', 'submit_for_review', 'list_review_items', 'get_review_item',

@@ -47,7 +47,7 @@ export interface SocialOverview {
 }
 
 /** Which numbers an account may read (GET /api/analytics/access). */
-interface Access { platform: string; problem: string | null; permissions: Array<{ permission: string; opens: string; granted: boolean }> }
+interface Access { platform: string; problem: string | null; how?: string[]; permissions: Array<{ permission: string; opens: string; granted: boolean }> }
 
 const OPENS: Record<string, string> = {
   'yt-analytics.readonly': 'tempo assistido, curva de retenção, origem das views, público e inscritos por vídeo',
@@ -153,9 +153,11 @@ function PlatformPane({ platform: p, accounts, access, onChange }: { platform: S
       {accounts.length > 0 && locked.length > 0 && (
         <div className="well space-y-3 p-4">
           <p className="text-[15px] leading-[21px]">Dá para ler mais números desta rede: {locked.map((s) => OPENS[s.permission.split('/').pop()!] ?? s.permission).join('; ')}.</p>
-          {p.id !== 'youtube' && <p className="text-[13px] leading-[18px] text-muted-foreground">Antes, adicione ao seu app no {CONSOLE[p.id].name}: {locked.map((s) => s.permission).join(', ')}. Sem isso o login é recusado.</p>}
-          {p.id === 'youtube' && <p className="text-[13px] leading-[18px] text-muted-foreground">Antes, ative a “YouTube Analytics API” no mesmo projeto do Google Cloud.</p>}
-          <Button size="sm" variant="secondary" disabled={busy} onClick={() => void connect(true)}><ChartNoAxesColumn /> Liberar métricas</Button>
+          <ol className="list-decimal space-y-1.5 pl-5 text-[13px] leading-[18px] text-muted-foreground">{access?.how?.map((step) => <li key={step}>{step}</li>)}</ol>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy} onClick={() => void connect(true)}><ChartNoAxesColumn /> Liberar métricas</Button>
+            <Button asChild size="sm" variant="secondary"><a href={CONSOLE[p.id].href} target="_blank" rel="noreferrer"><ExternalLink /> Abrir {CONSOLE[p.id].name}</a></Button>
+          </div>
         </div>
       )}
       {access?.problem && accounts.length > 0 && <p className="text-[13px] leading-[18px] text-destructive">Métricas: {/can no longer be read/.test(access.problem) ? 'o login salvo não abre mais. Conecte a conta de novo.' : access.problem}</p>}

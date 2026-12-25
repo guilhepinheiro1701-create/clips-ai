@@ -43,6 +43,8 @@ export interface PostInput {
   accountHandle: string | null;
   /** Length of the rendered video, for the platforms' limits. */
   durationSec: number;
+  /** Called right before the step that makes the video public, where that is a step of its own. */
+  beforePublic?: () => Promise<void>;
 }
 
 /** Where a post stands after a step. */
@@ -82,7 +84,8 @@ export function hashtagLine(tags: string[]): string {
 /** Caption followed by its hashtags, the way TikTok and Instagram show them. */
 export function captionWithTags(caption: string, tags: string[]): string {
   const line = hashtagLine(tags);
-  return [caption.trim(), line].filter(Boolean).join('\n\n');
+  // Two texts joined with a full stop leave "casamento?. Você".
+  return [caption.trim().replace(/([?!…])\.(?=\s|$)/g, '$1'), line].filter(Boolean).join('\n\n');
 }
 
 /** Meta's sign-in goes through with the old choice unless the owner edits it there. */

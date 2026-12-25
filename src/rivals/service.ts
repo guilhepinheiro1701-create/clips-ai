@@ -210,7 +210,7 @@ export async function rivalReport(userId: string, days = 30): Promise<RivalRepor
     mine: own.mine,
     networks: [
       { platform: 'youtube', ready: has('youtube'), why: has('youtube') ? null : 'Conecte a sua conta do YouTube em Ajustes.' },
-      { platform: 'instagram', ready: has('instagram'), why: has('instagram') ? 'Só contas Comercial ou Criador aparecem.' : 'Conecte a sua conta do Instagram em Ajustes.' },
+      { platform: 'instagram', ready: has('instagram'), why: has('instagram') ? 'Só contas Comercial ou Criador aparecem, e o app da Meta precisa da permissão instagram_manage_insights (Liberar métricas).' : 'Conecte a sua conta do Instagram em Ajustes.' },
       { platform: 'tiktok', ready: true, why: 'Sem API para isso: ClipForge lê a página pública, e o TikTok pode recusar.' },
     ],
     lastReadAt: rows.map((r) => r.readAt?.toISOString()).filter((x): x is string => Boolean(x)).sort().at(-1) ?? null,

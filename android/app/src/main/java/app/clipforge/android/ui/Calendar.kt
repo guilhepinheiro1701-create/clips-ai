@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -14,6 +15,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.clipforge.android.Overview
@@ -125,9 +127,36 @@ private fun ColumnScope.PostSheet(snapshot: Post) {
         sheets.pickTime("Quando postar?", "Agendar") { at -> app.act("Agendado de novo") { api.retryPost(post.id, at.toString()) } }
     }
     post.clipId?.let { clip -> GlassButton("Ver o clipe", Modifier.fillMaxWidth(), icon = Icons.Film) { sheets.hide(); sheets.goTo("clip/$clip") } }
+    if (post.kind == PostKind.Scheduled) {
+        GlassButton("Mudar o horário", Modifier.fillMaxWidth(), icon = Icons.Clock) {
+            sheets.pickTime("Quando postar?", "Mudar", post.instant) { at -> app.act("Mudou para ${at.dayAndTime()}") { api.editPost(post.id, post.title, post.caption, post.hashtags, at.toString()) } }
+        }
+        GlassButton("Mudar o texto", Modifier.fillMaxWidth(), icon = Icons.Edit) { sheets.show("Texto no ${platformName(post.platform)}") { PostText(post) } }
+    }
     if (post.kind == PostKind.Scheduled) GlassButton("Cancelar este post", Modifier.fillMaxWidth(), Look.Danger, Icons.Trash) {
         sheets.confirm("Cancelar este post?", "Ele não sai no ${platformName(post.platform)}. Você pode agendar o clipe de novo depois.", "Cancelar post", Look.Danger) {
             app.act("Post cancelado") { api.changePost(post.id, "cancel") }
         }
+    }
+}
+
+/** The words of a post that has not gone out. */
+@Composable
+fun ColumnScope.PostText(post: Post) {
+    val app = LocalApp.current
+    val api = LocalApi.current
+    val sheets = LocalSheets.current
+    var title by remember { mutableStateOf(post.title) }
+    var caption by remember { mutableStateOf(post.caption) }
+    var tags by remember { mutableStateOf(post.hashtags.joinToString(" ") { "#$it" }) }
+    var busy by remember { mutableStateOf(false) }
+    val sentences = KeyboardOptions(KeyboardCapitalization.Sentences)
+    val youtube = post.platform == "youtube"
+    Field(title, "Título", keyboard = sentences) { title = it.take(if (youtube) 100 else 300) }
+    Field(caption, "Legenda", lines = 4, keyboard = sentences) { caption = it.take(if (youtube) 5000 else 2200) }
+    Field(tags, "Hashtags", hint = "#podcast #shorts") { tags = it }
+    GlassButton(if (youtube && title.isBlank()) "O YouTube precisa de título" else "Salvar", Modifier.fillMaxWidth(), Look.Solid, enabled = !youtube || title.isNotBlank(), busy = busy) {
+        busy = true
+        app.act("Texto mudado") { try { api.editPost(post.id, title.trim(), caption.trim(), parseTags(tags), null); sheets.hide() } finally { busy = false } }
     }
 }

@@ -127,6 +127,7 @@ export const facebook: Connector = {
         await new Promise((r) => setTimeout(r, 5000 * attempt));
       }
     }
+    await post.beforePublic?.();
     await request(pageUrl, {
       form: {
         upload_phase: 'finish',

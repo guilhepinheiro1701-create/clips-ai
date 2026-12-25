@@ -135,12 +135,14 @@ export function forecastDaily(history: number[], horizon: number) {
   return out;
 }
 
+const MAX_SPREAD = 5;
 /** low/high as a fraction of base over the window, for scaling paces. */
 function spreadOf(daily: Array<Record<Scenario, number>>): { low: number; high: number } {
   const sum = (k: Scenario) => daily.reduce((s, d) => s + d[k], 0);
   const base = sum('base');
   if (base <= 0) return { low: 0.6, high: 1.5 };
-  return { low: Math.min(1, sum('low') / base), high: Math.max(1, sum('high') / base) };
+  // Next to a base of almost nothing any spread is thousands of times it.
+  return { low: Math.min(1, sum('low') / base), high: Math.min(MAX_SPREAD, Math.max(1, sum('high') / base)) };
 }
 
 // --- Paces ------------------------------------------------------------------

@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.rememberNavController
 import app.clipforge.android.data.*
 import app.clipforge.android.ui.*
+import app.clipforge.android.live.LiveNote
+import app.clipforge.android.live.LivePrefs
 import dev.chrisbanes.haze.HazeState
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assume.assumeTrue
@@ -101,6 +103,11 @@ class PagesTest {
     }
     @Test @Config(qualifiers = "w384dp-h3000dp-xhdpi") fun widgetsPage() { pulse(); shoot("widgets") { WidgetsScreen() } }
     @Test @Config(qualifiers = "w384dp-h2300dp-xhdpi") fun livePage() { pulse(); shoot("live") { LiveSettingsScreen() } }
+    @Test @Config(qualifiers = "w384dp-h2700dp-xhdpi") fun livePageSamsung() {
+        org.robolectric.shadows.ShadowBuild.setManufacturer("samsung"); LiveNote.setPrefs(RuntimeEnvironment.getApplication(), LivePrefs(on = true))
+        pulse(); shoot("live-samsung") { LiveSettingsScreen() }
+    }
+    @Test fun postText() = shoot("post-text") { Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp)) { PostText(o.posts!!.first()) } }
     @Test @Config(qualifiers = "w384dp-h2600dp-xhdpi") fun restPage() { pulse(); shoot("rest-settings") { RestSettingsScreen() } }
 
     @Test @Config(qualifiers = LAND) fun homeWide() = shoot("home-wide", true) { Home(o) }

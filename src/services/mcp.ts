@@ -769,14 +769,14 @@ export const TOOLS: Tool[] = [
       const [d, review, posts] = await Promise.all([
         call<{ stats: Record<string, unknown>; activeJobs?: unknown[] }>('GET', '/api/dashboard'),
         call<{ items: Array<{ status: string }> }>('GET', '/api/review?status=open'),
-        call<{ posts: Array<{ status: string; platform: string; scheduledAt?: string; error?: string | null }> }>('GET', '/api/social/posts?limit=200'),
+        call<{ counts: Record<string, number>; posts: Array<{ status: string }> }>('GET', '/api/social/posts?limit=200'),
       ]);
       const by = <T,>(list: T[], key: (t: T) => string) => list.reduce<Record<string, number>>((m, t) => ((m[key(t)] = (m[key(t)] ?? 0) + 1), m), {});
       return {
         stats: d.stats,
         active_jobs: d.activeJobs ?? [],
         review: by(review.items, (i) => i.status),
-        posts: by(posts.posts, (p) => p.status),
+        posts: posts.counts,
         failed_posts: posts.posts.filter((p) => p.status === 'failed').slice(0, 10),
       };
     },
@@ -795,16 +795,46 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'update_post',
+    description:
+      "Change a post that has not gone out yet: title, caption, hashtags, time, or several at once. What you leave out stays. Use it to fix wrong words or to move a post; look at the clip first (view_clip) when the words may not match the video. Only when the owner asked for it.",
+    inputSchema: obj({
+      post_id: str('Post id, from list_posts with status "scheduled".'), title: str('New title.'), caption: str('New caption, whole. A music credit it needs is kept by itself.'),
+      hashtags: { type: 'array', items: { type: 'string' }, description: 'New hashtags, all of them, without #.' },
+      schedule_at: str('New ISO 8601 time with offset, e.g. 2026-12-09T18:00:00-03:00.'),
+    }, ['post_id']),
+    run: async (a) => {
+      const { post } = await call<{ post: Record<string, unknown> }>('PATCH', `/api/social/posts/${encodeURIComponent(String(a.post_id))}`, {
+        action: 'edit',
+        ...(a.title !== undefined ? { title: String(a.title) } : {}),
+        ...(a.caption !== undefined ? { caption: String(a.caption) } : {}),
+        ...(Array.isArray(a.hashtags) ? { hashtags: a.hashtags.map((h) => String(h).replace(/^#+/, '')) } : {}),
+        ...(a.schedule_at ? { scheduleAt: String(a.schedule_at) } : {}),
+      });
+      return { post_id: post.id, platform: post.platform, status: post.status, title: post.title, caption: post.caption, hashtags: post.hashtags, scheduled_at: post.scheduledAt };
+    },
+  },
+  {
+    name: 'cancel_post',
+    description: 'Cancel a post that has not gone out yet. It stays in the history and retry_post can queue it again. Only when the owner asked for it.',
+    inputSchema: obj({ post_id: str('Post id.') }, ['post_id']),
+    run: async (a) => {
+      const { post } = await call<{ post: Record<string, unknown> }>('PATCH', `/api/social/posts/${encodeURIComponent(String(a.post_id))}`, { action: 'cancel' });
+      return { post_id: post.id, platform: post.platform, status: post.status };
+    },
+  },
+  {
     name: 'list_posts',
-    description: 'Social posts, newest first, with platform, status, schedule, link, views and error. Filter by status (scheduled, posting, processing, published, failed, cancelled) and platform.',
+    description: 'Social posts, newest first (for status scheduled: the next to go out first), with platform, status, schedule, link, views and error. Filter by status (scheduled, posting, processing, published, failed, cancelled) and platform.',
     inputSchema: obj({ status: str('Only this status.'), platform: str('Only this platform.'), limit: num('How many, default 30, at most 200.') }),
     run: async (a) => {
       const { posts } = await call<{ posts: Array<Record<string, unknown>> }>('GET', '/api/social/posts?limit=200');
       return posts
         .filter((p) => (!a.status || p.status === a.status) && (!a.platform || p.platform === a.platform))
+        .sort((x, y) => (a.status === 'scheduled' ? String(x.scheduledAt).localeCompare(String(y.scheduledAt)) : 0))
         .slice(0, Math.min(200, Math.max(1, Number(a.limit) || 30)))
         .map((p) => ({
-          post_id: p.id, clip_id: p.clipId, platform: p.platform, status: p.status, title: p.title, caption: p.caption, hashtags: p.hashtags,
+          post_id: p.id, clip_id: p.clipId, clip_title: p.clipTitle, platform: p.platform, status: p.status, title: p.title, caption: p.caption, hashtags: p.hashtags,
           scheduled_at: p.scheduledAt, published_at: p.publishedAt, url: p.url, views: p.views ?? null, error: p.error,
         }));
     },

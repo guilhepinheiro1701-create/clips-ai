@@ -61,7 +61,7 @@ export function parseProfile(text: string, platform?: RivalPlatform): { platform
 }
 
 /** Hashtags in a text, and the tags a YouTube video carries that its viewers see. */
-const tagsIn = (text: string) => [...new Set((text.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.slice(1).toLowerCase()))].slice(0, 30);
+export const tagsIn = (text: string) => [...new Set((text.match(/#[\p{L}\p{N}_]+/gu) ?? []).map((t) => t.slice(1).toLowerCase()))].slice(0, 30);
 
 // --- YouTube ----------------------------------------------------------------------
 
@@ -117,6 +117,7 @@ async function readInstagram(tokens: Tokens, me: string, handle: string): Promis
   } catch (err) {
     if (!(err instanceof PlatformError) || err.authFailed || err.status !== 400) throw err;
     if (/cannot find user|invalid user|not found/i.test(err.message)) throw new Error('O Instagram só mostra contas Comercial ou Criador, e não achou essa. Confira o nome.');
+    if (/#10\)|does not have permission/i.test(err.message)) throw new Error('O app da Meta ainda não pode ver outras contas. Falta a permissão instagram_manage_insights: em Ajustes, Redes sociais, Instagram, siga o Liberar métricas.');
     // Meta retires fields without notice: the numbers matter more than the picture.
     u = await ask(IG_MEDIA);
   }

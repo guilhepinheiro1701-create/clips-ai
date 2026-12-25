@@ -1,7 +1,7 @@
 /** Posts: the history (optionally of one clip), and queueing a clip on accounts. */
 import { z } from 'zod';
 import { json, parseBody, parseQuery, route } from '@/lib/api';
-import { createPosts, listPosts } from '@/social/service';
+import { countPosts, createPosts, listPosts } from '@/social/service';
 
 export const runtime = 'nodejs';
 
@@ -12,7 +12,8 @@ const query = z.object({
 
 export const GET = route(async ({ req, user }) => {
   const q = parseQuery(req, query);
-  return json({ posts: await listPosts(user.id, q) });
+  const [posts, counts] = await Promise.all([listPosts(user.id, q), q.clipId ? undefined : countPosts(user.id)]);
+  return json({ posts, counts });
 });
 
 const target = z.object({

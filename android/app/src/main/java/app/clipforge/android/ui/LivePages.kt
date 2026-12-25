@@ -140,9 +140,19 @@ fun LiveSettingsScreen() = Lit(Accent(225f)) {
             Panel("Geral") {
                 Toggle("Mostrar ao vivo", p.on, "Fica fixa até você desligar aqui ou no botão dela") { on -> if (on && !Notifier.allowed(context)) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else set(p.copy(on = on)) }
                 if (p.on && Build.VERSION.SDK_INT >= 36 && (!promoted || LiveNote.samsung)) {
-                    if (LiveNote.samsung) Text("Não apareceu na Now Bar? Abra Configurações › Notificações › Configurações avançadas › Notificações ao vivo e deixe o ClipForge ligado.", style = Type.Footnote, color = Ink.Secondary)
+                    if (LiveNote.samsung) {
+                        Text("Na Samsung, a Now Bar com o nome do ClipForge depende de uma opção do desenvolvedor. Sem ela, isto fica só como notificação fixa.", style = Type.Footnote, color = Ink.Secondary)
+                        Steps(
+                            "Em Configurações › Sobre o telefone › Informações do software, toque 7 vezes em Número de compilação.",
+                            "Toque no botão abaixo e procure por “notificações ao vivo para todos os apps”. O nome pode mudar um pouco.",
+                            "Ligue essa opção. Depois desligue e ligue “Mostrar ao vivo” aqui em cima.",
+                        )
+                        GlassButton("Opções do desenvolvedor", Modifier.fillMaxWidth(), Look.Solid, Icons.Settings) {
+                            runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }.onFailure { app.tell("Ligue primeiro as opções do desenvolvedor, no passo 1.", bad = true) }
+                        }
+                    }
                     else Text("O celular ainda não deixa o ClipForge aparecer ao vivo.", style = Type.Footnote, color = Ink.Warn)
-                    GlassButton("Liberar na Now Bar", Modifier.fillMaxWidth(), icon = Icons.Check) {
+                    GlassButton(if (LiveNote.samsung) "Notificações ao vivo do app" else "Liberar ao vivo", Modifier.fillMaxWidth(), icon = Icons.Check) {
                         val page = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS").putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
                         runCatching { context.startActivity(page) }.recoverCatching { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
                     }

@@ -200,11 +200,11 @@ fun seconds(text: String): Double? {
 }
 
 /** A day and a time still to come. */
-fun SheetHost.pickTime(title: String, button: String, onPick: (Instant) -> Unit) = show(title) {
-    val start = remember { Instant.now().local().plusHours(1) }
+fun SheetHost.pickTime(title: String, button: String, now: Instant? = null, onPick: (Instant) -> Unit) = show(title) {
+    val start = remember { now?.local() ?: Instant.now().local().plusHours(1) }
     var day by remember { mutableStateOf(start.toLocalDate()) }
     var month by remember { mutableStateOf(YearMonth.from(day)) }
-    var time by remember { mutableStateOf(LocalTime.of(start.hour, 0)) }
+    var time by remember { mutableStateOf(LocalTime.of(start.hour, if (now == null) 0 else start.minute)) }
     MonthHeader(month, earliest = YearMonth.now()) { month = it }
     MonthGrid(month, day, emptyMap(), earliest = Instant.now().local().toLocalDate()) { day = it }
     TimeWheels(time) { time = it }

@@ -18,7 +18,7 @@ import type { RatedVideo, RivalVideoRow } from '@/lib/rivals/types';
 import { fetchRemoteMetadata, runYtDlp } from '@/video/ytdlp';
 import { count } from '@/social/insights/types';
 import { isoSeconds } from '@/social/insights/youtube';
-import { fetchPicture, readRival, subscribers, yt, ytChannels, ytThumb, ytVideos } from './read';
+import { fetchPicture, readRival, subscribers, tagsIn, yt, ytChannels, ytThumb, ytVideos } from './read';
 import { loginFor, rivalReport } from './service';
 
 const tried = async <T>(work: () => Promise<T>): Promise<T> => {
@@ -52,7 +52,7 @@ export async function studyVideo(userId: string, link: string) {
     if (!v) throw new Error('O YouTube não achou esse vídeo.');
     const { channel, videos } = await readRival('youtube', v.snippet?.channelId ?? '', login);
     const usual = usualViews(videos.map((x) => ({ ...x, reads: [] })));
-    const base = { videoId: v.id, url: `https://www.youtube.com/watch?v=${v.id}`, title: v.snippet?.title ?? '', tags: [], thumbnailUrl: ytThumb(v.snippet?.thumbnails), publishedAt: v.snippet?.publishedAt ?? null, durationSec: isoSeconds(v.contentDetails?.duration), views: count(v.statistics?.viewCount), likes: count(v.statistics?.likeCount), comments: count(v.statistics?.commentCount), shares: null };
+    const base = { videoId: v.id, url: `https://www.youtube.com/watch?v=${v.id}`, title: v.snippet?.title ?? '', tags: tagsIn(`${v.snippet?.title ?? ''} ${v.snippet?.description ?? ''}`), thumbnailUrl: ytThumb(v.snippet?.thumbnails), publishedAt: v.snippet?.publishedAt ?? null, durationSec: isoSeconds(v.contentDetails?.duration), views: count(v.statistics?.viewCount), likes: count(v.statistics?.likeCount), comments: count(v.statistics?.commentCount), shares: null };
     return {
       video: rate({ ...base, reads: reads as unknown as RivalVideoRow['reads'] }, usual, { id: kept?.rivalId ?? channel.externalId, name: channel.name, platform: 'youtube' }),
       channel: { name: channel.name, followers: channel.followers, usualViews: usual },
@@ -103,7 +103,7 @@ export async function rivalTranscript(link: string) {
 export async function rivalComments(link: string, limit: number) {
   const info = await tried(() => fetchRemoteMetadata(link, { args: ['--write-comments', '--extractor-args', `youtube:max_comments=${limit},${limit},0,0;comment_sort=top`] }));
   const list = Array.isArray(info.comments) ? (info.comments as Array<Record<string, unknown>>) : [];
-  return { title: String(info.title ?? ''), total: count(info.comment_count), comments: list.slice(0, limit).map((c) => ({ text: String(c.text ?? '').slice(0, 600), likes: count(c.like_count) })).sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0)) };
+  return { title: String(info.title ?? ''), total: list.length < limit || (count(info.comment_count) ?? 0) > list.length ? count(info.comment_count) : null, comments: list.slice(0, limit).map((c) => ({ text: String(c.text ?? '').slice(0, 600), likes: count(c.like_count) })).sort((a, b) => (b.likes ?? 0) - (a.likes ?? 0)) };
 }
 
 /** The covers of the best videos, for a model to look at. */
@@ -148,27 +148,36 @@ export async function rivalHeat(userId: string, days: number) {
 export interface Moment { project_id: string; project: string; start_sec: number; end_sec: number; text: string; words: string[]; already_clipped: boolean }
 
 const WINDOW = 45;
+/** Said in more lines than this, a word is everyday talk. */
+const COMMON = 60;
 /** Where the owner's own transcripts talk about something: the densest passages, best first. */
-export async function findMoments(userId: string, words: string[], limit = 10): Promise<Moment[]> {
-  const wanted = [...new Set(words.map(fold).map((w) => w.replace(/[^\p{L}\p{N} ]/gu, '').trim()).filter((w) => w.length > 2))].slice(0, 12);
+export async function findMoments(userId: string, words: string[], limit = 10, o: { min?: number } = {}): Promise<Moment[]> {
+  const wanted = [...new Set(words.map(fold).map((w) => w.replace(/[^\p{L}\p{N} ]/gu, '').trim()).filter((w) => w.length > 2))].slice(0, 16);
   if (!wanted.length) return [];
   const flat = Prisma.sql`translate(lower(s."text"), 'áàâãäéêèíîóôõöúüç', 'aaaaaeeeiioooouuc')`;
   const rows = await prisma.$queryRaw<Array<{ projectId: string; project: string; start: number; end: number; text: string }>>`
     SELECT v."projectId", p."name" AS project, s."start", s."end", s."text"
     FROM "TranscriptSegment" s JOIN "Transcript" t ON t."id" = s."transcriptId" JOIN "Video" v ON v."id" = t."videoId" JOIN "Project" p ON p."id" = v."projectId"
-    WHERE p."userId" = ${userId} AND (${Prisma.join(wanted.map((w) => Prisma.sql`${flat} LIKE ${`%${w}%`}`), ' OR ')})
-    ORDER BY v."projectId", s."start" LIMIT 5000`;
+    WHERE p."userId" = ${userId} AND ${flat} ~ ${`\\m(${wanted.join('|')})(s|es)?\\M`}
+    ORDER BY v."projectId", s."start" LIMIT 20000`;
+  // Whole words: "rei" is not in "treino", nor "cris" in "Cristiano".
+  const forms = wanted.map((w) => ({ w, re: new RegExp(`(^|[^\\p{L}\\p{N}])${w}(s|es)?($|[^\\p{L}\\p{N}])`, 'u') }));
+  // A word said all the time tells little about the subject; a rare one, or a phrase, tells a lot.
+  const said = rows.map((r) => fold(r.text));
+  const worth = new Map(forms.map(({ w, re }) => { const n = said.filter((t) => re.test(t)).length; return [w, w.includes(' ') ? 20 : n <= COMMON ? 10 : 3]; }));
   const found: Array<Moment & { weight: number }> = [];
   for (let i = 0; i < rows.length; i++) {
     const from = rows[i]!;
     const near = [from];
     while (i + 1 < rows.length && rows[i + 1]!.projectId === from.projectId && rows[i + 1]!.start - from.start <= WINDOW) near.push(rows[++i]!);
-    const said = near.map((r) => r.text).join(' … ');
-    // "rei" inside "treino" is not the king.
-    const hits = wanted.filter((w) => new RegExp(`(^|[^\\p{L}\\p{N}])${w}`, 'u').test(fold(said)));
-    if (hits.length) found.push({ project_id: from.projectId, project: from.project, start_sec: Math.floor(from.start), end_sec: Math.ceil(near.at(-1)!.end), text: said.slice(0, 400), words: hits, already_clipped: false, weight: hits.length * 10 + Math.min(9, near.length) });
+    const words = near.map((r) => r.text).join(' … ');
+    const flatWords = fold(words);
+    const hits = forms.filter(({ re }) => re.test(flatWords)).map(({ w }) => w);
+    if (hits.length) found.push({ project_id: from.projectId, project: from.project, start_sec: Math.floor(from.start), end_sec: Math.ceil(near.at(-1)!.end), text: words.slice(0, 400), words: hits, already_clipped: false, weight: hits.reduce((s, w) => s + worth.get(w)!, 0) + Math.min(9, near.length) / 10 });
   }
-  const best = found.sort((a, b) => b.weight - a.weight).slice(0, limit);
+  // The same recording can be in two projects.
+  const texts = new Set<string>();
+  const best = found.sort((a, b) => b.weight - a.weight).filter((m) => (o.min ?? 0) <= m.weight && !texts.has(fold(m.text)) && texts.add(fold(m.text))).slice(0, limit);
   const clips = best.length ? await prisma.clip.findMany({ where: { projectId: { in: [...new Set(best.map((m) => m.project_id))] } }, select: { projectId: true, start: true, end: true } }) : [];
   return best.map(({ weight: _, ...m }) => ({ ...m, already_clipped: clips.some((c) => c.projectId === m.project_id && c.start < m.end_sec && c.end > m.start_sec) }));
 }
@@ -179,9 +188,8 @@ export async function rivalBrief(userId: string, days: number) {
   const hot = r.videos.filter((v) => (v.outlier ?? 0) >= 1.5).slice(0, 12);
   const ideas = [];
   for (const v of hot) {
-    // One word alone is a coincidence; two of a title's words close together are the same subject.
-    const words = terms(v.title).filter((w) => !w.includes(' ')).slice(0, 8);
-    const moments = (await findMoments(userId, words, 4)).filter((m) => m.words.length >= Math.min(2, words.length));
+    // One word alone is a coincidence, and so are everyday words. Two rare words close together, or a phrase of the title, are the same subject.
+    const moments = await findMoments(userId, terms(v.title), 4, { min: 20 });
     ideas.push({ title: v.title, rival: v.rival, platform: v.platform, url: v.url, views: v.views, outlier: v.outlier, viewsPerHour: v.viewsPerHour, publishedAt: v.publishedAt, durationSec: v.durationSec, my_moments: moments });
   }
   const top = <T>(list: T[], n = 4) => list.slice(0, n);

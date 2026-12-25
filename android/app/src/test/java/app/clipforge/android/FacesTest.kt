@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import androidx.test.core.app.ApplicationProvider
 import app.clipforge.android.data.*
 import app.clipforge.android.live.*
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -99,7 +100,7 @@ class FacesTest {
             if (android.os.Build.VERSION.SDK_INT >= 36) {
                 // What Android asks of a live notification, and the word Samsung's Now Bar waits for.
                 assertTrue(n.hasPromotableCharacteristics())
-                assertTrue(n.extras.getBoolean("android.ongoingActivityNoti.automation"))
+                assertFalse("signed as Gemini", n.extras.containsKey("android.ongoingActivityNoti.automation"))
                 assertEquals(false, n.extras.containsKey("android.ongoingActivityNoti.style"))
             }
         }

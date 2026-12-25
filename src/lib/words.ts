@@ -111,3 +111,6 @@ export function reasonWord(text: string): string {
   }
   return highlightWord(text);
 }
+
+/** "TikTok, Instagram e Facebook". */
+export const listed = (names: string[]) => new Intl.ListFormat('pt-BR').format(names);

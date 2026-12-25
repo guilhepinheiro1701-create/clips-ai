@@ -117,6 +117,7 @@ fun MetricsScreen() {
         }
         }
 
+        MoreNumbers()
         Text(
             listOfNotNull(
                 r.sources.viewx?.let { "Viewx lida em ${Instant.parse(it).dayAndTime()}" } ?: "Conecte a Viewx (aba Viewx) para ver todas as redes",

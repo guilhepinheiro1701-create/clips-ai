@@ -14,6 +14,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -212,6 +214,11 @@ class Api(val base: HttpUrl) {
     suspend fun clearAlerts() { send<JsonObject, Unit>("DELETE", "notifications", null) }
 
     suspend fun retryPost(id: String, at: String) = send<PostAnswer, _>("PATCH", "social/posts/$id", buildJsonObject { put("action", "retry"); put("scheduleAt", at) }).post
+
+    /** Its words and time, while it waits. No [at]: the time stays. */
+    suspend fun editPost(id: String, title: String, caption: String, tags: List<String>, at: String?) = send<PostAnswer, _>("PATCH", "social/posts/$id", buildJsonObject {
+        put("action", "edit"); put("title", title); put("caption", caption); put("hashtags", JsonArray(tags.map(::JsonPrimitive))); at?.let { put("scheduleAt", it) }
+    }).post
 
     suspend fun rivals(days: Int) = get<RvReport>("rivals?days=$days")
     suspend fun rival(id: String, days: Int) = get<RvDetail>("rivals/$id?days=$days")

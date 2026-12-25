@@ -72,6 +72,7 @@ describe('text helpers', () => {
     expect(hashtagLine(['#a', 'b', '##c', ' ', 'two words'])).toBe('#a #b #c #twowords');
     expect(captionWithTags('Hello', ['x'])).toBe('Hello\n\n#x');
     expect(captionWithTags('', [])).toBe('');
+    expect(captionWithTags('Você sabia?. Comenta... ok', [])).toBe('Você sabia? Comenta... ok');
   });
 
   it('keeps YouTube tags under 500 characters, without #', () => {

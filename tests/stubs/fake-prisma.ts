@@ -83,6 +83,11 @@ function table(name: string) {
       hit.forEach((r) => Object.assign(r, data, { updatedAt: new Date() }));
       return { count: hit.length };
     },
+    groupBy: async ({ by, where }: { by: string[]; where?: Row }) => {
+      const n = new Map<unknown, number>();
+      rowsOf(name).filter((x) => matches(x, where)).forEach((r) => n.set(r[by[0]!], (n.get(r[by[0]!]) ?? 0) + 1));
+      return [...n].map(([v, all]) => ({ [by[0]!]: v, _count: { _all: all } }));
+    },
     deleteMany: async ({ where }: { where: Row }) => {
       const keep = rowsOf(name).filter((x) => !matches(x, where));
       const count = rowsOf(name).length - keep.length;
