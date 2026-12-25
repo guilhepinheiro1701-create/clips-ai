@@ -213,6 +213,15 @@ export async function claimNextRenderJob(workerId: string): Promise<string | nul
   return rows[0]?.id ?? null;
 }
 
+/** Whether a render could be claimed now. */
+export async function rendersWaiting(): Promise<boolean> {
+  const row = await prisma.renderJob.findFirst({
+    where: { status: JobStatus.PENDING, cancelRequested: false, attempts: { lt: prisma.renderJob.fields.maxAttempts } },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
 export async function heartbeat(jobId: string, type: 'job' | 'render' = 'job'): Promise<boolean> {
   if (type === 'render') {
     const row = await prisma.renderJob.update({

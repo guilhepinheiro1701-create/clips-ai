@@ -19,12 +19,16 @@ export interface AiMeter {
   outputTokens: number;
   /** Time the model spent writing, for tokens per second. */
   outputMs: number;
+  /** Calls being answered right now. */
+  open: number;
+  /** Awaited before each call: where a long job can step aside (workers/runner.ts). */
+  gate?: () => Promise<void>;
 }
 
 const store = new AsyncLocalStorage<AiMeter>();
 
 export function newAiMeter(): AiMeter {
-  return { calls: 0, failed: 0, ms: 0, promptTokens: 0, outputTokens: 0, outputMs: 0 };
+  return { calls: 0, failed: 0, ms: 0, promptTokens: 0, outputTokens: 0, outputMs: 0, open: 0 };
 }
 
 export function withAiMeter<T>(meter: AiMeter, fn: () => Promise<T>): Promise<T> {
@@ -42,7 +46,9 @@ export function meterTokens(promptTokens: number, outputTokens: number, outputMs
 
 async function timed<T>(fn: () => Promise<T>): Promise<T> {
   const m = store.getStore();
+  await m?.gate?.();
   const started = Date.now();
+  if (m) m.open++;
   try {
     return await fn();
   } catch (err) {
@@ -50,6 +56,7 @@ async function timed<T>(fn: () => Promise<T>): Promise<T> {
     throw err;
   } finally {
     if (m) {
+      m.open--;
       m.calls++;
       m.ms += Date.now() - started;
     }

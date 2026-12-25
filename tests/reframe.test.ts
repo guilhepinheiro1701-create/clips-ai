@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   clampWindow,
   cropSizeFor,
+  dropDetours,
   dropLoneDetections,
   faceGapCuts,
   framingCuts,
@@ -550,5 +551,35 @@ describe('long stretches without a face', () => {
     const kept = dropLoneDetections([...faces, lone]);
     expect(kept).not.toContain(lone);
     expect(kept).toHaveLength(faces.length);
+  });
+});
+
+describe('a false face beside the real one', () => {
+  const at = (t: number, x: number): DetectedFace => ({ t, x, y: 0.3, w: 0.1, h: 0.18, confidence: 0.8 });
+  const plan = (detections: DetectedFace[]) =>
+    planReframe({ aspectRatio: '9:16', sourceWidth: 1920, sourceHeight: 1080, detections, start: 0, end: 20 });
+  const centres = (p: ReframePlan) => Array.from({ length: 41 }, (_, i) => { const k = windowAt(p, i / 2); return k.x + k.w / 2; });
+  const times = Array.from({ length: 41 }, (_, i) => i / 2);
+
+  it('holds the person while a microphone is taken for a face for two seconds', () => {
+    const seen = centres(plan(times.map((t) => at(t, t >= 15 && t <= 17 ? 0.75 : 0.4))));
+    for (const c of seen) expect(Math.abs(c - 0.45 * 1920)).toBeLessThan(20);
+  });
+
+  it('does the same when it happens as the clip begins or ends', () => {
+    for (const wrong of [(t: number) => t < 2, (t: number) => t > 18]) {
+      const seen = centres(plan(times.map((t) => at(t, wrong(t) ? 0.75 : 0.4))));
+      for (const c of seen) expect(Math.abs(c - 0.45 * 1920)).toBeLessThan(20);
+    }
+  });
+
+  it('still goes with somebody who moves over and stays', () => {
+    const seen = centres(plan(times.map((t) => at(t, t >= 10 ? 0.75 : 0.4))));
+    expect(seen[seen.length - 1]).toBeGreaterThan(0.7 * 1920);
+  });
+
+  it('still follows somebody who walks across and back', () => {
+    const path = times.map((t) => ({ t, x: 960 + 700 * Math.sin((t / 20) * Math.PI * 2) }));
+    expect(dropDetours(path, 1920)).toEqual(path);
   });
 });

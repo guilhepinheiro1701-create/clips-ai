@@ -27,6 +27,7 @@ import {
   isCancelRequested,
   logJob,
   pruneJobLogs,
+  rendersWaiting,
 } from '@/services/jobs';
 import { renderingService } from '@/services/rendering';
 import { notificationService } from '@/services/notifications';
@@ -34,7 +35,7 @@ import { usageService } from '@/services/usage';
 import { videoService } from '@/services/video';
 import { LocalStorage } from '@/storage';
 import { JobCancelledError, runPipeline } from './pipeline';
-import { newAiMeter, withAiMeter } from '@/ai/meter';
+import { newAiMeter, withAiMeter, type AiMeter } from '@/ai/meter';
 import { describeTiming, jobTiming } from '@/services/timing';
 import { failingStep, runVodEdit } from './vod-edit';
 import { CommandCancelledError } from '@/video/process';
@@ -101,7 +102,7 @@ function startHeartbeat(
   return () => clearInterval(timer);
 }
 
-async function runProcessingJob(jobId: string): Promise<void> {
+async function runProcessingJob(jobId: string, stepAside?: (meter: AiMeter, signal: AbortSignal) => Promise<void>): Promise<void> {
   const job = await prisma.job.findUnique({ where: { id: jobId } });
   if (!job) return;
 
@@ -155,6 +156,7 @@ async function runProcessingJob(jobId: string): Promise<void> {
 
   // Every AI call beneath this job is counted here (src/ai/meter.ts).
   const meter = newAiMeter();
+  if (stepAside) meter.gate = () => stepAside(meter, controller.signal);
   const attemptStarted = Date.now();
   const logTiming = async () => {
     try {
@@ -373,8 +375,32 @@ export function startWorker(): WorkerHandle {
     promise.finally(() => inFlight.delete(promise));
   };
 
-  const free = (active: number, limit: number) =>
-    active < limit && !(env.WORKER_EXCLUSIVE && activePipelines + activeRenders > 0);
+  // With one job at a time, the analysis of a long video would hold every
+  // render for hours. Between two of its AI calls it steps aside instead: it
+  // waits there, doing nothing, until no render is left.
+  let aside = 0;
+  const stepAside = async (meter: AiMeter, signal: AbortSignal) => {
+    const wait = async () => !stopped && !signal.aborted && (activeRenders > 0 || (await rendersWaiting().catch(() => false)));
+    if (!(await wait())) return;
+    let counted = false;
+    try {
+      do {
+        // A call of the same job may still be running beside this one.
+        if (!counted && meter.open === 0) {
+          counted = true;
+          aside++;
+        }
+        await sleep(env.WORKER_POLL_MS);
+      } while (await wait());
+    } finally {
+      if (counted) aside--;
+    }
+  };
+
+  const freeForPipeline = () =>
+    activePipelines < env.WORKER_CONCURRENCY && !(env.WORKER_EXCLUSIVE && activePipelines + activeRenders > 0);
+  const freeForRender = () =>
+    activeRenders < env.RENDER_CONCURRENCY && !(env.WORKER_EXCLUSIVE && (activeRenders > 0 || (activePipelines > 0 && aside === 0)));
 
   let swept = 0;
   const loop = async () => {
@@ -388,8 +414,11 @@ export function startWorker(): WorkerHandle {
         }
         // Renders first: when only one job may run, a clip someone asked for
         // must not wait behind every video still in the queue.
-        if (free(activeRenders, env.RENDER_CONCURRENCY)) {
-          const renderId = await claimNextRenderJob(id);
+        if (freeForRender()) {
+          // Counted before the claim, so an analysis stepping aside does not
+          // see the queue empty while its render is being picked up.
+          activeRenders++;
+          const renderId = await claimNextRenderJob(id).finally(() => activeRenders--);
           if (renderId) {
             didWork = true;
             activeRenders++;
@@ -403,13 +432,13 @@ export function startWorker(): WorkerHandle {
           }
         }
 
-        if (free(activePipelines, env.WORKER_CONCURRENCY)) {
+        if (freeForPipeline()) {
           const jobId = await claimNextJob(id);
           if (jobId) {
             didWork = true;
             activePipelines++;
             track(
-              runProcessingJob(jobId)
+              runProcessingJob(jobId, env.WORKER_EXCLUSIVE ? stepAside : undefined)
                 .catch((err) => console.error('[worker] pipeline crashed', err))
                 .finally(() => {
                   activePipelines--;

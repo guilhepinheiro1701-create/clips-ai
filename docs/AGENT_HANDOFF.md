@@ -1181,6 +1181,23 @@ measurements; this is what an agent needs on top of it.
     - **Viewx:** the earnings and withdrawals lists now refuse large limits
       (100 and 50 work); the unread count changed its input and was dropped.
 
+43. Renders no longer wait for a long analysis, and four smaller fixes
+    (server 1.26.1, same app).
+    - **Queue:** the Umbrel install runs one job at a time
+      (`WORKER_EXCLUSIVE`), so 45 clips waited hours behind one podcast. An
+      analysis now steps aside before each AI call (`AiMeter.gate`,
+      `stepAside` in `src/workers/runner.ts`) until no render is left. Still
+      one at a time.
+    - **Framing:** `dropDetours` ignores a target that jumps away and back
+      within 2.5 s (a microphone or a hand taken for a face). Clips made
+      before it can be fixed with `reframe_clip`; `manual` holds the frame.
+    - **Songs with cover art** were imported as videos: `probeMedia` skips
+      `attached_pic` streams.
+    - **`create_project_from_link`** used to lose a failed download: the
+      project now becomes FAILED and `get_job_status` returns `project_error`.
+    - `use_latest_render` only shows up in a Claude session opened, or
+      reconnected, after the server is updated.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

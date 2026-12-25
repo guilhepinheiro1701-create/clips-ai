@@ -294,7 +294,7 @@ function shotPath(
       const centre = subjectCenter(list, sourceWidth, sourceHeight, cropWidth);
       if (centre) path.push({ t, ...centre });
     }
-    return path;
+    return dropDetours(path, sourceWidth);
   }
   // A face seen in under a third of the samples is a false hit or a passer-by.
   const tracks = buildTracks(faces).filter((tr) => tr.faces.length >= Math.max(1, times * 0.3));
@@ -429,6 +429,36 @@ export function dropLoneDetections(faces: DetectedFace[]): DetectedFace[] {
   return faces.filter((f) =>
     faces.some((o) => o !== f && o.t !== f.t && Math.abs(o.t - f.t) <= 1.01 && Math.abs(centre(o) - centre(f)) <= Math.max(f.w, o.w) * 1.5),
   );
+}
+
+/** A side trip of the crop at most this long is a false face, not the subject. */
+export const DETOUR_SEC = 2.5;
+/** How far, as a share of the frame's width, the target has to jump for that. */
+const DETOUR_JUMP = 0.12;
+
+/**
+ * Drops side trips: the target jumps away and, within DETOUR_SEC, jumps back
+ * (or the shot begins or ends there). That is a microphone, a hand or a shelf
+ * taken for a face while the real one is turned away, and following it slides
+ * the person out of the frame. A subject that really moves gets there through
+ * the positions in between, so its path has no jump.
+ */
+export function dropDetours<T extends { t: number; x: number }>(path: T[], sourceWidth: number): T[] {
+  if (path.length < 4) return path;
+  const runs: T[][] = [];
+  for (const p of path) {
+    const run = runs[runs.length - 1];
+    if (run && Math.abs(p.x - run[run.length - 1].x) <= sourceWidth * DETOUR_JUMP) run.push(p);
+    else runs.push([p]);
+  }
+  const first = (run: T[]) => run[0];
+  const last = (run: T[]) => run[run.length - 1];
+  const near = (a: T, b: T) => Math.abs(a.x - b.x) <= sourceWidth * DETOUR_JUMP;
+  const main = runs.reduce((best, run) => (run.length > best.length ? run : best), runs[0]);
+  // Only a subject seen most of the time says where the crop belongs.
+  const home = runs.filter((run) => run === main || near(first(run), last(main)) || near(last(run), first(main)));
+  if (home.reduce((n, run) => n + run.length, 0) < path.length * 0.6) return path;
+  return runs.filter((run) => home.includes(run) || last(run).t - first(run).t > DETOUR_SEC).flat();
 }
 
 /** A stretch at least this long without any face found is framed on its own. */

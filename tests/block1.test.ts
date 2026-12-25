@@ -42,7 +42,7 @@ describe('where the time went', () => {
         { key: 'analyze', label: 'Content analysis', startedAt: at(17), finishedAt: at(29) },
         { key: 'clips', label: 'Clip generation', startedAt: null, finishedAt: null },
       ],
-      { calls: 9, failed: 1, ms: 11 * 60_000, promptTokens: 30_000, outputTokens: 6000, outputMs: 150_000 },
+      { calls: 9, failed: 1, ms: 11 * 60_000, promptTokens: 30_000, outputTokens: 6000, outputMs: 150_000, open: 0 },
       30 * 60_000,
     );
     expect(t.steps.map((s) => s.key)).toEqual(['transcribe', 'analyze', 'preview', 'audio']);

@@ -75,6 +75,7 @@ export interface FfprobeStream {
   duration?: string;
   tags?: { rotate?: string };
   side_data_list?: Array<{ side_data_type?: string; rotation?: number }>;
+  disposition?: { attached_pic?: number };
 }
 
 interface FfprobeOutput {
@@ -119,7 +120,8 @@ export async function probeMedia(filePath: string, options: RunOptions = {}): Pr
     throw new CommandError('ffprobe returned unparseable output', env.FFPROBE_PATH, 0, stdout.slice(0, 500));
   }
 
-  const video = parsed.streams?.find((s) => s.codec_type === 'video');
+  // The cover art of a song is a one-frame video stream, not a video.
+  const video = parsed.streams?.find((s) => s.codec_type === 'video' && !s.disposition?.attached_pic);
   const audio = parsed.streams?.find((s) => s.codec_type === 'audio');
 
   const duration = Number(parsed.format?.duration ?? video?.duration ?? 0);

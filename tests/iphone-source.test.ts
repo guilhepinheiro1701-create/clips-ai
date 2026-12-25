@@ -75,6 +75,15 @@ describe.runIf(ffmpegAvailable)('rotated multi-track source', () => {
     expect(probe.height).toBe(640);
   });
 
+  it('takes a song with cover art for a sound', async () => {
+    const song = path.join(workDir, 'song.mp3');
+    await runCommand(env.FFMPEG_PATH, [
+      '-y', '-f', 'lavfi', '-i', 'sine=duration=1', '-f', 'lavfi', '-i', 'color=red:size=64x64:duration=1:rate=1',
+      '-map', '0', '-map', '1', '-frames:v', '1', '-c:v', 'mjpeg', '-disposition:v', 'attached_pic', song,
+    ], { timeoutMs: 60_000 });
+    expect(await probeMedia(song)).toMatchObject({ width: 0, height: 0, videoCodec: null, hasAudio: true });
+  });
+
   it('renders a 9:16 clip with one audio track', async () => {
     const probe = await probeMedia(sourcePath);
     const reframe = planReframe({

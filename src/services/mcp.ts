@@ -136,7 +136,7 @@ function emphasisOf(a: Record<string, unknown>): string[] | null {
   return words.length ? words : null;
 }
 
-type ProjectDto = { id: string; name: string; status: string; clips?: Array<Record<string, unknown>>; video?: { durationSec?: number } | null };
+type ProjectDto = { id: string; name: string; status: string; errorMessage?: string | null; clips?: Array<Record<string, unknown>>; video?: { durationSec?: number } | null };
 /** GET /api/projects/:id answers { project, clips, ... }: the clips sit next to the project, not in it. */
 type ProjectResponse = { project?: ProjectDto; clips?: Array<Record<string, unknown>> } & ProjectDto;
 const clipsOf = (r: ProjectResponse) => r.clips ?? r.project?.clips ?? [];
@@ -184,7 +184,12 @@ export const TOOLS: Tool[] = [
       // Downloading takes minutes: run it here, answer now.
       void call('POST', `/api/projects/${id}/import`, { url: a.url, ...(a.vod_mode ? { vodMode: a.vod_mode } : {}) })
         .then(() => call('POST', `/api/projects/${id}/process`, {}))
-        .catch((err) => console.warn('[mcp] import failed:', (err as Error).message));
+        .catch(async (err) => {
+          // Nobody is waiting for this answer: leave it on the project, where get_job_status reads it.
+          const message = (err as Error).message;
+          console.warn('[mcp] import failed:', message);
+          await prisma.project.updateMany({ where: { id, status: 'DRAFT' }, data: { status: 'FAILED', errorMessage: message.slice(0, 1000) } }).catch(() => {});
+        });
       return { project_id: id, status: 'downloading, then processing' };
     },
   },
@@ -203,6 +208,7 @@ export const TOOLS: Tool[] = [
       const project = p.project ?? p;
       return {
         project_status: project.status,
+        ...(project.errorMessage ? { project_error: project.errorMessage } : {}),
         job: j.job ? { status: j.job.status, progress: Math.round(j.job.progress), error: j.job.errorMessage ?? null, log: (j.job.logs ?? []).slice(-8).map((l) => l.message) } : null,
       };
     },
