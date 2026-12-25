@@ -375,7 +375,6 @@ export const OPERATIONS: Record<string, Operation> = {
     },
   },
   remove_sound: { help: 'id, or "all".', run: (c, a) => (a.id === 'all' ? { removed: c.design.sounds.splice(0).length } : { removed: c.design.sounds.splice(findIn(c.design.sounds, a.id, 'sound'), 1).length }) },
-  set_auto_sfx: { help: 'on true|false: the whoosh on each zoom and the pop on highlighted words that ClipForge adds by itself.', run: (c, a) => ({ on: !(c.state.sfxOff = check(z.object({ on: z.boolean() }), a).on === false) }) },
   set_voice: {
     help: 'The clip\'s own sound: volume (0-3), mutes [{start, end}] (replaces the list; e.g. a swear word, with add_sound sfx beep over it), denoise off|light|strong, enhance_voice, normalize, target_lufs, fade_in, fade_out.',
     run: (c, a) => {

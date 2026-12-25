@@ -34,6 +34,7 @@ import {
   lexicalDiversity,
   sentenceSplit,
   speechRate,
+  isShowTalk,
   startsAbruptly,
   stripLeadIn,
   tokenize,
@@ -44,7 +45,7 @@ import {
 // (vault: "Estudo algoritmo Shorts TikTok Reels"): dead air before the first
 // word hurts the hook, retention peaks at 20-40 s, and a clip that runs into
 // the next question or topic loses its payoff.
-export const SCORER_VERSION = 'v4';
+export const SCORER_VERSION = 'v5';
 
 /**
  * Factors an LLM cannot judge, because they are measured off the audio, the
@@ -113,12 +114,13 @@ function leadSilence(input: ScoreInput): number {
 }
 
 /**
- * Length fit for short-form feeds: best between 20 and 40 s, gentle below,
+ * Length fit for short-form feeds: best between 15 and 40 s (half of the
+ * winners in the owner's championships run 30 s or less), gentle below,
  * dropping after 45 s (people swipe before a long payoff).
  */
 export function lengthFit(duration: number): number {
   if (duration <= 0) return 0;
-  if (duration < 20) return clamp(0.55 + (duration / 20) * 0.45, 0, 1);
+  if (duration < 15) return clamp(0.55 + (duration / 15) * 0.45, 0, 1);
   if (duration <= 40) return 1;
   if (duration <= 45) return 1 - ((duration - 40) / 5) * 0.1;
   return clamp(0.9 - (duration - 45) / 50, 0.15, 0.9);
@@ -138,12 +140,13 @@ function scoreHook(input: ScoreInput): number {
   const number = /\b\d+\b/.test(opening) ? 0.6 : 0;
   const secondPerson = /\b(you|your|você|seu|sua)\b/.test(opening) ? 0.5 : 0;
   const abrupt = startsAbruptly(text) ? -0.45 : 0.15;
+  const greeting = isShowTalk(sentenceSplit(text)[0] ?? '') ? -0.4 : 0;
   // The first 1-2 s decide the swipe: silence before the first word costs.
   const lead = leadSilence(input);
   const deadAir = lead > 0.5 ? -clamp((lead - 0.5) / 2, 0, 0.35) : 0;
 
   const raw =
-    saturate(markerHits, 1.0) * 0.55 + question * 0.2 + number * 0.1 + secondPerson * 0.15 + abrupt + deadAir;
+    saturate(markerHits, 1.0) * 0.55 + question * 0.2 + number * 0.1 + secondPerson * 0.15 + abrupt + greeting + deadAir;
   return clamp(raw, 0, 1);
 }
 
@@ -162,7 +165,7 @@ function scoreClarity(input: ScoreInput): number {
 function scoreContext(input: ScoreInput): number {
   // A clip has context when it does not open on a dangling reference.
   const opening = input.text.slice(0, 200);
-  const danglingRef = /\b(this|that|these|those|it|he|she|they|isso|isso a[ií]|ele|ela)\b/i.test(
+  const danglingRef = /\b(this|that|these|those|it|he|she|they|isso|isso a[ií]|nisso|disso|ele|ela|eles|elas|dele|dela)\b/i.test(
     firstWords(opening, 6),
   )
     ? -0.35

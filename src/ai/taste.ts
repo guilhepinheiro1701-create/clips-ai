@@ -21,6 +21,8 @@ import { clamp, round } from '@/lib/utils';
 export const MIN_EACH_SIDE = 3;
 export const MAX_TASTE_POINTS = 8;
 export const MIN_TRIMS = 3;
+/** An edge moved further than this (short clips) made another clip of it: that says nothing about habits. */
+export const RECUT_SEC = 8;
 
 export type FeedbackFamily = 'video' | 'shorts' | 'long';
 
@@ -148,9 +150,11 @@ const median = (xs: number[]) => {
  * says little about the rest) shrunk toward zero and capped per family.
  */
 export function learnEdges(trims: Array<{ startDelta: number; endDelta: number }>, family: FeedbackFamily): EdgeHabit | null {
-  const usable = trims.filter((t) => Number.isFinite(t.startDelta) && Number.isFinite(t.endDelta));
+  const usable = trims.filter(
+    (t) => Number.isFinite(t.startDelta) && Number.isFinite(t.endDelta) && (family === 'long' || Math.max(Math.abs(t.startDelta), Math.abs(t.endDelta)) <= RECUT_SEC),
+  );
   if (usable.length < MIN_TRIMS) return null;
-  const cap = family === 'long' ? 30 : 5;
+  const cap = family === 'long' ? 30 : 2.5;
   const shrink = usable.length / (usable.length + 4);
   const startOffset = round(clamp(median(usable.map((t) => t.startDelta)) * shrink, -cap, cap), 2);
   const endOffset = round(clamp(median(usable.map((t) => t.endDelta)) * shrink, -cap, cap), 2);
@@ -211,6 +215,9 @@ export interface ClipExample {
 export interface ClipExamples {
   kept: ClipExample[];
   rejected: ClipExample[];
+  /** What the audience did: the owner's posted clips that ran furthest, and the ones people were shown and passed on. */
+  watched?: ClipExample[];
+  ignored?: ClipExample[];
 }
 
 /**
@@ -220,13 +227,27 @@ export interface ClipExamples {
  * small model calibrates on examples far better than on adjectives.
  */
 export function examplesPrompt(examples: ClipExamples | null | undefined): string | null {
-  if (!examples || examples.kept.length + examples.rejected.length < 2) return null;
+  if (!examples) return null;
   const line = (tag: string, e: ClipExample) =>
     `- ${tag}: ${e.title ? `"${e.title}" — ` : ''}"${e.excerpt.replace(/\s+/g, ' ').trim().slice(0, 220)}${e.excerpt.length > 220 ? '…' : ''}"`;
+  const own = examples.kept.length + examples.rejected.length >= 2;
+  const crowd = (examples.watched?.length ?? 0) >= 2;
+  if (!own && !crowd) return null;
   return [
-    'What this creator did with earlier clips (judge the way they would — like the kept ones, unlike the deleted ones):',
-    ...examples.kept.map((e) => line('KEPT', e)),
-    ...examples.rejected.map((e) => line('DELETED', e)),
+    ...(own
+      ? [
+          'What this creator did with earlier clips (judge the way they would — like the kept ones, unlike the deleted ones):',
+          ...examples.kept.map((e) => line('KEPT', e)),
+          ...examples.rejected.map((e) => line('DELETED', e)),
+        ]
+      : []),
+    ...(crowd
+      ? [
+          'What the audience did with this creator\'s posted clips (views weigh more than taste: look for what the watched ones share):',
+          ...examples.watched!.map((e) => line('WATCHED', e)),
+          ...(examples.ignored ?? []).map((e) => line('IGNORED', e)),
+        ]
+      : []),
   ].join('\n');
 }
 
@@ -281,4 +302,43 @@ export function weighForChannel<T extends { kind: string; channel?: string | nul
   const ownVerdicts = own.filter((r) => r.kind === 'kept' || r.kind === 'rejected').length;
   if (ownVerdicts < CHANNEL_MIN_VERDICTS) return { rows, ownVerdicts, applied: false };
   return { rows: [...rows, ...own], ownVerdicts, applied: true };
+}
+
+/** A posted clip and how many people it reached. */
+export interface PostedClip {
+  platform: string;
+  views: number;
+  title: string | null;
+  excerpt: string;
+  durationSec: number;
+}
+
+/** Fewer views than this and the network never showed it to anyone: that judges the channel's reach that day, not the clip. */
+export const SHOWN_VIEWS = 100;
+/** Shown clips on one network before they are compared. */
+export const MIN_POSTED = 8;
+
+/**
+ * The clips the audience chose, and the ones it passed on. Each is compared
+ * with the others of its own network (a thousand views is little on one and a
+ * lot on another), and one clip posted on several counts once, at its best.
+ */
+export function audienceExamples(posts: PostedClip[], each = 3): { watched: ClipExample[]; ignored: ClipExample[] } {
+  const best = new Map<string, { post: PostedClip; ratio: number }>();
+  for (const platform of new Set(posts.map((p) => p.platform))) {
+    const shown = posts.filter((p) => p.platform === platform && p.views >= SHOWN_VIEWS && p.excerpt.length >= 40);
+    if (shown.length < MIN_POSTED) continue;
+    const usual = median(shown.map((p) => p.views));
+    for (const post of shown) {
+      const ratio = post.views / usual;
+      const before = best.get(post.excerpt);
+      if (!before || before.ratio < ratio) best.set(post.excerpt, { post, ratio });
+    }
+  }
+  const ranked = [...best.values()].sort((a, b) => b.ratio - a.ratio);
+  const show = ({ post }: { post: PostedClip }): ClipExample => ({ title: [post.title, `${Math.round(post.durationSec)} s, ${post.views} views`].filter(Boolean).join(', '), excerpt: post.excerpt });
+  return {
+    watched: ranked.filter((r) => r.ratio >= 1.2).slice(0, each).map(show),
+    ignored: ranked.filter((r) => r.ratio <= 0.5).slice(-each).reverse().map(show),
+  };
 }

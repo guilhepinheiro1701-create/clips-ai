@@ -8,7 +8,7 @@
  */
 import { prisma } from '@/lib/db';
 import { readVodState } from '@/vod/state';
-import { channelKey, learnEdges, learnTaste, weighForChannel, type ClipExamples, type EdgeHabit, type FeedbackExample, type FeedbackFamily, type TasteModel } from '@/ai/taste';
+import { audienceExamples, channelKey, learnEdges, learnTaste, weighForChannel, type ClipExamples, type EdgeHabit, type FeedbackExample, type FeedbackFamily, type TasteModel } from '@/ai/taste';
 import { toJson } from '@/lib/json';
 import { factorLabel } from '@/types';
 
@@ -179,9 +179,19 @@ export const feedbackService = {
         .filter((r) => r.kind === kind && r.excerpt && r.excerpt.length >= 40)
         .slice(0, EXAMPLES_EACH)
         .map((r) => ({ title: r.title, excerpt: r.excerpt! }));
+    // Posted at least two days ago: younger ones are still being shown around.
+    const posted = await prisma.socialPost.findMany({
+      where: { userId, status: 'published', views: { not: null }, publishedAt: { lt: new Date(Date.now() - 2 * 86_400_000) }, clip: { is: { transcript: { not: '' } } } },
+      orderBy: { publishedAt: 'desc' },
+      take: 300,
+      select: { platform: true, views: true, title: true, clip: { select: { title: true, transcript: true, start: true, end: true } } },
+    });
+    const audience = audienceExamples(
+      posted.map((p) => ({ platform: p.platform, views: p.views!, title: p.title || p.clip!.title, excerpt: p.clip!.transcript.replace(/\s+/g, ' ').trim().slice(0, 600), durationSec: p.clip!.end - p.clip!.start })),
+    );
     return {
       family,
-      examples: { kept: pick('kept'), rejected: pick('rejected') },
+      examples: { kept: pick('kept'), rejected: pick('rejected'), ...audience },
       taste: learnTaste(examples),
       edges: learnEdges(trims, family),
       counts: {
@@ -230,6 +240,8 @@ export function describeLearned(learned: LearnedProfile): string {
   if (shown >= 2) {
     parts.push(`the AI judge is shown ${learned.examples.kept.length} clip${learned.examples.kept.length === 1 ? '' : 's'} you kept and ${learned.examples.rejected.length} you deleted as examples`);
   }
+  const crowd = (learned.examples.watched?.length ?? 0);
+  if (crowd >= 2) parts.push(`and the ${crowd} posted clips that ran furthest on your accounts, next to ${learned.examples.ignored?.length ?? 0} people passed on`);
   if (learned.channel) {
     parts.push(`your ${learned.channel.verdicts} verdicts on ${learned.channel.name}'s clips count double`);
   }

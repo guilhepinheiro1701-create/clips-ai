@@ -39,7 +39,6 @@ data class NetworkDraft(
 /** What stops the post from going out, or null. */
 fun postMissing(chosen: List<String>, drafts: Map<String, NetworkDraft>, title: String, at: Instant?, now: Instant): String? = when {
     chosen.isEmpty() -> "Escolha uma rede"
-    "tiktok" in chosen && drafts["tiktok"]?.privacy == null -> "Diga quem pode ver no TikTok"
     "youtube" in chosen && title.isBlank() && drafts["youtube"]?.let { it.own && it.title.isNotBlank() } != true -> "O YouTube precisa de título"
     at != null && at.isBefore(now) -> "Esse horário já passou"
     else -> null
@@ -50,7 +49,7 @@ fun postTargets(chosen: List<String>, drafts: Map<String, NetworkDraft>, title: 
     val d = drafts.getValue(p)
     PostTarget(
         d.accountId, if (d.own && d.title.isNotBlank()) d.title.trim() else title.trim(), if (d.own && d.caption.isNotBlank()) d.caption.trim() else caption.trim(), tags,
-        if (p == "instagram" || p == "facebook") null else d.privacy, if (p == "youtube") mapOf("categoryId" to d.categoryId) else null,
+        if (p == "instagram" || p == "facebook") null else d.privacy ?: if (p == "tiktok") TIKTOK_PUBLIC else "public", if (p == "youtube") mapOf("categoryId" to d.categoryId) else null,
     )
 }
 

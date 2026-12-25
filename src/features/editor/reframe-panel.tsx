@@ -23,7 +23,7 @@ import { cropSizeFor, manualPlan, windowAt } from '@/video/reframe';
 const SHAPE: Record<AspectRatio, [number, number]> = { '9:16': [16, 28], '1:1': [24, 24], '16:9': [32, 18] };
 
 export function ReframePanel({
-  clipId, aspectRatio, zoom, autoZoomPlanned = false, autoZoomOn = true, onAutoZoom, sfxOn = true, onSfx, reframe, sourceWidth, sourceHeight, currentTime, onAspectRatio, onZoom, onReframe, facecam = null,
+  clipId, aspectRatio, zoom, autoZoomPlanned = false, autoZoomOn = true, onAutoZoom, reframe, sourceWidth, sourceHeight, currentTime, onAspectRatio, onZoom, onReframe, facecam = null,
 }: {
   clipId: string;
   aspectRatio: AspectRatio;
@@ -32,8 +32,6 @@ export function ReframePanel({
   autoZoomPlanned?: boolean;
   autoZoomOn?: boolean;
   onAutoZoom?: (on: boolean) => void;
-  sfxOn?: boolean;
-  onSfx?: (on: boolean) => void;
   reframe: ReframePlan | null;
   sourceWidth: number;
   sourceHeight: number;
@@ -102,10 +100,9 @@ export function ReframePanel({
         <Slide label="Aproximar" value={zoom} min={1} max={2.5} step={0.05} format={(v) => `${v.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}×`} onChange={onZoom} />
       </Panel>
 
-      {(onAutoZoom || onSfx) && (
+      {onAutoZoom && (
         <Panel title="Automático" className="px-5 py-2.5">
-          {onAutoZoom && <Toggle title="Zoom nos momentos fortes" detail={autoZoomPlanned ? undefined : 'Este clipe não tem nenhum planejado.'} checked={autoZoomPlanned && autoZoomOn} disabled={!autoZoomPlanned} onChange={onAutoZoom} />}
-          {onSfx && <Toggle title="Efeitos sonoros" detail="Um som leve em cada zoom e palavra destacada." checked={sfxOn} onChange={onSfx} />}
+          <Toggle title="Zoom nos momentos fortes" detail={autoZoomPlanned ? undefined : 'Este clipe não tem nenhum planejado.'} checked={autoZoomPlanned && autoZoomOn} disabled={!autoZoomPlanned} onChange={onAutoZoom} />
         </Panel>
       )}
     </div>

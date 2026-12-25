@@ -12,6 +12,7 @@ import { mergeEditorState, type EditorState } from '@/lib/editor-state';
 import { getStorage, storageKeys } from '@/storage';
 import { usageService } from '@/services/usage';
 import { feedbackService } from '@/services/feedback';
+import { wordsOfRange } from '@/services/clip-words';
 import { Prisma } from '@prisma/client';
 
 export const runtime = 'nodejs';
@@ -62,6 +63,8 @@ export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
   // How far users move the pipeline's edges is learned from (services/feedback).
   if (timingChanged) await feedbackService.trimmed(existing, { start, end });
 
+  const words = timingChanged ? await wordsOfRange(existing.project.video?.id, start, end) : null;
+
   // Only the star changed: not an edit, so the clip stays "untouched" for
   // the learning that compares the pipeline's picks with what was kept.
   const onlyFavorite = body.favorite !== undefined && Object.keys(body).length === 1;
@@ -77,7 +80,8 @@ export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
       ...(body.favorite !== undefined ? { favoritedAt: body.favorite ? existing.favoritedAt ?? new Date() : null } : {}),
       title: body.title,
       description: body.description,
-      hook: body.hook,
+      hook: body.hook ?? words?.hook,
+      transcript: words?.transcript,
       start,
       end,
       aspectRatio: body.aspectRatio,

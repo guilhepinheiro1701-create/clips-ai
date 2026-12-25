@@ -34,6 +34,7 @@ import { carry, checks, ComposeTextarea, HandleDirectory, HashtagInput, limitOf,
 import { QuickResponses } from './quick-responses';
 import { labelSuggestions } from './quick-text';
 import { LABEL, PLATFORMS, SHORT_LABEL, STATUS_LABEL, STATUS_TONE, clock, isLive, openNotesOf, type Platform, type PlatformText, type ReviewItem } from './types';
+import { TIKTOK_PUBLIC } from '@/lib/autopost';
 
 const tagsText = (tags: string[] = []) => tags.map((t) => `#${t}`).join(' ');
 function defaultText(item: ReviewItem, p: Platform): PlatformText {
@@ -42,7 +43,7 @@ function defaultText(item: ReviewItem, p: Platform): PlatformText {
       title: item.clip.title,
       caption: item.clip.description,
       hashtags: item.clip.hashtags,
-      privacy: p === 'youtube' ? 'public' : null,
+      privacy: p === 'youtube' ? 'public' : p === 'tiktok' ? TIKTOK_PUBLIC : null,
       categoryId: '20',
     }
   );
@@ -87,7 +88,6 @@ export function Detail({
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState<Pending | null>(null);
   const [tiktokOptions, setTiktokOptions] = useState<string[] | null>(null);
-  const tiktokSelect = useRef<HTMLButtonElement>(null);
   const noteBox = useRef<HTMLTextAreaElement>(null);
   const [directory, setDirectory] = useState<HandleRow[]>([]);
   const loadDirectory = useCallback(() => {
@@ -186,29 +186,17 @@ export function Detail({
     else toast.success('Texto copiado para as outras redes.');
   };
 
-  /**
-   * TikTok has no default audience: the owner must pick one. Instead of a
-   * server error, open the TikTok tab on the choice that is missing.
-   */
-  const tiktokChosen = (needed: boolean) => {
-    if (!needed || drafts.tiktok.privacy) return true;
-    setTab('tiktok');
-    setTimeout(() => tiktokSelect.current?.focus(), 0);
-    toast.error('Escolha quem pode ver no TikTok (campo destacado) e clique de novo.');
-    return false;
-  };
-
   const connected = (p: Platform) => accounts.some((a) => a.platform === p);
   const live = (p: Platform) => isLive(item, p);
   const allLeft = PLATFORMS.filter((p) => connected(p) && !live(p));
 
   /** Checks first, then the confirmation: posting is public and cannot be taken back from here. */
   const askPost = (platforms: Platform[], all = false) => {
-    if (!platforms.length || !textsOk(platforms) || !tiktokChosen(platforms.includes('tiktok'))) return;
+    if (!platforms.length || !textsOk(platforms)) return;
     setConfirm({ kind: 'post', platforms, all });
   };
   const askApprove = () => {
-    if (!textsOk(allLeft) || !tiktokChosen(allLeft.includes('tiktok'))) return;
+    if (!textsOk(allLeft)) return;
     setConfirm({ kind: 'approve', platforms: allLeft });
   };
 
@@ -504,10 +492,10 @@ export function Detail({
             </div>
           )}
           {tab === 'tiktok' && (
-            <Labelled label="Quem pode ver" hint={d.privacy ? undefined : <span className="text-destructive">O TikTok pede esta escolha antes de postar.</span>}>
-              <Select value={d.privacy ?? ''} onValueChange={(v) => edit(tab, { privacy: v || null })}>
-                <SelectTrigger ref={tiktokSelect} aria-label="Quem pode ver no TikTok" className={cn(!d.privacy && 'ring-2 ring-destructive/60')}><SelectValue placeholder="Escolha" /></SelectTrigger>
-                <SelectContent>{(tiktokOptions ?? []).map((o) => <SelectItem key={o} value={o}>{TT_PRIVACY[o] ?? o}</SelectItem>)}</SelectContent>
+            <Labelled label="Quem pode ver">
+              <Select value={d.privacy || TIKTOK_PUBLIC} onValueChange={(privacy) => edit(tab, { privacy })}>
+                <SelectTrigger aria-label="Quem pode ver no TikTok"><SelectValue /></SelectTrigger>
+                <SelectContent>{[...new Set([TIKTOK_PUBLIC, ...(tiktokOptions ?? [])])].map((o) => <SelectItem key={o} value={o}>{TT_PRIVACY[o] ?? o}</SelectItem>)}</SelectContent>
               </Select>
             </Labelled>
           )}

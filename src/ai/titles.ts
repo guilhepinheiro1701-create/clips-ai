@@ -50,7 +50,7 @@ export function titlesSystemPrompt(): string {
   return `You write the titles for short vertical clips (TikTok, YouTube Shorts, Reels) that an editor has already chosen. For each clip you get its transcript and what kind of moment it is.
 
 For every clip write, in the language of its transcript:
-- title: what makes a stranger stop scrolling, max 12 words, written as a headline (see below). It stays on screen for the whole clip. Specific to this clip (a name, a number, the actual thing said or done) — never generic ("Incredible moment!"), never a lie about what happens.
+- title: what makes a stranger stop scrolling, max 12 words, written as a headline (see below). It stays on screen for the whole clip. Specific to this clip (a name, a number, the actual thing said or done) — never generic ("Incredible moment!"), never a lie about what happens. A complete thought that stands without the video: never the first words of the transcript copied, never a sentence cut in the middle.
 - hook: the first line of on-screen text, max 12 words, that makes the first second land.
 - description: one or two sentences.
 - hashtags: up to 5, specific before generic.
@@ -65,6 +65,10 @@ export function titlesUserPrompt(items: TitleItem[]): string {
     .map((i) => [`[${i.id}]${i.kind ? ` (${i.kind})` : ''}`, i.text.replace(/\s+/g, ' ').trim().slice(0, 1500)].join('\n'))
     .join('\n\n');
 }
+
+/** Damaged letters, or a sentence cut before its end: the clip keeps the title it had. */
+export const isBrokenTitle = (title: string) =>
+  title.includes('\uFFFD') || /(?:\s(?:de|da|do|que|e|ou|em|com|por|para|pra|um|uma|the|of|and|to|a|o)|[,:;-])$/i.test(title);
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
@@ -84,7 +88,7 @@ export function parseTitles(raw: string, ids: string[]): Map<string, WrittenTitl
     const r = row as Record<string, unknown>;
     const id = typeof r.id === 'string' ? r.id.replace(/^\[|\]$/g, '').trim() : '';
     const title = str(r.title, 120);
-    if (!known.has(id) || !title || out.has(id)) continue;
+    if (!known.has(id) || !title || isBrokenTitle(title) || out.has(id)) continue;
     out.set(id, {
       title,
       hook: str(r.hook, 200),

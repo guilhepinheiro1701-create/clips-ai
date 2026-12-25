@@ -209,9 +209,14 @@ describe('TikTok', () => {
     expect(await tiktok.start(tokens, post({ privacy: 'SELF_ONLY' }))).toEqual({ status: 'processing', externalId: 'inbox-2' });
   });
 
-  it('asks for a privacy choice on a direct post', async () => {
-    fakeFetch([[/creator_info/, () => creator(['PUBLIC_TO_EVERYONE'])]]);
-    await expect(tiktok.start(tokens, post({ privacy: null }))).rejects.toThrow(/Choose who can see/);
+  it('goes to everyone when nothing was chosen', async () => {
+    const calls = fakeFetch([
+      [/creator_info/, () => creator(['PUBLIC_TO_EVERYONE', 'SELF_ONLY'])],
+      [/video\/init/, () => ({ json: { data: { publish_id: 'pub-9', upload_url: 'https://upload.tiktok.example/u9' }, error: { code: 'ok' } } })],
+      [/upload\.tiktok\.example/, () => ({ status: 201 })],
+    ]);
+    await tiktok.start(tokens, post({ privacy: null }));
+    expect(JSON.parse(calls[1]!.body as string).post_info.privacy_level).toBe('PUBLIC_TO_EVERYONE');
   });
 
   it('inits a FILE_UPLOAD direct post and sends the bytes with Content-Range', async () => {

@@ -324,7 +324,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
     // that cannot be read means scoring as everyone else gets it.
     const family = vodState ? vodState.mode : 'video';
     const learned = await feedbackService.profile(project.userId, family, vodState?.info.channel ?? null).catch(() => null);
-    if (learned && (learned.taste || learned.edges || learned.examples.kept.length + learned.examples.rejected.length >= 2)) {
+    if (learned && (learned.taste || learned.edges || learned.examples.kept.length + learned.examples.rejected.length >= 2 || (learned.examples.watched?.length ?? 0) >= 2)) {
       await logJob(ctx.jobId, 'info', describeLearned(learned), 'analyze');
     }
     // A learning preset (Settings > Learning) chosen for this project: its
@@ -346,6 +346,8 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           examples: {
             kept: [...preset.examples.kept, ...(learned?.examples.kept ?? [])].slice(0, 6),
             rejected: [...preset.examples.rejected, ...(learned?.examples.rejected ?? [])].slice(0, 6),
+            watched: learned?.examples.watched,
+            ignored: learned?.examples.ignored,
           },
         }
       : learned;

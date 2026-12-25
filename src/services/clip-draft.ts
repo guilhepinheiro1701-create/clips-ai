@@ -29,7 +29,7 @@ import { DEFAULT_CAM_SHARE, DEFAULT_REACT_SHARE, FULL_LAYOUT, gameCrop, layoutSu
 import { duckAmount, musicGain, musicSpeechRanges } from '@/lib/music';
 import { overlayLines } from '@/lib/overlay-text';
 import { clipRemovals, DEFAULT_MIN_PAUSE_SEC, toOutputTime } from '@/lib/pauses';
-import { dbToGain, SFX_FILES, SFX_NAMES, sfxInOutput } from '@/lib/sfx';
+import { SFX_FILES, SFX_NAMES } from '@/lib/sfx';
 import { autoZoomEnabled } from '@/lib/user-settings';
 import { clamp, round } from '@/lib/utils';
 import { layoutRectSchema, updateClipSchema } from '@/lib/validation';
@@ -262,7 +262,6 @@ export async function draftScene(clip: OwnedClip, draft: Draft, have: string[] =
       ...scene.sounds.map(({ a, b, sound }) => ({
         a, b, url: sound.sfx ? SFX_FILES[sound.sfx] : urls[sound.mediaId!], from: sound.from, volume: sound.volume, fadeIn: sound.fadeIn, fadeOut: sound.fadeOut, duck: sound.duck, loop: sound.loop,
       })),
-      ...sfxInOutput(spec.sfx ?? [], removed).map((e) => ({ a: e.t, b: Math.min(scene.duration, e.t + 2), url: SFX_FILES[e.sound], from: 0, volume: round(dbToGain(e.gainDb), 3), fadeIn: 0, fadeOut: 0, duck: false, loop: false })),
     ],
     music: spec.music
       ? { url: await link(spec.music.key), offsetSec: spec.music.offsetSec, gain: sampled(scene.duration, (t) => musicGain(t, spec.music!, musicSpeechRanges(spec.music!.speech, removed), scene.duration)) }
@@ -377,7 +376,6 @@ export async function openDraft(clip: OwnedClip) {
       pauses: state.pauses ?? { enabled: false, minPauseSec: DEFAULT_MIN_PAUSE_SEC, ranges: [] },
       captionsOff: !captionsShown(state, fromJsonOr<{ captions?: boolean }>(clip.project.options, {})),
       autoZoomOff: Boolean(state.autoZoomOff),
-      sfxOff: Boolean(state.sfxOff),
     } as Draft['editorState'],
   };
   const { section, vod } = bounds;

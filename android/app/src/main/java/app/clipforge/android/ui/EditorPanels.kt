@@ -286,7 +286,6 @@ fun FrameTool(edit: Editing, reel: Reel?) {
     Panel("Automático") {
         val planned = edit.open.flag("zoomPlanned") == true && edit.open.flag("zoomAllowed") == true
         Toggle("Zoom nos momentos fortes", planned && edit.state.flag("autoZoomOff") != true, if (planned) "" else "Este clipe não tem nenhum planejado.", planned) { edit.setState("autoZoomOff" to !it) }
-        Toggle("Efeitos sonoros", edit.state.flag("sfxOff") != true, "Um som leve em cada zoom e palavra destacada.") { edit.setState("sfxOff" to !it) }
     }
 }
 

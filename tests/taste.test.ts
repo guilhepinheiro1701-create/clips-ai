@@ -65,10 +65,10 @@ describe('learnEdges', () => {
     const habit = learnEdges(Array.from({ length: 6 }, () => ({ startDelta: -4, endDelta: 2 })), 'shorts')!;
     expect(habit.startOffset).toBeCloseTo(-4 * 0.6, 2);
     expect(habit.endOffset).toBeCloseTo(2 * 0.6, 2);
-    // One wild extension does not move the median.
+    // One wild extension is another clip, not a habit: it does not even count.
     const robust = learnEdges([...Array.from({ length: 6 }, () => ({ startDelta: -3, endDelta: 0 })), { startDelta: -120, endDelta: 0 }], 'video')!;
-    expect(robust.startOffset).toBeCloseTo(-3 * (7 / 11), 2);
-    expect(learnEdges(Array.from({ length: 40 }, () => ({ startDelta: -60, endDelta: 0 })), 'shorts')!.startOffset).toBe(-5);
+    expect(robust.startOffset).toBeCloseTo(-3 * 0.6, 2);
+    expect(learnEdges(Array.from({ length: 40 }, () => ({ startDelta: -6, endDelta: 0 })), 'shorts')!.startOffset).toBe(-2.5);
     expect(learnEdges(Array.from({ length: 40 }, () => ({ startDelta: -60, endDelta: 0 })), 'long')!.startOffset).toBe(-30);
   });
 

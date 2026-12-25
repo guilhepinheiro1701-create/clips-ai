@@ -6,6 +6,9 @@
  * clip does, approved or not. Pure and shared by server, site and tests; the
  * work is in src/social/autopost.ts.
  */
+/** Who sees a TikTok post when nobody chose otherwise: everyone, the owner's rule. The app never asks. */
+export const TIKTOK_PUBLIC = 'PUBLIC_TO_EVERYONE';
+
 export const MODES = ['manual', 'approved', 'free'] as const;
 export type PostingMode = (typeof MODES)[number];
 export const NETWORKS = ['youtube', 'tiktok', 'instagram', 'facebook'] as const;
@@ -17,7 +20,7 @@ export interface AutopostSettings {
   /** Times of day in Brasília, "HH:MM". One post per network at each: their count is the daily limit. */
   times: string[];
   /** Who sees a TikTok post whose text was never reviewed. TikTok accepts no default. */
-  tiktokPrivacy: string | null;
+  tiktokPrivacy: string;
   /** free: also clips that were ready before the mode was turned on. */
   includeOld: boolean;
   /** free: render the best clips of new projects without being asked. */
@@ -29,7 +32,7 @@ export interface AutopostSettings {
 }
 
 export const AUTOPOST_DEFAULTS: AutopostSettings = {
-  mode: 'manual', platforms: [...NETWORKS], times: ['12:00', '18:00', '21:00'], tiktokPrivacy: null, includeOld: false, autoRender: true, minScore: 0, since: null,
+  mode: 'manual', platforms: [...NETWORKS], times: ['12:00', '18:00', '21:00'], tiktokPrivacy: TIKTOK_PUBLIC, includeOld: false, autoRender: true, minScore: 0, since: null,
 };
 
 /** What each network takes in a day from an app like this one: YouTube by its quota, TikTok by how many drafts may wait. */
@@ -50,7 +53,7 @@ export function cleanAutopost(raw: Partial<AutopostSettings> | null | undefined)
     mode: MODES.includes(s.mode) ? s.mode : 'manual',
     platforms: NETWORKS.filter((p) => Array.isArray(s.platforms) && s.platforms.includes(p)),
     times: times.length ? times : AUTOPOST_DEFAULTS.times,
-    tiktokPrivacy: typeof s.tiktokPrivacy === 'string' && s.tiktokPrivacy ? s.tiktokPrivacy.slice(0, 40) : null,
+    tiktokPrivacy: typeof s.tiktokPrivacy === 'string' && s.tiktokPrivacy ? s.tiktokPrivacy.slice(0, 40) : TIKTOK_PUBLIC,
     includeOld: s.includeOld === true,
     autoRender: s.autoRender !== false,
     minScore: Math.max(0, Math.min(100, Math.round(Number(s.minScore) || 0))),

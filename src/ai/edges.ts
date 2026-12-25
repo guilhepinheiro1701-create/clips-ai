@@ -21,7 +21,7 @@
 import type { EnergyEnvelope } from '@/video/audio-energy';
 import { energyAt } from '@/video/audio-energy';
 import { round } from '@/lib/utils';
-import { isLeadIn } from './linguistics';
+import { isLeadIn, isShowTalk, startsAbruptly, stripLeadIn } from './linguistics';
 import type { TranscriptSegmentData, TranscriptWord } from '@/types';
 
 /** Longest silence kept in front of the first word / after the last. */
@@ -120,3 +120,36 @@ export function skipLeadIn(window: { start: number; end: number }, words: Transc
   return { start: round(Math.max(window.start, next.s), 3), end: window.end };
 }
 
+
+/**
+ * Open on the moment and stop on it: whole lines of show talk ("como vocês
+ * estão?", "próxima pergunta", "valeu, galera") go from both ends, and an
+ * opening that hangs on what came before ("mas aí ele…") gives way to the next
+ * sentence that stands by itself. Never more than eight seconds or a third of
+ * the clip, and never below `minSec`: a full clip with a soft start is better
+ * than a stub.
+ */
+export function trimShowTalk(
+  window: { start: number; end: number },
+  segments: Array<Pick<TranscriptSegmentData, 'start' | 'end' | 'text'>>,
+  minSec: number,
+): { start: number; end: number } {
+  const lines = segments.filter((s) => s.text.trim() && s.end > window.start + 0.3 && s.start < window.end - 0.3).sort((a, b) => a.start - b.start);
+  if (lines.length < 3) return window;
+  const most = Math.min(8, (window.end - window.start) / 3);
+  let [i, j] = [0, lines.length - 1];
+  const room = (from: number, to: number) =>
+    to > from && lines[from].start - window.start + (window.end - lines[to].end) <= most && lines[to].end - lines[from].start >= minSec;
+
+  while (isShowTalk(lines[i].text) && room(i + 1, j)) i++;
+  if (startsAbruptly(stripLeadIn(lines[i].text))) {
+    const next = lines.findIndex((l, k) => k > i && !startsAbruptly(stripLeadIn(l.text)) && !isShowTalk(l.text));
+    if (next > i && next <= i + 2 && room(next, j)) i = next;
+  }
+  while (isShowTalk(lines[j].text) && room(i, j - 1)) j--;
+
+  return {
+    start: i > 0 ? round(Math.max(window.start, lines[i].start), 3) : window.start,
+    end: j < lines.length - 1 ? round(Math.min(window.end, lines[j].end), 3) : window.end,
+  };
+}

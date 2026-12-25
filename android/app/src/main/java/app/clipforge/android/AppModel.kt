@@ -59,8 +59,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Which part of the review queue is open. Home's tiles choose it too. */
     var reviewFilter by mutableStateOf("pending")
 
-    /** TikTok's "who can see it", chosen once in a quick review and used for the rest of it. */
-    var quickPrivacy by mutableStateOf<String?>(null)
 
     /** How fast clips play while reviewing. */
     var reviewSpeed by mutableStateOf(1f)

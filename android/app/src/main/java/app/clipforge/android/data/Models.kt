@@ -4,6 +4,8 @@ package app.clipforge.android.data
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
+const val TIKTOK_PUBLIC = "PUBLIC_TO_EVERYONE"
+
 @Serializable data class User(val id: String, val name: String = "")
 @Serializable data class Me(val user: User? = null)
 
@@ -95,8 +97,10 @@ fun platformName(id: String) = when (id.lowercase()) {
     val marks get() = openNotes.mapNotNull { it.atSec }
 
     /** The text a post on [platform] would go out with (the server falls back the same way). */
-    fun textFor(platform: String) = texts[platform]
-        ?: PlatformText(clip.title, clip.description, clip.hashtags, if (platform == "youtube") "public" else null)
+    /** The words for one network. TikTok goes to everyone unless the owner chose otherwise: the app never asks. */
+    fun textFor(platform: String) = (texts[platform]
+        ?: PlatformText(clip.title, clip.description, clip.hashtags, null)
+        ).let { if (it.privacy != null) it else it.copy(privacy = when (platform) { "youtube" -> "public"; "tiktok" -> TIKTOK_PUBLIC; else -> null }) }
 }
 @Serializable data class ReviewList(val items: List<ReviewItem> = emptyList())
 @Serializable data class ReviewAnswer(val item: ReviewItem)

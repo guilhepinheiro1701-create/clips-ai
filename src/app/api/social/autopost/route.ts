@@ -1,7 +1,7 @@
 /** The posting mode: GET reads it (with ?try=JSON, what those settings would do), PUT changes it. */
 import { z } from 'zod';
 import { json, parseBody, route } from '@/lib/api';
-import { MODES, NETWORKS } from '@/lib/autopost';
+import { MODES, NETWORKS, TIKTOK_PUBLIC } from '@/lib/autopost';
 import { errors } from '@/lib/errors';
 import { autopostState, saveAutopost } from '@/social/autopost';
 
@@ -9,7 +9,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 const schema = z.object({
-  mode: z.enum(MODES), platforms: z.array(z.enum(NETWORKS)).max(4), times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1).max(8), tiktokPrivacy: z.string().max(40).nullable(),
+  mode: z.enum(MODES), platforms: z.array(z.enum(NETWORKS)).max(4), times: z.array(z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)).min(1).max(8), tiktokPrivacy: z.string().max(40).nullable().transform((v) => v ?? TIKTOK_PUBLIC),
   includeOld: z.boolean(), autoRender: z.boolean(), minScore: z.number().min(0).max(100),
 }).partial();
 

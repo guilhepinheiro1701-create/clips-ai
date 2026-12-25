@@ -55,7 +55,7 @@ fun ReviewScreen(o: Overview) {
                 if (!wide) LargeTitle("Revisão") { LumiPill() }
                 fun label(name: String, status: String) = items.count { it.status == status }.let { if (it > 0) "$name  $it" else name }
                 val ready = items.count { it.needsOwner && it.render?.file != null }
-                val start = { app.quickPrivacy = null; nav.navigate("quick-review") }
+                val start = { nav.navigate("quick-review") }
                 val parts: @Composable (Modifier) -> Unit = { Segments(
                     listOf("pending" to label("Para revisar", "pending"), "fix_requested" to label("Ajustando", "fix_requested"), "approved" to label("Aprovados", "approved"), "archived" to "Arquivo"),
                     filter, it,
@@ -166,9 +166,7 @@ internal val ReviewItem.standing: Pair<String, Color>
 
 internal fun ReviewItem.plan(api: Api, keep: (ReviewItem) -> Unit) = PostPlan(
     texts = PLATFORMS.associateWith(::textFor), taken = posts.filterValues { it?.isLive == true }.keys,
-) { platforms, texts, at ->
-    val privacy = texts["tiktok"]?.privacy
-    if ("tiktok" in platforms && privacy != textFor("tiktok").privacy) keep(api.saveTexts(id, mapOf("tiktok" to textFor("tiktok").copy(privacy = privacy))))
+) { platforms, _, at ->
     keep(api.postReview(id, platforms, at))
 }
 
@@ -322,21 +320,17 @@ internal fun ColumnScope.NoteSheet(item: ReviewItem, at: Double?, keep: (ReviewI
 }
 
 @Composable
-internal fun ColumnScope.ApproveSheet(item: ReviewItem, tiktok: Account?, keep: (ReviewItem) -> Unit, onDone: () -> Unit = {}) {
+internal fun ColumnScope.ApproveSheet(item: ReviewItem, keep: (ReviewItem) -> Unit, onDone: () -> Unit = {}) {
     val app = LocalApp.current
     val api = LocalApi.current
     val sheets = LocalSheets.current
-    val before = item.textFor("tiktok").privacy
-    var privacy by remember { mutableStateOf(before) }
     var busy by remember { mutableStateOf(false) }
     Text("O Claude escolhe o melhor horário e agenda nas suas contas conectadas.", Modifier.padding(horizontal = 4.dp), color = Ink.Secondary)
-    if (tiktok != null && before == null) TikTokPrivacy(tiktok, privacy) { privacy = it }
     Spacer(Modifier.height(4.dp))
-    GlassButton("Aprovar", Modifier.fillMaxWidth(), Look.Solid, Icons.Check, enabled = tiktok == null || privacy != null, busy = busy) {
+    GlassButton("Aprovar", Modifier.fillMaxWidth(), Look.Solid, Icons.Check, busy = busy) {
         busy = true
         app.act("Aprovado") {
             try {
-                if (privacy != before) api.saveTexts(item.id, mapOf("tiktok" to item.textFor("tiktok").copy(privacy = privacy)))
                 keep(api.approve(item.id))
                 sheets.hide()
                 onDone()
@@ -364,7 +358,7 @@ internal fun TextsPanel(item: ReviewItem, accounts: List<Account>, keep: (Review
             if (text.caption.isNotBlank()) LongText(text.caption)
             if (text.hashtags.isNotEmpty()) Text(text.hashtags.joinToString(" ") { "#$it" }, style = Type.Subhead, color = Ink.Secondary)
             Faults(faults(platform, Draft(text.title, text.caption, text.hashtags)).filter { it.stops })
-            if (hasTitle(platform)) Text("Visível para: ${text.privacy?.let(::privacyName) ?: "ainda não escolhido"}", style = Type.Footnote, color = if (text.privacy == null) Ink.Warn else Ink.Tertiary)
+            if (hasTitle(platform)) Text("Visível para: ${privacyName(text.privacy.orEmpty())}", style = Type.Footnote, color = Ink.Tertiary)
         }
     }
 }

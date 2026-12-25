@@ -38,6 +38,7 @@ import { tiktokInsights } from './insights/tiktok';
 import type { InsightReader } from './insights/types';
 import { youtubeInsights } from './insights/youtube';
 import { isPlatform, PLATFORMS, type AppConfig, type Connector, type Platform, type Tokens } from './types';
+import { TIKTOK_PUBLIC } from '@/lib/autopost';
 
 export const CONNECTORS: Record<Platform, Connector> = { youtube, tiktok, instagram, facebook };
 
@@ -462,7 +463,6 @@ async function queuePosts(userId: string, input: { clipId: string; targets: Post
     const p = byId.get(t.accountId)!.platform as Platform;
     if (p === 'youtube' && !t.title.trim()) throw errors.validation('YouTube needs a title.');
     if (p === 'youtube' && render.durationSec > 180) throw errors.validation('YouTube Shorts can be at most 3 minutes long.');
-    if (p === 'tiktok' && !t.privacy) throw errors.validation('Choose who can see the TikTok post.');
   }
 
   const when = input.scheduleAt && input.scheduleAt.getTime() > Date.now() ? input.scheduleAt : new Date();
@@ -479,7 +479,7 @@ async function queuePosts(userId: string, input: { clipId: string; targets: Post
           title: t.title.trim(),
           caption: t.caption.trim(),
           hashtags: t.hashtags,
-          privacy: t.privacy ?? null,
+          privacy: t.privacy || (byId.get(t.accountId)!.platform === 'tiktok' ? TIKTOK_PUBLIC : null),
           options: (t.options ?? {}) as object,
           scheduledAt: when,
         },
@@ -520,6 +520,10 @@ export function postDto(p: PostRow) {
 }
 export type PostDto = ReturnType<typeof postDto>;
 
+/** A copy is seen by as many people as the post it comes from: public stays public, anything else stays closed. */
+const copiedPrivacy = (to: Platform, from: string | null) =>
+  to !== 'tiktok' && to !== 'youtube' ? null : from && !['public', TIKTOK_PUBLIC].includes(from) ? (to === 'tiktok' ? 'SELF_ONLY' : 'private') : to === 'tiktok' ? TIKTOK_PUBLIC : 'public';
+
 /**
  * Puts every clip that is scheduled (or published) on `from` but missing on
  * `to` on `to` too, with the same caption, hashtags and time (a time already
@@ -536,7 +540,7 @@ export async function copyScheduled(
   const sources = await prisma.socialPost.findMany({
     where: { userId, platform: input.from, clipId: { not: null }, status: { in: input.includePublished ? ['scheduled', 'published'] : ['scheduled'] } },
     orderBy: { scheduledAt: 'asc' },
-    select: { clipId: true, title: true, caption: true, hashtags: true, scheduledAt: true, clip: { select: { title: true } } },
+    select: { clipId: true, title: true, caption: true, hashtags: true, privacy: true, scheduledAt: true, clip: { select: { title: true } } },
   });
   const taken = new Set(
     (await prisma.socialPost.findMany({ where: { userId, platform: input.to, status: { in: ACTIVE }, clipId: { not: null } }, select: { clipId: true } })).map(
@@ -564,7 +568,7 @@ export async function copyScheduled(
       }
       const [post] = await createPosts(userId, {
         clipId,
-        targets: [{ accountId: account.id, title: src.title || title, caption: src.caption, hashtags: src.hashtags, privacy: null, options: {} }],
+        targets: [{ accountId: account.id, title: src.title || title, caption: src.caption, hashtags: src.hashtags, privacy: copiedPrivacy(input.to, src.privacy), options: {} }],
         scheduleAt: at,
       });
       queued.push({ clipId, title, scheduledAt: at.toISOString(), postId: post?.id });

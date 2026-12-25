@@ -71,7 +71,7 @@ fun privacyName(id: String) = when (id) {
 @Composable
 fun FieldLabel(text: String) = Text(text, Modifier.padding(start = 16.dp, top = 4.dp), style = Type.Footnote, color = Ink.Secondary)
 
-/** TikTok's rules: the choices are the account's own, and nothing may be chosen for the owner. */
+/** Who sees it on TikTok: everyone unless changed here. The choices are the account's own. */
 @Composable
 fun TikTokPrivacy(account: Account, selected: String?, onSelect: (String) -> Unit) {
     val api = LocalApi.current
@@ -83,7 +83,7 @@ fun TikTokPrivacy(account: Account, selected: String?, onSelect: (String) -> Uni
     when {
         problem != null -> Text("As opções do TikTok não carregaram: $problem", Modifier.padding(horizontal = 16.dp), style = Type.Footnote, color = Ink.Warn)
         options == null -> Box(Modifier.height(44.dp).padding(start = 16.dp), Alignment.CenterStart) { Spinner() }
-        else -> ChipRow { options!!.forEach { Chip(privacyName(it), selected == it) { onSelect(it) } } }
+        else -> ChipRow { (listOf(TIKTOK_PUBLIC) + options!!).distinct().forEach { Chip(privacyName(it), (selected ?: TIKTOK_PUBLIC) == it) { onSelect(it) } } }
     }
 }
 
@@ -108,7 +108,6 @@ fun ColumnScope.Schedule(plan: PostPlan) {
     var title by remember { mutableStateOf(first.title) }
     var caption by remember { mutableStateOf(first.caption) }
     var tags by remember { mutableStateOf(first.hashtags.joinToString(" ") { "#$it" }) }
-    var privacy by remember { mutableStateOf(plan.texts["tiktok"]?.privacy) }
     var later by remember { mutableStateOf(true) }
     val start = remember { Instant.now().local().plusHours(1) }
     var day by remember { mutableStateOf(start.toLocalDate()) }
@@ -129,9 +128,7 @@ fun ColumnScope.Schedule(plan: PostPlan) {
         Field(caption, "Legenda", lines = 3, keyboard = sentences) { caption = it.take(2200) }
         Field(tags, "Hashtags", hint = "#gaming #shorts") { tags = it }
     }
-    val tiktok = accounts.find { it.platform == "tiktok" }
-    if (tiktok != null && "tiktok" in platforms) {
-        TikTokPrivacy(tiktok, privacy) { privacy = it }
+    if ("tiktok" in platforms) {
         Text(
             "Os posts do ClipForge no TikTok chegam como aviso na Caixa de entrada do app do TikTok, até 5 a cada 24 horas. Você publica por lá.",
             Modifier.padding(horizontal = 16.dp), style = Type.Footnote, color = Ink.Tertiary,
@@ -154,7 +151,6 @@ fun ColumnScope.Schedule(plan: PostPlan) {
     val at = day.atTime(time).atZone(ZoneId.systemDefault()).toInstant()
     val missing = when {
         platforms.isEmpty() -> "Escolha onde postar"
-        "tiktok" in platforms && privacy == null -> "Escolha quem vê no TikTok"
         plan.editable && "youtube" in platforms && title.isBlank() -> "O YouTube precisa de título"
         later && at.isBefore(Instant.now()) -> "Esse horário já passou"
         else -> null
@@ -167,9 +163,8 @@ fun ColumnScope.Schedule(plan: PostPlan) {
         busy = true
         app.act(if (later) "Agendado para ${at.dayAndTime()}" else "Postando agora") {
             try {
-                val texts = plan.texts.mapValues { (p, t) ->
-                    (if (plan.editable) t.copy(title = title.trim(), caption = caption.trim(), hashtags = parseTags(tags)) else t)
-                        .copy(privacy = if (p == "tiktok") privacy else t.privacy)
+                val texts = plan.texts.mapValues { (_, t) ->
+                    if (plan.editable) t.copy(title = title.trim(), caption = caption.trim(), hashtags = parseTags(tags)) else t
                 }
                 plan.send(PLATFORMS.filter { it in platforms }, texts, if (later) at.toString() else null)
                 sheets.hide()

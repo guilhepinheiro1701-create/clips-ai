@@ -59,7 +59,7 @@ class DataTest {
         ).item
         assertEquals("T", item.textFor("youtube").title)
         assertEquals("Clip", item.textFor("tiktok").title)
-        assertNull("TikTok's audience is never chosen for the owner", item.textFor("tiktok").privacy)
+        assertEquals("everyone, without asking", "PUBLIC_TO_EVERYONE", item.textFor("tiktok").privacy)
     }
 
     @Test fun `small words`() {

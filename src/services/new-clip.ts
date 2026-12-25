@@ -12,6 +12,7 @@ import { prisma } from '@/lib/db';
 import { errors } from '@/lib/errors';
 import { nicheProfile, type Niche } from '@/ai/niche';
 import { wordsBetween } from '@/ai/edges';
+import { spoken } from './clip-words';
 import { EMPTY_DESIGN } from '@/lib/design/schema';
 import { titleLayer } from '@/lib/design/title';
 import { stripMarks } from '@/lib/design/text';
@@ -67,7 +68,7 @@ export async function createClip(userId: string, projectId: string, input: NewCl
     data: {
       projectId, start, end, title,
       index: (last._max.index ?? -1) + 1,
-      transcript: words.map((w) => w.w.trim()).join(' ').slice(0, 20_000),
+      ...spoken(words),
       keywords: input.keywords ?? [],
       aspectRatio: options.aspectRatio,
       thumbnailTime: start + Math.min(1.5, (end - start) * 0.2),

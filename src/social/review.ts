@@ -20,6 +20,7 @@ import { inPortuguese } from '@/lib/errors-pt';
 import { ACTIVE, createPosts, listPosts, type PostDto, type PostTarget } from './service';
 import { PLATFORMS, type Platform } from './types';
 import { lightCopyOf } from '@/services/review-copy';
+import { TIKTOK_PUBLIC } from '@/lib/autopost';
 
 export interface PlatformText {
   title: string;
@@ -233,8 +234,6 @@ export async function approveReview(userId: string, id: string) {
   if (row.notes.some((n) => n.status === 'open')) throw errors.conflict('This clip still has open notes. Ask for the fix, or delete the notes, before approving.');
   const render = row.clip.renderJobs[0];
   if (render?.status !== 'COMPLETED' || !render.outputKey) throw errors.conflict('The clip is not rendered yet (or its last render failed).');
-  const tiktok = await prisma.socialAccount.findFirst({ where: { userId, platform: 'tiktok' }, select: { id: true } });
-  if (tiktok && !(row.texts as ReviewTexts | null)?.tiktok?.privacy) throw errors.validation('Choose who can see the TikTok post first (TikTok has no default).');
   await prisma.reviewItem.update({ where: { id }, data: { status: 'approved' } });
   return getReview(userId, id);
 }
@@ -289,12 +288,10 @@ export async function postFromReview(userId: string, id: string, input: { platfo
       title: t?.title || row.clip.title,
       caption: t?.caption ?? row.clip.description ?? '',
       hashtags: t?.hashtags ?? row.clip.hashtags,
-      privacy: p === 'instagram' || p === 'facebook' ? null : (t?.privacy ?? (p === 'youtube' ? 'public' : null)),
+      privacy: p === 'instagram' || p === 'facebook' ? null : (t?.privacy ?? (p === 'youtube' ? 'public' : TIKTOK_PUBLIC)),
       options: p === 'youtube' && t?.categoryId ? { categoryId: t.categoryId } : {},
     };
   });
-  const missing = targets.findIndex((t, i) => wanted[i] === 'tiktok' && !t.privacy);
-  if (missing >= 0) throw errors.validation('Choose who can see the TikTok post first (TikTok has no default).');
   const created = await createPosts(userId, { clipId: row.clipId, targets, scheduleAt: input.scheduleAt ?? null });
   return { posts: created, item: await getReview(userId, id) };
 }

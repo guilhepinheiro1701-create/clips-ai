@@ -70,7 +70,7 @@ async function ready(userId: string, s: AutopostSettings) {
       })) as unknown as Ready['texts'];
       return {
         clipId: c.id, title: c.title, group: c.projectId, texts,
-        platforms: on.filter((p) => !had.has(p) && !skips[`${c.id}:${p}`] && c.renderJobs[0]!.durationSec <= LONGEST[p] && (p !== 'tiktok' || Boolean(texts.tiktok.privacy))),
+        platforms: on.filter((p) => !had.has(p) && !skips[`${c.id}:${p}`] && c.renderJobs[0]!.durationSec <= LONGEST[p]),
       };
     })
     .filter((c) => c.platforms.length > 0);

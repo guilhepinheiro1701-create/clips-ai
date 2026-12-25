@@ -29,8 +29,6 @@ export interface EditorState {
   captionsOff?: boolean;
   /** This clip renders without its auto zoom; the plan is kept, to switch back on. */
   autoZoomOff?: boolean;
-  /** This clip renders without sound effects (the whoosh on each punch, the pop on highlighted words). */
-  sfxOff?: boolean;
   /**
    * The last Premiere round trip: where the package's source file starts in
    * the clip's source (to read an edited XML back), and when it came back.
@@ -44,7 +42,7 @@ export function captionsShown(state: EditorState, projectOptions?: { captions?: 
   return projectOptions?.captions !== false;
 }
 
-export type EditorStatePatch = Pick<EditorState, 'zoom' | 'overlays' | 'audio' | 'layout' | 'pauses' | 'captionsOff' | 'autoZoomOff' | 'sfxOff' | 'design'> & {
+export type EditorStatePatch = Pick<EditorState, 'zoom' | 'overlays' | 'audio' | 'layout' | 'pauses' | 'captionsOff' | 'autoZoomOff' | 'design'> & {
   /** The editor may clear the auto-zoom, never write one. */
   autoZoom?: null;
 };
@@ -66,7 +64,6 @@ export function mergeEditorState(
     if (patch.pauses !== undefined) next.pauses = patch.pauses;
     if (patch.captionsOff !== undefined) next.captionsOff = patch.captionsOff;
     if (patch.autoZoomOff !== undefined) next.autoZoomOff = patch.autoZoomOff;
-    if (patch.sfxOff !== undefined) next.sfxOff = patch.sfxOff;
     if (patch.design !== undefined) next.design = patch.design;
     if (patch.autoZoom === null) next.autoZoom = null;
   }

@@ -48,7 +48,9 @@ export const HOOK_MARKERS = [
   'what if','why do','why does','how to','the secret','stop','never','always','biggest mistake',
   'i was wrong','listen','let me tell you','imagine','the problem with','the reason',
   'you need to','you have to','this is why','the one thing','three things','the first thing',
-  'a ninguém','ninguém te conta','a verdade','o segredo','pare de','você precisa','por que',
+  'ninguém te conta','a verdade','o segredo','pare de','você precisa','por que','você sabia','sabe quanto',
+  'o maior','a maior','o pior','a pior','o melhor','eu nunca','eu odeio','eu perdi','me chamou','me ligou',
+  'imagina','olha isso','duvido','prova','quem é','qual é','quanto custa','foi preso','morreu','ele falou',
 ];
 
 /** Words carrying emotional charge, positive or negative. */
@@ -57,7 +59,9 @@ export const EMOTION_WORDS = [
   'excited','furious','heartbroken','proud','ashamed','desperate','beautiful','painful',
   'brutal','insane','crazy','unbelievable','devastating','thrilled','obsessed','terrifying',
   'wonderful','horrible','fantastic','disaster','miracle','nightmare','dream',
-  'incrível','terrível','apaixonado','medo','orgulho','maravilhoso','horrível','sonho',
+  'incrível','terrível','apaixonado','medo','orgulho','maravilhoso','horrível','sonho','chorei','chorando','chorou',
+  'raiva','ódio','odeio','absurdo','bizarro','loucura','maluco','desespero','desesperado','vergonha','nojo','saudade',
+  'assustador','sofri','sofreu','morrer','matar','inacreditável','caraca','caramba','kkk','risos',
 ];
 
 /** Words that mark a reveal, twist or counter-intuitive claim. */
@@ -65,7 +69,8 @@ export const SURPRISE_WORDS = [
   'actually','surprisingly','turns out','but then','however','plot twist','unexpected',
   'nobody expected','shocking','counterintuitive','the opposite','wrong','myth','misconception',
   'you would think','believe it or not','the catch','except','ironically',
-  'na verdade','surpreendente','acontece que','porém','inesperado','mito','ao contrário',
+  'na verdade','surpreendente','acontece que','porém','inesperado','mito','ao contrário','do nada','só que','descobri',
+  'ninguém sabia','eu não sabia','não acredito','sério','como assim','mentira','pior que','quem diria','de repente',
 ];
 
 /** Words that mark a conclusion / payoff. */
@@ -73,7 +78,8 @@ export const PAYOFF_WORDS = [
   'so the lesson','the takeaway','that is why','that\'s why','in the end','the result',
   'ultimately','so what i learned','the point is','bottom line','conclusion','finally',
   'and that changed','which means','so if you','remember this',
-  'a lição','no final','o resultado','ou seja','portanto','lembre-se','a conclusão',
+  'a lição','no final','o resultado','ou seja','portanto','lembre-se','a conclusão','por isso que','foi aí que',
+  'aí eu falei','aí ele falou','e foi assim','resumindo','moral da história','desde então',
 ];
 
 /** Words that signal a shift to a new topic. */
@@ -86,7 +92,7 @@ export const TOPIC_SHIFT_WORDS = [
 /** Openings that make a clip feel like it started mid-sentence. */
 export const DANGLING_OPENERS = [
   'and','but','so','because','which','that','then','or','also','however','therefore',
-  'e','mas','então','porque','que','ou','também','portanto',
+  'e','mas','então','porque','que','ou','também','portanto','aí','daí','pois','inclusive','só','nisso','senão',
 ];
 
 /** Terms that carry concrete information — numbers, comparisons, specifics. */
@@ -266,7 +272,22 @@ export function startsAbruptly(text: string): boolean {
   if (DANGLING_OPENERS.includes(first)) return true;
   // A lowercase pronoun-less continuation like "...and that is why" also reads badly.
   const raw = text.trim();
-  return /^[a-z]/.test(raw) && !/^(i|i'm|i've|you|we|they|he|she|it|this|that|there|here|so)\b/i.test(raw);
+  return /^[a-z]/.test(raw) && !/^(eu|você|ele|ela|a|o|não|quando|quem|qual|i|i'm|i've|you|we|they|he|she|it|this|that|there|here|so)\b/i.test(raw);
+}
+
+const GREETING =
+  /^(?:(?:fala|e a[ií]|oi|ol[aá]|salve|bom dia|boa tarde|boa noite|hey|hi|hello|what'?s up)[\s,!]+(?:galera|pessoal|gente|rapaziada|meus|minha|turma|amigos|todos|guys|everyone|folks|e a[ií])|sejam? (?:muito |todos )*bem[- ]?vind|(?:como (?:é )?que|como) (?:voc[eê]s?|c[eê]s?|cê) (?:est[aáã]|t[aáã])|tudo (?:bem|bom|certo)(?: com| por| a[ií]|\?|,|$)|(?:estamos|t[aá]) come[cç]ando|come[cç]ando (?:mais|agora)|welcome (?:back )?to)/i;
+const HOUSEKEEPING =
+  /(?:se inscrev|inscreva-se|deix[ae] (?:o |seu |aquele )?like|ativa (?:o )?sininho|compartilha (?:o|esse|com)|link (?:na|t[aá] na|da) (?:bio|descri)|pr[oó]xima pergunta|vamos pr[ao]a? (?:pr[oó]xim|pergunta|n[ií]vel)|vamos para (?:a|o) pr[oó]xim|muito obrigad[oa] (?:por|pela|a todos|gente)|considera[cç][oõ]es finais|at[eé] a pr[oó]xima|valeu,? (?:galera|pessoal|gente)|tchau|subscribe|next question|thanks for watching)/i;
+
+/**
+ * Show talk, not the moment: a greeting, the next question being called, a
+ * goodbye, a request to subscribe. Short lines only: a long one that happens
+ * to say "tchau" carries something else too.
+ */
+export function isShowTalk(line: string): boolean {
+  const text = line.trim();
+  return text.split(/\s+/).length <= 14 && (GREETING.test(text) || HOUSEKEEPING.test(text));
 }
 
 /** Does the text look like it stops mid-thought? */

@@ -22,12 +22,13 @@ import { SELECTION_PRESETS, autoClipCount, selectClips } from '@/ai/selection';
 import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
 import { writeTitles } from '@/ai/titles';
 import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel, type ClipExamples } from '@/ai/taste';
+import { trimShowTalk } from '@/ai/edges';
 import { briefText, buildBrief, type ContentBrief } from '@/ai/brief';
 import { boostForRequest, instructionLines, windowInRange, type TimeRange } from '@/ai/instructions';
 import { PLAYBOOK, explainKind, guessVideoKind, isMomentKind, type MomentKind } from '@/ai/moment-kinds';
 import { buildLines } from '@/ai/discovery';
 import { factorLabel } from '@/types';
-import { buildDocumentFrequency, generateMetadata, generateReason } from '@/ai/metadata';
+import { buildDocumentFrequency, generateHook, generateMetadata, generateReason } from '@/ai/metadata';
 import type {
   ClipCandidate,
   ProcessingOptions,
@@ -424,32 +425,33 @@ export class HighlightService {
       }
     }
 
-    // --- 3c. This user's habits -------------------------------------------
-    if (input.learned) {
-      candidates = applyTaste(candidates, input.learned.taste);
-      const edges = input.learned.edges;
-      if (edges) {
-        candidates = candidates.map((c) => {
-          // Action windows are built around a peak, not a sentence; leave them.
-          if (c.origin === 'action') return c;
-          const w = nudgeWindow(c, edges, segments, {
-            lo: input.range?.start ?? 0,
-            hi: input.range?.end ?? videoDurationSec,
-            minSec: options.minDurationSec,
-            maxSec: options.maxDurationSec,
-          });
-          if (w.start === c.start && w.end === c.end) return c;
-          const inside = segments.filter((seg) => seg.end > w.start && seg.start < w.end);
-          return {
-            ...c,
-            ...w,
-            transcript: inside.map((seg) => seg.text).join(' ').replace(/\s+/g, ' ').trim(),
-            segmentIndices: inside.map((seg) => seg.index),
-            thumbnailTime: round(Math.min(w.end - 0.5, Math.max(w.start + 0.5, c.thumbnailTime)), 3),
-          };
-        });
-      }
-    }
+    // --- 3c. This user's habits, and clean openings and endings -----------
+    if (input.learned) candidates = applyTaste(candidates, input.learned.taste);
+    const habit = input.learned?.edges ?? null;
+    candidates = candidates.map((c) => {
+      // Action windows are built around a peak, not a sentence; leave them.
+      if (c.origin === 'action') return c;
+      // The AI named the line this clip opens on: a habit does not outvote it.
+      const edges = habit && c.origin === 'ai' ? { ...habit, startOffset: 0 } : habit;
+      const nudged = nudgeWindow(c, edges, segments, {
+        lo: input.range?.start ?? 0,
+        hi: input.range?.end ?? videoDurationSec,
+        minSec: options.minDurationSec,
+        maxSec: options.maxDurationSec,
+      });
+      const w = trimShowTalk(nudged, segments, options.minDurationSec);
+      if (w.start === c.start && w.end === c.end) return c;
+      const inside = segments.filter((seg) => seg.end > w.start + 0.05 && seg.start < w.end - 0.05);
+      const text = inside.map((seg) => seg.text).join(' ').replace(/\s+/g, ' ').trim();
+      return {
+        ...c,
+        ...w,
+        transcript: text,
+        hook: generateHook(text),
+        segmentIndices: inside.map((seg) => seg.index),
+        thumbnailTime: round(Math.min(w.end - 0.5, Math.max(w.start + 0.5, c.thumbnailTime)), 3),
+      };
+    });
 
     // What the user asked for: without a model, the windows that use its
     // words come up; with one, the request is in every prompt and this only

@@ -170,7 +170,6 @@ export async function clipTimeline(userId: string, clipId: string) {
     effects: design.effects,
     zooms: { auto: !state.autoZoomOff, punches: state.autoZoomOff ? [] : state.autoZoom?.punches ?? [], constant: state.zoom ?? 1 },
     sounds: design.sounds,
-    auto_sfx: !state.sfxOff,
     music: state.audio?.music ? { ...state.audio.music, name: name[state.audio.music.trackId] ?? null } : null,
     voice: { ...design.voice, ...Object.fromEntries(Object.entries(state.audio ?? {}).filter(([k]) => k !== 'music')) },
     cuts: removed.map((r) => ({ start: round(r.start, 2), end: round(r.end, 2) })),

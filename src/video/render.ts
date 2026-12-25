@@ -42,7 +42,7 @@ import { buildScene, type Scene } from '@/lib/design/scene';
 import { resolveDesign, type Design } from '@/lib/design/schema';
 import { applyBroll, applyEffects, applyLayers, applyLook, applyProgress, type Compose } from './compose';
 import { buildCropExpression, buildZoomExpression } from './render-expr';
-import { SFX_FILES, sfxInOutput } from '@/lib/sfx';
+import { SFX_FILES } from '@/lib/sfx';
 import { encoderArgs, markHardwareFailed, pickEncoder, type VideoEncoder } from './encoder';
 import { CommandCancelledError } from './process';
 
@@ -572,7 +572,7 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
     // files carry a spatial-audio track ffmpeg cannot decode ("Decoder
     // (codec none) not found"), which fails the whole render.
     let audioMap = ['-map', '0:a:0?', ...(audioFilter ? ['-af', audioFilter] : [])];
-    // What goes under the voice: the music bed and the sound effects.
+    // What goes under the voice: the music bed and the sounds laid on the clip.
     const beds: string[] = [];
     const speech = musicSpeechRanges(spec.music?.speech ?? spec.speech ?? [], removed).map((r) => ({ start: paced(r.start), end: paced(r.end) }));
     if (spec.music && options.musicPath) {
@@ -585,24 +585,8 @@ export async function renderClip(options: RenderOptions): Promise<RenderResult> 
       );
       beds.push('[music]');
     }
-    // --- 7c. Sound effects (src/lib/sfx.ts — the editor plays the same) ---
     const sfxDir = options.sfxDir ?? path.join(process.cwd(), 'public');
-    // A missing sound file costs that sound, never the render.
-    const sfx = sfxInOutput(spec.sfx ?? [], removed).filter(
-      (e) => e.t < outDuration - 0.05 && existsSync(path.join(sfxDir, SFX_FILES[e.sound])),
-    );
-    if (sfx.length) {
-      sfx.forEach((event, i) => {
-        const input = inputs.filter((a) => a === '-i').length;
-        inputs.push('-i', path.join(sfxDir, SFX_FILES[event.sound]));
-        const ms = Math.round(paced(event.t) * 1000);
-        filters.push(
-          `[${input}:a]aresample=48000,aformat=channel_layouts=stereo,volume=${event.gainDb}dB,adelay=${ms}|${ms}[sfx${i}]`,
-        );
-        beds.push(`[sfx${i}]`);
-      });
-    }
-    // --- 7d. The design's sounds, and the sound of its footage -----------
+    // --- 7c. The design's sounds, and the sound of its footage -----------
     const bed = (args: string[], o: { at: number; length: number; volume: number; tempo?: number; fadeIn?: number; fadeOut?: number; duck?: boolean }) => {
       const input = inputs.filter((a) => a === '-i').length;
       inputs.push(...args);

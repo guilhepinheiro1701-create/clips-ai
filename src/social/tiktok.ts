@@ -17,6 +17,7 @@ import { PlatformError, readRange, request } from './http';
 import { challengeS256Hex } from './pkce';
 import type { Connector, Tokens } from './types';
 import { captionWithTags } from './types';
+import { TIKTOK_PUBLIC } from '@/lib/autopost';
 
 const AUTH = 'https://www.tiktok.com/v2/auth/authorize/';
 const API = 'https://open.tiktokapis.com/v2';
@@ -166,8 +167,8 @@ export const tiktok: Connector = {
     }
     // Only an audited app may post publicly; until then the video goes to the drafts inbox.
     if (!info.privacy_level_options.includes('PUBLIC_TO_EVERYONE')) return sendToInbox(tokens, post);
-    const privacy = tiktokPrivacy(post.privacy);
-    if (!privacy) throw new Error('Choose who can see the TikTok post (TikTok requires an explicit choice).');
+    const privacy = post.privacy ? tiktokPrivacy(post.privacy) : TIKTOK_PUBLIC;
+    if (!privacy) throw new Error(`TikTok has no audience called ${post.privacy}.`);
     if (!info.privacy_level_options.includes(privacy)) {
       throw new Error(`TikTok does not allow ${privacy} for this account now (allowed: ${info.privacy_level_options.join(', ')}).`);
     }

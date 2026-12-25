@@ -74,8 +74,7 @@ fun ModesScreen() = Lit(Accent(20f)) {
                     }
                     if ("tiktok" in d.platforms && "tiktok" in now.connected) {
                         Text("Quem vê no TikTok", Modifier.padding(top = 6.dp), style = Type.Subhead)
-                        Chips { Privacy.forEach { (id, name) -> Chip(name, d.tiktokPrivacy == id) { draft = d.copy(tiktokPrivacy = if (d.tiktokPrivacy == id) null else id) } } }
-                        if (d.tiktokPrivacy == null) Text("Sem isto, só vão para o TikTok os clipes em que você já escolheu quem vê.", style = Type.Footnote, color = Ink.Tertiary)
+                        Chips { Privacy.forEach { (id, name) -> Chip(name, (d.tiktokPrivacy ?: TIKTOK_PUBLIC) == id) { draft = d.copy(tiktokPrivacy = id) } } }
                     }
                 }
                 if (mode == PostingMode.Free) Panel("Limites do Sem leis") {

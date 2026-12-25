@@ -33,6 +33,11 @@ export async function register() {
     console.warn('[startup] could not set the new default length:', (err as Error).message);
   }
 
+  // Clips re-cut before 1.26.0 still carry another moment's words. In the background: it reads every transcript once.
+  if (env.WORKER_MODE !== 'off') {
+    void import('@/services/clip-words').then((m) => m.refreshAllWords()).catch((err: Error) => console.warn('[startup] could not refresh the words of old clips:', err.message));
+  }
+
   // Scheduled social posts, and posts a platform is still processing. Not
   // tied to WORKER_MODE: posting is network work, and it lives in the web tier.
   if (env.WORKER_MODE !== 'off') {

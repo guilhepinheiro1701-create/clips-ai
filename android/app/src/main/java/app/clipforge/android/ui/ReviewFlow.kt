@@ -31,35 +31,22 @@ import kotlinx.coroutines.launch
 @Stable
 internal class Decide(
     private val app: AppModel, private val api: Api, private val sheets: SheetHost, private val deck: Deck, private val scope: CoroutineScope,
-    val item: ReviewItem, val player: ClipPlayer?, val tiktok: Account?,
+    val item: ReviewItem, val player: ClipPlayer?,
 ) {
     val keep: (ReviewItem) -> Unit = { app.replace(it) }
 
     fun next(stamp: Stamp? = null) { scope.launch { deck.go(1, stamp = stamp) } }
     fun previous() { scope.launch { deck.go(-1) } }
 
-    private fun approve(privacy: String?) {
+    /** One tap, nothing asked. */
+    fun approve() {
         player?.exo?.pause()
         val id = item.id
         app.act {
-            if (privacy != null) api.saveTexts(id, mapOf("tiktok" to item.textFor("tiktok").copy(privacy = privacy)))
             keep(api.approve(id))
             app.tell("Aprovado", action = "Desfazer") { undo() }
         }
         next(Stamp("Aprovado", Ink.Good))
-    }
-
-    /** One tap. TikTok's "who can see it" is asked once and used for the rest. */
-    fun approve() {
-        val chosen = app.quickPrivacy
-        when {
-            tiktok == null || item.textFor("tiktok").privacy != null -> approve(null)
-            chosen != null -> approve(chosen)
-            else -> {
-                player?.exo?.pause()
-                sheets.show("Quem vê estes no TikTok?") { PrivacyOnce(tiktok) { app.quickPrivacy = it; sheets.hide(); approve(it) } }
-            }
-        }
     }
 
     fun undo() = app.act("De volta à revisão") { keep(api.setReviewStatus(item.id, "pending")) }
@@ -161,13 +148,12 @@ fun ReviewFlow(start: String?, o: Overview) {
 
     val scope = rememberCoroutineScope()
     val sheets = LocalSheets.current
-    val tiktok = o.accounts.find { it.platform == "tiktok" }
     val done = ids.count { id -> byId[id]?.let { it.status != "pending" } ?: true }
     DeckView(deck, ids) { i, front ->
         val shown = byId[ids[i]] ?: own?.takeIf { it.id == ids[i] }
         if (shown == null) DetailFrame(LocalLight.current.value, null) { Empty(Icons.Check, "Este clipe saiu da fila", "Arraste para o lado para ver o próximo.") }
         else {
-            val decide = remember(shown, player, tiktok, front) { Decide(app, api, sheets, deck, scope, shown, if (front) player else null, tiktok) }
+            val decide = remember(shown, player, front) { Decide(app, api, sheets, deck, scope, shown, if (front) player else null) }
             val place = "${i + 1} de ${ids.size}" + if (start == null && done > 0) " · $done feitos" else ""
             // Only the card in front sets the room's light.
             val lit: @Composable (@Composable () -> Unit) -> Unit = { content ->
@@ -206,7 +192,7 @@ private fun ReviewPage(d: Decide, accounts: List<Account>, place: String?, front
                     sheets.confirm("Devolver ao Claude?", "O Claude recebe suas ${count(item.openNotes.size, "nota")}, ajusta o clipe e devolve aqui.", "Pedir ajustes") { d.requestFix() }
                 } else GlassButton("Aprovar", Modifier.weight(1f), Look.Solid, Icons.Check, enabled = file != null) {
                     d.player?.exo?.pause()
-                    sheets.show("Aprovar este clipe?") { ApproveSheet(item, d.tiktok, d.keep) { d.next(Stamp("Aprovado", Ink.Good)) } }
+                    sheets.show("Aprovar este clipe?") { ApproveSheet(item, d.keep) { d.next(Stamp("Aprovado", Ink.Good)) } }
                 }
                 RoundButton(Icons.Note, "Adicionar nota", tint = LocalAccent.current.light, size = 56.dp, floating = true, onClick = d::note)
             }
@@ -361,14 +347,4 @@ internal fun ReviewDesk(d: Decide, accounts: List<Account>, place: String, befor
             } else Spacer(Modifier.weight(1f))
         }
     }
-}
-
-/** TikTok asks who may see each post; asked once per session of review and used for the rest. */
-@Composable
-private fun ColumnScope.PrivacyOnce(tiktok: Account, onChosen: (String) -> Unit) {
-    var privacy by remember { mutableStateOf<String?>(null) }
-    Text("Vale para todo clipe que você aprovar nesta revisão rápida.", Modifier.padding(horizontal = 4.dp), color = Ink.Secondary)
-    TikTokPrivacy(tiktok, privacy) { privacy = it }
-    Spacer(Modifier.height(4.dp))
-    GlassButton("Aprovar", Modifier.fillMaxWidth(), Look.Solid, Icons.Check, enabled = privacy != null) { onChosen(privacy!!) }
 }

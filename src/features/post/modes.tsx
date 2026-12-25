@@ -129,8 +129,8 @@ export function ModesPane() {
               </div>
             </Labelled>
             {draft.platforms.includes('tiktok') && data.connected.includes('tiktok') && (
-              <Labelled label="Quem vê no TikTok" hint={draft.tiktokPrivacy ? undefined : 'Sem isto, só vão para o TikTok os clipes em que você já escolheu quem vê.'}>
-                <Choice label="Quem vê no TikTok" value={draft.tiktokPrivacy ?? 'none'} onChange={(v) => set({ tiktokPrivacy: v === 'none' ? null : v })} options={[{ value: 'none', label: 'Não escolhido' }, ...Object.entries(TT_PRIVACY).map(([value, label]) => ({ value, label }))]} />
+              <Labelled label="Quem vê no TikTok" >
+                <Choice label="Quem vê no TikTok" value={draft.tiktokPrivacy} onChange={(tiktokPrivacy) => set({ tiktokPrivacy })} options={Object.entries(TT_PRIVACY).map(([value, label]) => ({ value, label }))} />
               </Labelled>
             )}
           </div>

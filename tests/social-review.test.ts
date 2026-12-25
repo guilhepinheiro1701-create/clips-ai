@@ -113,14 +113,12 @@ describe('approving without posting', () => {
     expect(posts.map((p) => p.platform).sort()).toEqual(['instagram', 'youtube']);
   });
 
-  it('needs a finished render and, with TikTok connected, a TikTok privacy choice', async () => {
+  it('needs a finished render, and asks nothing about TikTok, which goes to everyone', async () => {
     db.tables.renderJob![0]!.status = 'RUNNING';
     const item = await submitForReview(USER, { clipId: 'clip-1' });
     await expect(approveReview(USER, item.id)).rejects.toThrow(/not rendered/);
     db.tables.renderJob![0]!.status = 'COMPLETED';
     db.tables.socialAccount!.push({ id: 'acc-tt', userId: USER, platform: 'tiktok', externalId: 'open1', name: 'GR7', handle: 'gr7.cortes', tokens: 'x', createdAt: new Date() });
-    await expect(approveReview(USER, item.id)).rejects.toThrow(/who can see the TikTok post/);
-    await updateReview(USER, item.id, { texts: { tiktok: { title: '', caption: 'TT', hashtags: [], privacy: 'SELF_ONLY' } } });
     expect((await approveReview(USER, item.id)).status).toBe('approved');
   });
 });
@@ -140,11 +138,12 @@ describe('posting from review', () => {
     await expect(postFromReview(USER, item.id, { platforms: ['youtube'] })).rejects.toThrow(/already posted or queued/);
   });
 
-  it('needs a TikTok privacy choice and a connected account', async () => {
+  it('needs a connected TikTok account, and never asks who may see the post', async () => {
     const item = await submitForReview(USER, { clipId: 'clip-1' });
     await expect(postFromReview(USER, item.id, { platforms: ['tiktok'] })).rejects.toThrow(/No tiktok account/);
     db.tables.socialAccount!.push({ id: 'acc-tt', userId: USER, platform: 'tiktok', externalId: 'open1', name: 'GR7', handle: 'gr7.cortes', tokens: 'x', createdAt: new Date() });
-    await expect(postFromReview(USER, item.id, { platforms: ['tiktok'] })).rejects.toThrow(/who can see the TikTok post/);
+    await postFromReview(USER, item.id, { platforms: ['tiktok'] });
+    expect(db.tables.socialPost!.find((p) => p.platform === 'tiktok')).toMatchObject({ privacy: 'PUBLIC_TO_EVERYONE' });
   });
 
   it('does not post a clip whose render is not finished', async () => {

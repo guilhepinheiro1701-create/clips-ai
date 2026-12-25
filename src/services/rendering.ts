@@ -21,7 +21,6 @@ import type { AspectRatio, CaptionCue, CaptionStyleConfig, RenderSpec, ReframePl
 import { captionsShown, mergeEditorState, type EditorState, type EditorStatePatch } from '@/lib/editor-state';
 import { mergeCaptionStyle } from '@/lib/captions/presets';
 import { autoZoomEnabled } from '@/lib/user-settings';
-import { planSfx } from '@/lib/sfx';
 import { resolveMusic, speechRanges } from '@/lib/music';
 import { cueWords } from '@/lib/captions/build';
 import { designMediaIds } from '@/lib/design/schema';
@@ -108,9 +107,6 @@ export class RenderingService {
     const autoZoom =
       editorState.autoZoomOff || !(editorState.autoZoom?.manual || (await autoZoomEnabled(clip.project.userId))) ? null : (editorState.autoZoom ?? null);
     const shownCaptions = captionsShown(editorState, options) ? captions : [];
-    const sfx = editorState.sfxOff
-      ? null
-      : planSfx({ zoomKeyframes: autoZoom?.keyframes, cues: shownCaptions, duration: clip.end - clip.start });
 
     return {
       clipId,
@@ -130,7 +126,6 @@ export class RenderingService {
       autoZoom,
       audio: editorState.audio ?? null,
       music,
-      sfx: sfx?.length ? sfx : null,
       layout: editorState.layout ?? null,
       pauses: editorState.pauses ?? null,
       sourceWidth: video.width || undefined,

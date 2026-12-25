@@ -31,6 +31,7 @@ import type { ClipDto } from '@/services/clips';
 import { ModeChip } from './modes';
 import { PlatformMark, PostRow, dayAndTime } from './post-row';
 import { KIND_LABEL, KIND_TONE, TT_PRIVACY, YT_CATEGORIES, instantOf, isOn, kindOf, parseTags, platformName, usePosts, type Post } from './posts';
+import { TIKTOK_PUBLIC } from '@/lib/autopost';
 
 type Platform = 'youtube' | 'tiktok' | 'instagram' | 'facebook';
 const PLATFORMS: Platform[] = ['youtube', 'tiktok', 'instagram', 'facebook'];
@@ -69,7 +70,7 @@ export function PostView() {
   const [asking, setAsking] = useState(false);
   const [sending, setSending] = useState(false);
   const [creator, setCreator] = useState<Record<string, CreatorInfo | string>>({});
-  const [targets, setTargets] = useState<Targets>(() => each((p) => ({ on: false, accountId: '', privacy: p === 'youtube' ? 'public' : '', custom: false, title: '', caption: '', categoryId: '20' })));
+  const [targets, setTargets] = useState<Targets>(() => each((p) => ({ on: false, accountId: '', privacy: p === 'youtube' ? 'public' : p === 'tiktok' ? TIKTOK_PUBLIC : '', custom: false, title: '', caption: '', categoryId: '20' })));
 
   useEffect(() => {
     void api
@@ -125,7 +126,7 @@ export function PostView() {
     setClipId(id);
     setTargets((t) => each((p) => ({ ...t[p], on: false, custom: false, title: '', caption: '' })));
   };
-  const missing = !clip ? 'Escolha um clipe' : !chosen.length ? 'Escolha uma rede' : later && !when ? 'Escolha o horário' : chosen.includes('tiktok') && !targets.tiktok.privacy ? 'Diga quem pode ver no TikTok' : null;
+  const missing = !clip ? 'Escolha um clipe' : !chosen.length ? 'Escolha uma rede' : later && !when ? 'Escolha o horário' : null;
 
   const submit = async () => {
     if (!clip || missing) return;
@@ -288,7 +289,7 @@ function Network({ platform: p, target: t, accounts, already, info, title, capti
             <Labelled label={`Quem pode ver o post de ${info.creator_nickname}`}>
               <Select value={t.privacy} onValueChange={(privacy) => onChange({ privacy })}>
                 <SelectTrigger aria-label="Quem pode ver no TikTok"><SelectValue placeholder="Escolha" /></SelectTrigger>
-                <SelectContent>{info.privacy_level_options.map((o) => <SelectItem key={o} value={o}>{TT_PRIVACY[o] ?? o}</SelectItem>)}</SelectContent>
+                <SelectContent>{[...new Set([TIKTOK_PUBLIC, ...info.privacy_level_options])].map((o) => <SelectItem key={o} value={o}>{TT_PRIVACY[o] ?? o}</SelectItem>)}</SelectContent>
               </Select>
             </Labelled>
           ))}
