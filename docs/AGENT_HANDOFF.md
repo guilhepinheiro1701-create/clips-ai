@@ -1198,6 +1198,14 @@ measurements; this is what an agent needs on top of it.
     - `use_latest_render` only shows up in a Claude session opened, or
       reconnected, after the server is updated.
 
+44. The owner's Claude connector goes through a bridge on the Umbrel: the
+    `mcp-ponte` container (Caddy, `/home/umbrel/mcp-Caddyfile`) answers on a
+    secret path behind Tailscale Funnel and adds the bearer token. A new token
+    in Settings > MCP breaks it until the file changes too.
+    `umbrel/reconectar-claude.sh` does both and prints the address for Claude.
+    That address works like a password: never write it here. The connector
+    never uses the `http://100.x` address the phone app shows in Settings.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.
