@@ -50,6 +50,7 @@ fun routeFor(href: String): String {
         "calendar" -> "calendar"
         "analytics", "metrics" -> "metrics"
         "viewx" -> "ranking"
+        "rivals" -> "rivals?rival=" + (Regex("[?&]rival=([a-z0-9]+)").find(href)?.groupValues?.get(1) ?: "")
         "thumbnails" -> "covers"
         "templates" -> "styles"
         "brand-kit" -> "brand"

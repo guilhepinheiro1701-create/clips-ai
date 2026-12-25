@@ -1,6 +1,6 @@
 /** Every place in the app, in the order the sidebar shows them. */
 import {
-  BarChart3, Brain, CalendarDays, ClipboardCheck, FolderKanban, Home, Image as ImageIcon, LayoutTemplate, Library, Palette, Send, Settings, Star, Trophy,
+  BarChart3, Brain, CalendarDays, ClipboardCheck, FolderKanban, Home, Image as ImageIcon, LayoutTemplate, Library, Palette, Send, Settings, Star, Swords, Trophy,
 } from 'lucide-react';
 import { Lumi } from '@/components/lumi/lumi';
 import { cn } from '@/lib/utils';
@@ -26,6 +26,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: '/analytics', label: 'Métricas', icon: BarChart3, section: 'main', dock: true },
   { href: '/plano', label: 'Agenda', icon: CalendarDays, section: 'main', dock: true },
   { href: '/viewx', label: 'Viewx', icon: Trophy, section: 'main', dock: true },
+  { href: '/rivals', label: 'Concorrentes', icon: Swords, section: 'main' },
   { href: '/post', label: 'Postar', icon: Send, section: 'main' },
   { href: '/projects', label: 'Projetos', icon: FolderKanban, prefix: true, section: 'library' },
   { href: '/library', label: 'Biblioteca', icon: Library, section: 'library' },

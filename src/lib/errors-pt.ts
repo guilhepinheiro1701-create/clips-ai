@@ -283,7 +283,7 @@ const THINGS: Record<string, string> = {
   Resource: 'Item não encontrado', Record: 'Item não encontrado', Clip: 'Clipe não encontrado', File: 'Arquivo não encontrado', 'Video file': 'Arquivo de vídeo não encontrado', Video: 'Vídeo não encontrado',
   'Brand kit': 'Brand Kit não encontrado', Post: 'Post não encontrado', Track: 'Música não encontrada', Example: 'Exemplo não encontrado', Job: 'Tarefa não encontrada', 'Review item': 'Item da revisão não encontrado',
   'Bundled app': 'O app não veio nesta versão', 'Caption style': 'Estilo de legenda não encontrado', Export: 'Exportação não encontrada', Montage: 'Compilação não encontrada', 'Render job': 'Renderização não encontrada', Render: 'Renderização não encontrada',
-  Clipper: 'Clipador não encontrado', 'The exported file is no longer in storage': 'O arquivo exportado não está mais no servidor', 'Learning preset': 'Preset não encontrado', 'Viewx snapshot': 'Nenhuma leitura da Viewx ainda',
+  Clipper: 'Clipador não encontrado', Competitor: 'Concorrente não encontrado', Picture: 'Imagem não encontrada', Page: 'Página não encontrada', 'The exported file is no longer in storage': 'O arquivo exportado não está mais no servidor', 'Learning preset': 'Preset não encontrado', 'Viewx snapshot': 'Nenhuma leitura da Viewx ainda',
   Transcript: 'Transcrição não encontrada', Account: 'Conta não encontrada', 'TikTok account': 'Conta do TikTok não encontrada', Media: 'Arquivo não encontrado', Handle: 'Perfil não encontrado', Message: 'Mensagem não encontrada',
   Chat: 'Conversa não encontrada', Request: 'Pedido não encontrado', Project: 'Projeto não encontrado',
 };

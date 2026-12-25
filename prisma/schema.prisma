@@ -132,6 +132,7 @@ model User {
   agentChats       AgentChat[]
   agentMemories    AgentMemory[]
   claudeRequests   ClaudeRequest[]
+  rivals           Rival[]
 
   @@index([email])
 }
@@ -905,6 +906,62 @@ model SocialHandle {
 
   @@unique([userId, platform, handle])
   @@index([userId, platform])
+}
+
+/// A competitor's channel the owner follows (src/rivals), read every few hours
+/// from what the platform shows in public.
+model Rival {
+  id         String       @id @default(cuid())
+  userId     String
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "youtube" | "tiktok" | "instagram"
+  platform   String
+  /// The channel's id on its platform (YouTube UC..., TikTok and Instagram: the handle).
+  externalId String
+  /// Without the @.
+  handle     String
+  name       String
+  avatarUrl  String?
+  followers  Float?
+  totalViews Float?
+  videoCount Int?
+  note       String       @default("")
+  /// Tell the owner when a video of this channel takes off.
+  alerts     Boolean      @default(true)
+  /// One point a day: [{day, followers, views, videos}].
+  history    Json         @default("[]")
+  /// The last reading that worked, and the last one tried.
+  readAt     DateTime?
+  triedAt    DateTime?
+  error      String?
+  createdAt  DateTime     @default(now())
+  videos     RivalVideo[]
+
+  @@unique([userId, platform, externalId])
+}
+
+model RivalVideo {
+  id           String    @id @default(cuid())
+  rivalId      String
+  rival        Rival     @relation(fields: [rivalId], references: [id], onDelete: Cascade)
+  videoId      String
+  url          String
+  title        String    @default("")
+  tags         String[]  @default([])
+  thumbnailUrl String?
+  publishedAt  DateTime?
+  durationSec  Float?
+  views        Float?
+  likes        Float?
+  comments     Float?
+  shares       Float?
+  /// The last readings, oldest first: [{at, views}]. Views per hour come from them.
+  reads        Json      @default("[]")
+  alertedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@unique([rivalId, videoId])
+  @@index([rivalId, publishedAt])
 }
 
 /// One pass of the Viewx scraper (src/viewx): the public campaigns and their

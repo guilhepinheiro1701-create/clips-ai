@@ -63,6 +63,13 @@ export async function register() {
     } catch (err) {
       console.warn('[startup] Viewx sync ticker failed to start:', (err as Error).message);
     }
+    // Competitors' channels, and the alert when one of their videos takes off.
+    try {
+      const { startRivalsTicker } = await import('@/rivals/service');
+      startRivalsTicker();
+    } catch (err) {
+      console.warn('[startup] competitors ticker failed to start:', (err as Error).message);
+    }
   }
 
   try {

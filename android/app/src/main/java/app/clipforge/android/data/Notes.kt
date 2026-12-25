@@ -33,6 +33,7 @@ enum class Kind(val server: Set<String>, val label: String, val hint: String, va
     Project(setOf("project", "project_failed"), "Projeto pronto", "A análise de um vídeo terminou ou falhou"),
     Render(setOf("render", "render_failed"), "Render pronto", "Um clipe terminou de renderizar ou falhou", on = false),
     Goal(setOf("goal"), "Metas batidas", "Views, seguidos dias postando e total de posts"),
+    Rival(setOf("rival"), "Concorrente emplacou", "Um vídeo de quem você segue passou de 3x o normal"),
     Daily(setOf("daily"), "Resumo do dia", "Às 21h30: posts, views e o que sai amanhã");
 
     val isPost get() = this == Published || this == Draft || this == Failed

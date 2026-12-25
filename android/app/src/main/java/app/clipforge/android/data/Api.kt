@@ -213,6 +213,16 @@ class Api(val base: HttpUrl) {
 
     suspend fun retryPost(id: String, at: String) = send<PostAnswer, _>("PATCH", "social/posts/$id", buildJsonObject { put("action", "retry"); put("scheduleAt", at) }).post
 
+    suspend fun rivals(days: Int) = get<RvReport>("rivals?days=$days")
+    suspend fun rival(id: String, days: Int) = get<RvDetail>("rivals/$id?days=$days")
+    suspend fun addRival(profile: String, platform: String?) = json.decodeFromString<RvAnswer>(long(request("rivals").post(buildJsonObject { put("profile", profile); platform?.let { put("platform", it) } }.toString().toRequestBody(JSON)).build())).rival
+    suspend fun setRivalAlerts(id: String, on: Boolean) = send<RvAnswer, _>("PATCH", "rivals/$id", buildJsonObject { put("alerts", on) }).rival
+    suspend fun removeRival(id: String) { send<JsonObject, Unit>("DELETE", "rivals/$id", null) }
+    /** Every channel, one after the other: minutes when there are many. */
+    suspend fun readRivals() { slowly("POST", "rivals/read") }
+    suspend fun researchSubject(words: String, shorts: Boolean) = json.decodeFromString<RvResearch>(long(request("rivals/research?q=${android.net.Uri.encode(words)}" + if (shorts) "&shorts=1" else "").build()))
+    suspend fun gradeTitles(titles: List<String>) = send<RvTitles, _>("POST", "rivals/titles", buildJsonObject { put("titles", titles.asJson()) }).titles
+
     suspend fun metrics(days: Int) = get<MetricsAnswer>("metrics?days=$days").metrics
     suspend fun viewx(days: Int, monthlyCost: Double, gainDays: Int = 7) = get<VxReport>("viewx?days=$days&cost=$monthlyCost&gain=$gainDays")
     suspend fun simulateViewx(body: VxSimBody) = send<VxSimAnswer, _>("POST", "viewx/simulate", body)

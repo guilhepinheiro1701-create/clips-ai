@@ -3,7 +3,9 @@ package app.clipforge.android
 import android.app.Application
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.*
@@ -216,4 +218,28 @@ class PagesTest {
     @Test @Config(qualifiers = LAND) fun swipeWide() = swiping("swipe-wide")
 
     private companion object { const val LAND = "w800dp-h360dp-land-xhdpi"; const val TALL = "w360dp-h1700dp-xhdpi" }
+
+    private val rivals = RvReport(
+        rivals = listOf(
+            RvCard("a", "youtube", "cortesfortes", "Cortes Fortes", followers = 812_000.0, totalViews = 5.4e7, followersGained = 6100.0, viewsGained = 4e6, postsPerWeek = 8.4, usualViews = 49_700.0),
+            RvCard("b", "tiktok", "podcortes", "PodCortes Brasil e Companhia Limitada", error = "O TikTok não mostrou esse perfil agora.", usualViews = 142_000.0),
+        ),
+        videos = (1..6).map { RvVideo("$it", "https://youtu.be/x", "O segredo que a família escondeu durante 30 anos na igreja", publishedAt = now.minusSeconds(it * 90_000L).toString(), views = 744_000.0, rival = "PodCortes Brasil e Companhia", platform = if (it % 2 == 0) "tiktok" else "youtube", outlier = 6.2 / it, viewsPerHour = 3100.0) },
+        insights = RvInsights(20, hours = listOf(RvInsight("18h", 8, 3.2), RvInsight("09h", 3, 0.7, true)), words = listOf(RvInsight("padre", 6, 2.4))), gaps = listOf(RvInsight("exorcismo", 4, 3.1, true)),
+        mine = listOf(RvMine("youtube", 9, 1.9, 57_000.0)), networks = listOf(RvNetwork("youtube", true), RvNetwork("tiktok", true, "Sem API para isso: ClipForge lê a página pública, e o TikTok pode recusar.")), lastReadAt = now.toString(),
+    )
+    @Test @Config(qualifiers = TALL) fun rivals() { RivalsMemory.last = rivals; shoot("rivals") { RivalsScreen() } }
+    @Test @Config(qualifiers = TALL) fun rivalParts() = shoot("rival-parts") {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
+            RivalChannels(rivals) {}
+            RivalBody(RvDetail(30, rivals.rivals[0], (1..12).map { RvDay("2026-12-%02d".format(it), views = 1000.0 * it * it) }, rivals.videos.take(2)))
+        }
+    }
+    @Test @Config(qualifiers = TALL) fun rivalSearch() = shoot("rival-search") {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
+            RivalSearch {}
+            RivalPatterns(rivals)
+            GradedTitle(RvTitle("Por que o padre nunca mais voltou?", 85, listOf(RvCheck(true, "Abre uma pergunta na cabeça de quem lê"), RvCheck(false, "Sem número"))))
+        }
+    }
 }

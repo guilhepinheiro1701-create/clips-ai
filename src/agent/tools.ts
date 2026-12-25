@@ -16,6 +16,7 @@ const GROUPS: Array<{ words: RegExp; tools: string[] }> = [
   { words: /comentario|comentam|publico (diz|fala|acha)/, tools: ['get_video_comments', 'list_video_analytics'] },
   { words: /\bcurt(ir|e|a|am)\b.*(meus?\b|propri|sozinh|automatic)|(autom?\w*|sozinh\w*|test\w+).*\bcurt|curtidas? automatic/, tools: ['get_self_likes', 'set_self_like', 'test_self_like'] },
   { words: /modo|regrado|sem leis|automatic|sozinh/, tools: ['get_posting_mode', 'set_posting_mode'] },
+  { words: /concorren|rivais|rival\b|outros canais|em alta|emplac|viraliz|palavra.?chave|pesquisar? (o )?(assunto|tema)|nota.*titulo|titulo.*nota/, tools: ['list_rival_videos', 'get_rival_patterns', 'list_rivals', 'search_keyword', 'compare_titles', 'add_rival', 'compare_rivals', 'get_rival'] },
   { words: /viewx|campanha|campeonato|ranking|premio|lucro|ganh[aeo]|dinheiro|renda|posicao|colocad|saque|saldo|quanto (eu )?(vou|faturei)/, tools: ['viewx_overview', 'viewx_advice', 'viewx_forecast', 'viewx_gains', 'viewx_campaigns', 'viewx_campaign_ranking', 'viewx_goals', 'viewx_simulate', 'viewx_clipper', 'viewx_best_split', 'viewx_join', 'viewx_leave'] },
   { words: /revis|aprovad|pedir ajuste|correc/, tools: ['list_review_items', 'get_review_item', 'schedule_review_item'] },
   { words: /post(ar|ad|e|o|s|ou|agem)|agend|public(ar|ad|a|ou)|falh|fila|calendario/, tools: ['list_posts', 'get_dashboard', 'retry_post', 'schedule_review_item', 'post_clip', 'copy_scheduled_posts', 'list_review_items', 'use_latest_render'] },
@@ -33,16 +34,16 @@ const DEFAULT = ['get_metrics', 'get_dashboard', 'list_top_videos', 'list_video_
 const MOST = 9;
 
 /** Pictures only a bigger model can judge, a link with a secret in it, and guides this prompt already covers. */
-const NEVER = new Set(['view_clip', 'view_media', 'create_upload_link', 'get_analytics_guide', 'get_editing_guide', 'answer_owner_request']);
+const NEVER = new Set(['view_clip', 'view_media', 'create_upload_link', 'get_analytics_guide', 'get_editing_guide', 'get_rivals_guide', 'view_rival_covers', 'answer_owner_request']);
 /** Harmless and undone with one tap. */
-const FREE = new Set(['favorite_clip', 'viewx_sync']);
+const FREE = new Set(['favorite_clip', 'viewx_sync', 'refresh_rivals']);
 
 export function needsYes(name: string, args: Record<string, unknown>): boolean {
   if (FREE.has(name)) return false;
   if (name === 'viewx_goals') return Object.keys(args).length > 0;
   if (name === 'copy_scheduled_posts') return args.dry_run !== true;
   if (name === 'viewx_join' || name === 'viewx_leave') return true;
-  return !/^(get|list|query|compare|search)_|^viewx_/.test(name);
+  return !/^(get|list|query|compare|search|find)_|^viewx_/.test(name);
 }
 
 export function pickTools(message: string, before = ''): string[] {
@@ -88,6 +89,7 @@ export const OWN_TOOLS = [
 ];
 
 const FIND_WORDS: Record<string, string> = {
+  add_rival: 'seguir acompanhar adicionar concorrente canal rival', remove_rival: 'parar seguir tirar concorrente canal rival', update_rival: 'alerta aviso nota concorrente rival', refresh_rivals: 'atualizar ler concorrentes agora',
   viewx_join: 'entrar participar inscrever campanha campeonato viewx', viewx_leave: 'sair deixar abandonar campanha campeonato viewx',  get_self_likes: 'curtir curtida automatica proprios posts', set_self_like: 'ligar desligar curtida automatica proprios posts', test_self_like: 'testar curtir ultimo post', set_posting_mode: 'modo postagem automatico regrado sem leis manual ligar desligar', delete_media: 'apagar excluir midia biblioteca', join_clips: 'juntar compilacao unir clipes', save_social_handles: 'arroba perfil criador marcar', undo_edit: 'desfazer', edit_clip: 'editar camada musica efeito cor velocidade', reframe_clip: 'enquadrar rosto camera', edit_clip_captions: 'legenda corrigir palavra', import_media: 'importar baixar midia imagem audio', search_videos: 'procurar video youtube internet', set_neuron: 'neuronio peso fator', viewx_query: 'viewx consulta avancada', resolve_review_notes: 'resolver nota revisao', create_project_from_media: 'projeto da biblioteca', cancel: 'cancelar',
 };
 
@@ -111,6 +113,9 @@ const WORDS: Record<string, [string, string?]> = {
   compare_video_groups: ['Comparando grupos de vídeos'], get_channel_analytics: ['Lendo os números das contas'], get_posting_heatmap: ['Montando o mapa de horários'], get_posting_mode: ['Vendo o modo de postagem'], get_self_likes: ['Vendo as curtidas automáticas'], set_self_like: ['Mudando as curtidas automáticas', 'Mudar as curtidas automáticas'], test_self_like: ['Curtindo o último post', 'Curtir o último post agora'], set_posting_mode: ['Preparando a mudança', 'Mudar o modo de postagem'], get_video_comments: ['Lendo os comentários'], query_youtube_analytics: ['Consultando o YouTube'], get_analytics_access: ['Vendo as permissões'],
   list_posts: ['Vendo os posts'], list_clips: ['Vendo os clipes'], list_projects: ['Vendo os projetos'], list_review_items: ['Vendo a revisão'], get_transcript: ['Lendo a transcrição'], get_job_status: ['Vendo o andamento'],
   viewx_overview: ['Lendo a sua conta Viewx'], viewx_advice: ['Avaliando as campanhas'], viewx_forecast: ['Calculando a previsão'], viewx_gains: ['Vendo quem ganhou mais views'], viewx_campaigns: ['Vendo as campanhas'], viewx_campaign_ranking: ['Lendo o ranking'], viewx_goals: ['Vendo as metas', 'Mudar as metas da Viewx'], viewx_simulate: ['Simulando'], viewx_join: ['Preparando a entrada', 'Entrar na campanha'], viewx_leave: ['Preparando a saída', 'Sair da campanha'], viewx_clipper: ['Comparando clipadores'], viewx_best_split: ['Achando a melhor divisão das views'], viewx_sync: ['Atualizando a Viewx'], viewx_my_posts: ['Vendo os seus posts na Viewx'],
+  list_rivals: ['Vendo os concorrentes'], list_rival_videos: ['Buscando o que emplacou nos concorrentes'], get_rival: ['Analisando um concorrente'], get_rival_patterns: ['Comparando os vídeos dos concorrentes'], search_keyword: ['Procurando o assunto no YouTube'], compare_titles: ['Avaliando os títulos'], refresh_rivals: ['Lendo os concorrentes'],
+  get_rival_brief: ['Montando o que cortar agora'], search_my_transcripts: ['Procurando nos seus vídeos'], compare_rivals: ['Comparando os concorrentes'], get_rival_video: ['Analisando um vídeo'], get_rival_transcript: ['Lendo a fala de um vídeo'], get_rival_comments: ['Lendo os comentários'], get_rival_heatmap: ['Montando o mapa de horários'], find_rival_channels: ['Procurando canais'],
+  add_rival: ['Preparando', 'Seguir este concorrente'], update_rival: ['Preparando', 'Mudar o concorrente'], remove_rival: ['Preparando', 'Parar de seguir este concorrente'],
   favorite_clip: ['Marcando favorito'], search_videos: ['Procurando vídeos'],
   post_clip: ['Preparando o post', 'Postar o clipe'], retry_post: ['Preparando o post', 'Postar de novo'], schedule_review_item: ['Preparando o agendamento', 'Agendar o clipe'], copy_scheduled_posts: ['Vendo a agenda', 'Copiar os agendamentos para outra rede'], use_latest_render: ['Preparando a troca', 'Usar o vídeo novo nos posts agendados'],
   create_project_from_link: ['Preparando o projeto', 'Criar um projeto'], create_project_from_media: ['Preparando o projeto', 'Criar um projeto'], create_clip: ['Preparando o clipe', 'Criar um clipe'], update_clip: ['Preparando a mudança', 'Mudar o clipe'], render_clip: ['Preparando a renderização', 'Renderizar o clipe'],
@@ -141,6 +146,7 @@ export function together(labels: string[]): string {
 export const asking = (name: string) => WORDS[name]?.[1] ?? 'Fazer esta mudança';
 
 export const ARG_WORDS: Record<string, string> = {
+  profile: 'Perfil', rival_id: 'Concorrente', profiles: 'Perfis', note: 'Anotação', alerts: 'Avisos',
   slug: 'Campanha', on: 'Ligar', other_account: 'Pela sua outra conta', mode: 'Modo', times: 'Horários', min_score: 'Nota mínima', include_old: 'Incluir clipes antigos', auto_render: 'Renderizar sozinho',
   clip_id: 'Clipe', clip_ids: 'Clipes', post_id: 'Post', review_id: 'Clipe', project_id: 'Projeto', media_id: 'Arquivo', platforms: 'Redes', platform: 'Rede', title: 'Título', name: 'Nome', caption: 'Legenda', hashtags: 'Hashtags', privacy: 'Privacidade', schedule_at: 'Quando', url: 'Link',
   start_sec: 'Início (s)', end_sec: 'Fim (s)', from: 'De', to: 'Para', monthly_earnings: 'Ganhos no mês', daily_views: 'Views por dia', positions: 'Posições', on_screen_title: 'Título na tela', emphasis_words: 'Palavras em destaque', message: 'Recado', resolution: 'O que mudou', operations: 'Edições', preset_id: 'Aprendizado', learning_preset: 'Aprendizado', factor: 'Fator', value: 'Valor', texts: 'Textos', vod_mode: 'Formato', include_published: 'Incluir já publicados', per_platform: 'Por rede',

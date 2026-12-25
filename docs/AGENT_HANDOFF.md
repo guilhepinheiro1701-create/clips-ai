@@ -1206,6 +1206,38 @@ measurements; this is what an agent needs on top of it.
     That address works like a password: never write it here. The connector
     never uses the `http://100.x` address the phone app shows in Settings.
 
+45. Footage and music licences are read one by one, at the source. On Mixkit a
+    video is free only if its own page (`mixkit.co/free-stock-video/video-<id>/`)
+    says "Free License"; "Restricted License" ones look the same in a search.
+    If the site answers with a bot check, stop. Restricted footage had reached
+    ten clips on 25 December 2026 and was replaced.
+
+46. Concorrentes (1.27.0): what vidIQ does for following other channels, built
+    here because its credits are the owner's and run out.
+    - `src/lib/rivals/math.ts` is all the arithmetic (pure). A video is always
+      measured against the median of its own channel (`outlier`), so channels of
+      any size compare. Null means not known, never zero.
+    - `src/rivals/read.ts` reads the networks: YouTube Data API with the owner's
+      login (about 3 units a channel; a keyword search costs 100 of the 10,000 a
+      day), Instagram Business Discovery (Business or Creator accounts only),
+      TikTok through yt-dlp's public listing (no follower count, and TikTok may
+      refuse). Facebook Pages of others need Meta's app review: left out.
+    - `src/rivals/service.ts` keeps and reports. The ticker reads each channel
+      every 6 h and sends one `rival` notification per video that takes off; a
+      channel's first reading is silent. A refusal keeps the last numbers and
+      shows its reason.
+    - `src/rivals/study.ts` is for Claude: transcript, comments, covers, heatmap
+      of any public video, and `rivalBrief`, which joins what is winning with the
+      passages of the owner's own transcripts on the same subject.
+    - 20 MCP tools in `src/services/mcp-rivals.ts`; `get_rivals_guide` explains
+      the order. Lumi has them too; following or leaving asks the owner first.
+    - Screens: `src/features/rivals` (`/rivals?rival=ID` opens one) and
+      `ui/Rivals.kt` in the app (1.20.0), from Ferramentas.
+    - Demand, competition and opportunity in `research` are our estimates from
+      public videos. Never present them as search volume.
+    - The networks themselves were not reachable when this was written: the
+      readers were tested on recorded shapes. Check the first live reading.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

@@ -165,6 +165,7 @@ fun Main(backdrop: HazeState) {
                             }
                             screen("post?clip={clip}&when={when}") { PostScreen(it.arguments?.getString("clip"), it.arguments?.getString("when"), overview) }
                             screen("plan") { Lit(Tab.Calendar.accent) { CalendarScreen(overview, "campaigns") } }
+                            screen("rivals?rival={rival}") { RivalsScreen(it.arguments?.getString("rival")?.ifEmpty { null }) }
                             screen("covers") { CoversScreen() }
                             screen("styles") { StylesScreen() }
                             screen("brand") { BrandScreen() }

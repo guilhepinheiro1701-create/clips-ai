@@ -32,6 +32,7 @@ private val Groups by lazy {
             Tool(Icons.FastForward, "Modos de postagem", "Manual, Regrado ou Sem leis", "modes"),
             Tool(Icons.Send, "Postar", "Escrever e agendar com sugestões", "post"),
             Tool(Icons.Trend, "Plano", "Campeonatos, cotas e metas de views", "plan"),
+            Tool(Icons.People, "Concorrentes", "O que emplacou nos canais que você segue", "rivals?rival="),
             Tool(Icons.Chart, "Métricas e produção", "Views, melhores vídeos e o que o ClipForge fez", "metrics"),
         )),
         ToolGroup("Estilo e IA", listOf(
