@@ -34,7 +34,7 @@ import os from 'node:os';
 import { ASPECT_DIMENSIONS, type AspectRatio, type CaptionCue, type CaptionStyleConfig, type RenderSpec } from '@/types';
 import { buildAssSubtitles } from '@/lib/captions/ass';
 import { clamp, round } from '@/lib/utils';
-import { OVERLAY_FONT_BOX, overlayFontFile, overlayLineTop, overlayLines, overlayPadding } from '@/lib/overlay-text';
+import { OVERLAY_FONT_BOX, overlayFontFile, overlayFontSize, overlayLineTop, overlayLines, overlayPadding } from '@/lib/overlay-text';
 import { MAX_WIDE, windowAt } from './reframe';
 import { drawtextFeatures, probeMedia, runFfmpeg, type FfmpegProgress } from './ffmpeg';
 import { duckExpression, musicGainExpression, musicSpeechRanges } from '@/lib/music';
@@ -422,7 +422,7 @@ async function buildPicture(options: Omit<RenderOptions, 'outputPath'>, workDir:
   for (const overlay of remapOverlays(spec.overlays, removed)) {
     const lines = overlayLines(overlay);
     if (!lines.length) continue;
-    const fontSize = Math.round(clamp(overlay.fontSize, 8, 400));
+    const fontSize = Math.round(clamp(overlayFontSize(overlay, target.width), 8, 400));
     const fontBox = fontSize * OVERLAY_FONT_BOX;
     const pad = overlayPadding(fontSize);
     const fontFile = overlayFonts ? path.join(overlayFonts, overlayFontFile(overlay.fontWeight)) : null;

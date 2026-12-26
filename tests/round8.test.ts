@@ -212,6 +212,19 @@ describe('overlay lines placed by the font, in the export and the preview alike'
     expect(100 * OVERLAY_FONT_BOX + 2 * pad.v).toBeLessThan(100 * OVERLAY_LINE_PITCH);
   });
 
+  it('shrinks the letters of a line wider than the frame, and only then', async () => {
+    const { overlayFontSize, overlayPadding } = await import('@/lib/overlay-text');
+    const { measureText } = await import('@/lib/design/text');
+    const long = { text: 'Você passa 20 anos\nCaramba, não mudou em nada a minha', fontSize: 64, fontWeight: 700, backgroundColor: '#000000' };
+    const size = overlayFontSize(long, 1080);
+    expect(size).toBeLessThan(64);
+    const width = measureText('Caramba, não mudou em nada a minha', { font: 'Inter', weight: 700, size, letterSpacing: 0 });
+    expect(width + 2 * overlayPadding(size).h).toBeLessThanOrEqual(1080 * 0.95);
+    expect(width).toBeGreaterThan(1080 * 0.85);
+    expect(overlayFontSize({ ...long, text: 'Por quê?' }, 1080)).toBe(64);
+    expect(overlayFontSize({ ...long, text: '  ' }, 1080)).toBe(64);
+  });
+
   it('uses y_align only on an ffmpeg that has it', async () => {
     const { readDrawtextFeatures } = await import('@/video/ffmpeg');
     expect(readDrawtextFeatures('   boxborderw        <string>  set box borders width\n   y_align  <int>  set the y alignment').fontAlign).toBe(true);

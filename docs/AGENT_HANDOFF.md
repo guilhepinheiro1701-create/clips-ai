@@ -1423,3 +1423,14 @@ measurements; this is what an agent needs on top of it.
       panels, a red tag on the seam with one yellow word, 15 to 40 seconds, a
       subject people take sides on (religion, Neymar, the country). Hashtags
       that beat their own average: debate, treta, guerra; fyp does nothing.
+
+55. Long overlay lines (1.32.2; the app stays at 1.23.0).
+    - Text overlays from the web editor were drawn at the size typed, so a line
+      wider than the frame lost both ends. `overlayFontSize` (overlay-text.ts)
+      now shrinks the letters until the longest line fits, in the preview and
+      in the export. Clips rendered before it need a new render.
+    - Those overlays are not layers: the MCP can neither change nor remove
+      them; `get_clip_timeline` only counts them in `warnings`.
+    - The camera of the scheduled clips was redone by hand where the tracker
+      missed. In the split layout the "webcam" found can be a sticker face on a
+      scoreboard: `set_layout full` plus one wide shot fixes it.

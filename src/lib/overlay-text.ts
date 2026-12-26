@@ -8,6 +8,7 @@
  * bundled Inter at the overlay's weight, (x, y) is the centre of the block, and
  * the lines are the ones in the text — the same rules here for both sides.
  */
+import { measureText } from '@/lib/design/text';
 import { ASPECT_DIMENSIONS, type AspectRatio, type TextOverlay } from '@/types';
 
 /** Distance from one line to the next, as a multiple of the font size. */
@@ -46,6 +47,25 @@ export function overlayLines(overlay: Pick<TextOverlay, 'text'>): string[] {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean);
+}
+
+/** The widest a line may be, box included, as a share of the frame. */
+const OVERLAY_MAX_WIDTH = 0.94;
+
+/**
+ * The size an overlay is drawn at: the one it asks for, or the largest at
+ * which its longest line still fits the frame. The lines are the user's, so a
+ * long one gets smaller letters instead of losing its ends.
+ */
+export function overlayFontSize(overlay: Pick<TextOverlay, 'text' | 'fontSize' | 'fontWeight' | 'backgroundColor'>, canvasWidth: number): number {
+  const boxed = overlay.backgroundColor && overlay.backgroundColor !== 'transparent';
+  // Widths grow in step with the size, so one measurement at 100 px settles it.
+  const at100 = Math.max(
+    0,
+    ...overlayLines(overlay).map((line) => measureText(line, { font: 'Inter', weight: overlay.fontWeight, size: 100, letterSpacing: 0 })),
+  ) + (boxed ? overlayPadding(100).h * 2 : 0);
+  if (!at100) return overlay.fontSize;
+  return Math.min(overlay.fontSize, Math.floor((canvasWidth * OVERLAY_MAX_WIDTH * 100) / at100));
 }
 
 /**

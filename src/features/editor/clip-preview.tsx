@@ -20,7 +20,7 @@ import { ZOOM_ANCHOR_Y, zoomAt } from '@/lib/zoom-curve';
 import { CaptionOverlay } from './caption-overlay';
 import { musicGain, musicSpeechRanges, type MusicSettings } from '@/lib/music';
 import { outputDuration, toOutputTime } from '@/lib/pauses';
-import { OVERLAY_FONT_BOX, OVERLAY_LINE_PITCH, overlayLines, overlayPadding } from '@/lib/overlay-text';
+import { OVERLAY_FONT_BOX, OVERLAY_LINE_PITCH, overlayFontSize, overlayLines, overlayPadding } from '@/lib/overlay-text';
 import { wideAt, windowAt } from '@/video/reframe';
 import { FULL_LAYOUT, gameCrop, reactPanels, splitPanels, type ClipLayout } from '@/lib/layout';
 import { EMPTY_DESIGN, type Design } from '@/lib/design/schema';
@@ -442,9 +442,10 @@ export function ClipPreview({
           .filter((o) => currentTime >= o.start && currentTime <= o.end && o.text.trim())
           .map((overlay) => {
             const scale = frameSize.height / canvas.height;
-            const size = overlay.fontSize * scale;
+            const fontSize = overlayFontSize(overlay, canvas.width);
+            const size = fontSize * scale;
             const boxed = overlay.backgroundColor && overlay.backgroundColor !== 'transparent';
-            const pad = overlayPadding(overlay.fontSize);
+            const pad = overlayPadding(fontSize);
             return (
               <div
                 key={overlay.id}
