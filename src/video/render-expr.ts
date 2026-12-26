@@ -1,4 +1,5 @@
 /** Keyframes compiled into ffmpeg expressions. */
+import { joinTimes, removedAt, toOutputTime, type TimeRange } from '@/lib/pauses';
 import { round } from '@/lib/utils';
 
 /**
@@ -54,6 +55,46 @@ export function buildZoomExpression(
 }
 
 /**
+ * The crop path on the output clock: one knot per keyframe of the plan, and a
+ * pair at every removed pause, where the source jumps.
+ *
+ * The path used to be sampled twice a second (every 0.8 s in a long clip) and
+ * eased between the samples, which turned each cut of the camera into a slide
+ * across it. The preview never did that. With the plan's own keyframes as
+ * knots, `buildCropExpression` draws the very curve `windowAt` does.
+ */
+export function cropKnots<T>(
+  keyTimes: number[],
+  clip: { start: number; duration: number; outDuration: number; removed: TimeRange[]; fps: number },
+  valueAt: (sourceTime: number) => T,
+): Array<{ t: number; v: T }> {
+  const { start, duration, outDuration, removed } = clip;
+  // Putting the video on its output rate moves a frame by up to half a frame.
+  // Turning that much early keeps the crop and the picture's cut together.
+  const lead = 0.5 / clip.fps - 0.002;
+  const points = [{ t: 0, at: 0 }];
+  for (const k of keyTimes) {
+    const at = k - start;
+    if (at > 0 && at < duration && !removedAt(at, removed)) points.push({ t: toOutputTime(at, removed) - lead, at });
+  }
+  for (const [i, t] of joinTimes(removed).entries()) {
+    points.push({ t: t - lead - 0.001, at: removed[i].start }, { t: t - lead, at: removed[i].end });
+  }
+  points.sort((a, b) => a.t - b.t || a.at - b.at);
+
+  const knots: Array<{ t: number; v: T }> = [];
+  for (const p of points) {
+    if (p.t >= outDuration) break;
+    const knot = { t: round(Math.max(0, p.t), 4), v: valueAt(start + p.at) };
+    const last = knots[knots.length - 1];
+    if (last && knot.t - last.t < 0.0005) knots[knots.length - 1] = { t: last.t, v: knot.v };
+    else knots.push(knot);
+  }
+  knots.push({ t: round(outDuration, 4), v: valueAt(start + duration) });
+  return knots;
+}
+
+/**
  * Compile a keyframed axis into an ffmpeg expression over `t`.
  *
  * Eased interpolation between keyframes, holding the first value before them
@@ -79,6 +120,10 @@ export function buildCropExpression(
     const span = round(b.t - a.t, 4);
     if (span <= 0.0001) continue;
 
+    if (a.v === b.v) {
+      pieces.push({ until: round(b.t, 4), expr: String(round(a.v, precision)) });
+      continue;
+    }
     // Smoothstep between the two keyframes: p = (t-a)/span, eased.
     const p = `((t-${round(a.t, 4)})/${span})`;
     const eased = `(${p}*${p}*(3-2*${p}))`;

@@ -419,6 +419,44 @@ export async function detectSceneCuts(
   return [...new Set(times)].sort((a, b) => a - b);
 }
 
+/** A frame that differs a lot from the one before it. */
+export interface PictureJump {
+  /** Time of the first new frame, in seconds of the source. */
+  t: number;
+  score: number;
+}
+
+/**
+ * Every jump of the picture in a stretch, to the frame. `detectSceneCuts` reads
+ * five frames a second, so its times are up to 0.2 s off: enough to group
+ * shots, too coarse for a crop that has to jump on the very frame of the cut.
+ */
+export async function pictureJumps(inputPath: string, start: number, durationSec: number, options: RunOptions = {}): Promise<PictureJump[]> {
+  let stdout = '';
+  await runCommand(
+    env.FFMPEG_PATH,
+    [
+      '-hide_banner', '-nostdin', '-loglevel', 'error', '-hwaccel', 'auto',
+      '-ss', start.toFixed(3), '-t', durationSec.toFixed(3), '-i', inputPath,
+      '-vf', `scale=320:-2,select='gt(scene,0.1)',metadata=print:file=-`,
+      '-an', '-f', 'null', '-',
+    ],
+    { timeoutMs: 60 * 60 * 1000, ...options, onStdout: (c) => { stdout += c; } },
+  ).catch((err) => {
+    if (!(err instanceof CommandError)) throw err;
+  });
+  return [...stdout.matchAll(/pts_time:([\d.]+)\s+lavfi\.scene_score=([\d.]+)/g)]
+    .map((m) => ({ t: round(start + Number(m[1]), 3), score: Number(m[2]) }));
+}
+
+/** Moves each time to the strongest jump within `reach` seconds of it; one with none near stays. */
+export function snapToJumps(times: number[], jumps: PictureJump[], reach: number): number[] {
+  return times.map((t) => {
+    const near = jumps.filter((j) => Math.abs(j.t - t) <= reach);
+    return near.length ? near.reduce((best, j) => (j.score > best.score ? j : best)).t : t;
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Frames
 // ---------------------------------------------------------------------------

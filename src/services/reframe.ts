@@ -8,10 +8,13 @@ import { getSubjectDetector } from '@/video/subject';
 import { SaliencySubjectDetector } from '@/video/saliency';
 import { planReframe } from '@/video/reframe';
 import { insideRegion } from '@/video/facecam';
-import { detectSceneCuts } from '@/video/ffmpeg';
+import { detectSceneCuts, pictureJumps, snapToJumps, type PictureJump } from '@/video/ffmpeg';
 import { CommandCancelledError } from '@/video/process';
 import type { LayoutRect } from '@/lib/layout';
 import type { AspectRatio, DetectedFace, ReframePlan } from '@/types';
+
+/** How far a coarse scene cut can be from the real one. */
+export const CUT_REACH = 0.25;
 
 export interface AutoReframeInput {
   /** Local path of the source video. */
@@ -27,7 +30,7 @@ export interface AutoReframeInput {
   signal?: AbortSignal;
 }
 
-export async function autoReframe(input: AutoReframeInput): Promise<{ plan: ReframePlan; detections: number }> {
+export async function autoReframe(input: AutoReframeInput): Promise<{ plan: ReframePlan; detections: number; jumps: PictureJump[] }> {
   const detectInput = {
     filePath: input.filePath,
     start: input.start,
@@ -54,8 +57,11 @@ export async function autoReframe(input: AutoReframeInput): Promise<{ plan: Refr
   // the crop glides across a cut and sits on the wall where the last shot's
   // face used to be.
   let sceneCuts: number[] = [];
+  let jumps: PictureJump[] = [];
   try {
     sceneCuts = await detectSceneCuts(input.filePath, input.start, detectInput.duration, { signal: input.signal });
+    jumps = await pictureJumps(input.filePath, input.start, detectInput.duration, { signal: input.signal });
+    sceneCuts = [...new Set(snapToJumps(sceneCuts, jumps, CUT_REACH))];
   } catch (err) {
     if (err instanceof CommandCancelledError) throw err;
   }
@@ -71,5 +77,5 @@ export async function autoReframe(input: AutoReframeInput): Promise<{ plan: Refr
     sceneCuts,
   });
 
-  return { plan, detections: detections.length };
+  return { plan, detections: detections.length, jumps };
 }

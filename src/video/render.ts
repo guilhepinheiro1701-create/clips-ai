@@ -41,7 +41,7 @@ import { duckExpression, musicGainExpression, musicSpeechRanges } from '@/lib/mu
 import { buildScene, type Scene } from '@/lib/design/scene';
 import { resolveDesign, type Design } from '@/lib/design/schema';
 import { applyBroll, applyEffects, applyLayers, applyLook, applyProgress, type Compose } from './compose';
-import { buildCropExpression, buildZoomExpression } from './render-expr';
+import { buildCropExpression, buildZoomExpression, cropKnots } from './render-expr';
 import { SFX_FILES } from '@/lib/sfx';
 import { encoderArgs, markHardwareFailed, pickEncoder, type VideoEncoder } from './encoder';
 import { CommandCancelledError } from './process';
@@ -213,7 +213,8 @@ async function buildPicture(options: Omit<RenderOptions, 'outputPath'>, workDir:
   const wide = (react ? [] : (plan?.wide ?? []))
     .map((w) => ({
       start: toOutputTime(clamp(w.start - spec.start, 0, duration), removed),
-      end: toOutputTime(clamp(w.end - spec.start, 0, duration), removed),
+      // Up to the clip's own end: past it, so the last frame is not left out.
+      end: w.end - spec.start >= duration - 0.02 ? outDuration + 1 : toOutputTime(clamp(w.end - spec.start, 0, duration), removed),
       fill: Boolean(w.fill),
       centerX: clamp(w.centerX ?? 0.5, 0, 1),
       box: w.box,
@@ -226,25 +227,18 @@ async function buildPicture(options: Omit<RenderOptions, 'outputPath'>, workDir:
   }
 
   // --- 1. Reframe -------------------------------------------------------
+  const cropPath = (value: (w: ReturnType<typeof windowAt>) => number) =>
+    plan?.keyframes.length
+      ? cropKnots(plan.keyframes.map((k) => k.t), { start: spec.start, duration, outDuration, removed, fps }, (t) => value(windowAt(plan, t)))
+      : null;
   if (panels) {
     filters.push(`[${label}]split=2[gamesrc][camsrc]`);
     label = 'gamesrc';
 
     // Same centre path as the full-frame crop, in a squatter window.
-    const sampleCount = plan?.keyframes.length ? clamp(Math.round(outDuration * 2), 2, 90) : 1;
-    const xs: Array<{ t: number; v: number }> = [];
     let crop = gameCrop(srcW, srcH, panels, srcW / 2, avoid);
-    for (let i = 0; i < sampleCount; i++) {
-      const outT = sampleCount > 1 ? (outDuration * i) / (sampleCount - 1) : 0;
-      const centre = plan?.keyframes.length
-        ? (() => {
-            const w = windowAt(plan, spec.start + sourceAt(outT));
-            return w.x + w.w / 2;
-          })()
-        : srcW / 2;
-      crop = gameCrop(srcW, srcH, panels, centre, avoid);
-      xs.push({ t: round(outT, 3), v: crop.x });
-    }
+    const xs = cropPath((w) => gameCrop(srcW, srcH, panels, w.x + w.w / 2, avoid).x) ?? [{ t: 0, v: crop.x }];
+    crop = { ...crop, x: xs[0].v };
     frameWidth = crop.w;
     frameHeight = crop.h;
 
@@ -255,18 +249,8 @@ async function buildPicture(options: Omit<RenderOptions, 'outputPath'>, workDir:
     }
     label = 'cropped';
   } else if (plan && plan.keyframes.length) {
-    // Rebase keyframe times to output time and sample the smoothed path so
-    // the expression matches what the browser preview interpolates.
-    const sampleCount = clamp(Math.round(outDuration * 2), 2, 90);
-    const xs: Array<{ t: number; v: number }> = [];
-    const ys: Array<{ t: number; v: number }> = [];
-
-    for (let i = 0; i < sampleCount; i++) {
-      const outT = (outDuration * i) / (sampleCount - 1);
-      const w = windowAt(plan, spec.start + sourceAt(outT));
-      xs.push({ t: round(outT, 3), v: w.x });
-      ys.push({ t: round(outT, 3), v: w.y });
-    }
+    const xs = cropPath((w) => w.x)!;
+    const ys = cropPath((w) => w.y)!;
 
     const cw = plan.keyframes[0].w;
     const ch = plan.keyframes[0].h;
@@ -369,6 +353,8 @@ async function buildPicture(options: Omit<RenderOptions, 'outputPath'>, workDir:
   // full-screen camera, where the split layout has nothing to show).
   if (wide.length) {
     const { width: W, height: H } = target;
+    // On the same frame as the crop's jumps (cropKnots); the end is the next shot's.
+    const lead = 0.5 / fps - 0.002;
     const names = wide.map((_, i) => `ws${i}`);
     filters.push(wide.length > 1 ? `[widesrc]split=${wide.length}${names.map((n) => `[${n}]`).join('')}` : `[widesrc]null[ws0]`);
     wide.forEach((w, i) => {
@@ -390,7 +376,7 @@ async function buildPicture(options: Omit<RenderOptions, 'outputPath'>, workDir:
         filters.push(`[wbo${i}][wfo${i}]overlay=x=0:y=(H-h)/2[${shot}]`);
       }
       const next = `withshot${i}`;
-      filters.push(`[${label}][${shot}]overlay=x=0:y=0:enable='between(t,${round(w.start, 3)},${round(w.end, 3)})'[${next}]`);
+      filters.push(`[${label}][${shot}]overlay=x=0:y=0:enable='gte(t,${round(w.start - lead, 4)})*lt(t,${round(w.end - lead, 4)})'[${next}]`);
       label = next;
     });
   }

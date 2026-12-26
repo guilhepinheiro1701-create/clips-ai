@@ -14,7 +14,7 @@ import { requireOwnedClip } from '@/services/projects';
 import { getStorage } from '@/storage';
 import { applyShots, manualPlan, MAX_WIDE } from '@/video/reframe';
 import { autoReframe } from '@/services/reframe';
-import { hasFfmpeg } from '@/video/ffmpeg';
+import { hasFfmpeg, pictureJumps, snapToJumps, type PictureJump } from '@/video/ffmpeg';
 import { clipSelect, toClipDto } from '@/services/clips';
 import { aspectRatioSchema, layoutRectSchema } from '@/lib/validation';
 import { fromJson, fromJsonOr, toJson } from '@/lib/json';
@@ -71,14 +71,17 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
 
   const aspectRatio = ((body.mode === 'keep' ? undefined : (body.aspectRatio as AspectRatio)) ?? clip.aspectRatio) as AspectRatio;
 
-  const withShots = (plan: ReframePlan) => {
+  // Whoever frames by hand reads the time off a picture, to a tenth at best:
+  // an end that near a camera cut means the cut, or the wrong framing flashes.
+  const withShots = (plan: ReframePlan, jumps: PictureJump[]) => {
+    const onCut = (t: number) => snapToJumps([t], jumps.filter((j) => j.score > 0.2), 0.15)[0];
     if (!body.shots?.length) return plan;
     const length = clip.end - clip.start;
     const late = body.shots.find((s) => s.from >= length);
     if (late) throw errors.validation(`A stretch starts at ${late.from} s, but the clip has ${length.toFixed(1)} s.`);
     const framed = applyShots(
       plan,
-      body.shots.map((s) => ({ start: clip.start + s.from, end: clip.start + Math.min(s.to, length), view: s.view, centerX: s.centerX, centerY: s.centerY })),
+      body.shots.map((s) => ({ start: onCut(clip.start + s.from), end: onCut(clip.start + Math.min(s.to, length)), view: s.view, centerX: s.centerX, centerY: s.centerY })),
     );
     if ((framed.wide?.length ?? 0) > MAX_WIDE) throw errors.validation(`At most ${MAX_WIDE} wide stretches fit in a clip.`);
     return framed;
@@ -87,7 +90,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
   if (body.mode !== 'auto') {
     const saved = body.mode === 'keep' ? fromJson<ReframePlan>(clip.reframe) : null;
     const [x, y] = body.mode === 'manual' ? [body.centerX, body.centerY] : [0.5, 0.44];
-    const plan = withShots(saved?.keyframes?.length ? saved : manualPlan(video.width, video.height, aspectRatio, x, y, clip.start));
+    const plan = withShots(saved?.keyframes?.length ? saved : manualPlan(video.width, video.height, aspectRatio, x, y, clip.start), body.shots?.length ? await jumpsOf(video.storageKey, clip.start, clip.end) : []);
     const updated = await prisma.clip.update({
       where: { id: clip.id },
       data: { untouched: false, reframe: toJson(plan), aspectRatio },
@@ -107,7 +110,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
   const { path: localPath, cleanup } = await storage.toLocalPath(video.storageKey);
 
   try {
-    const { plan: tracked, detections } = await autoReframe({
+    const { plan: tracked, detections, jumps } = await autoReframe({
       filePath: localPath,
       sourceWidth: video.width,
       sourceHeight: video.height,
@@ -117,7 +120,7 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
       smoothing: body.smoothing,
       facecam: body.facecam !== undefined ? body.facecam : savedCam(clip.editorState),
     });
-    const plan = withShots(tracked);
+    const plan = withShots(tracked, jumps);
 
     const updated = await prisma.clip.update({
       where: { id: clip.id },
@@ -130,6 +133,21 @@ export const POST = route<{ id: string }>(async ({ req, user, params }) => {
     await cleanup();
   }
 }, { rateLimit: 'ai' });
+
+/** The camera cuts of a stretch of the source; none when it cannot be read, which costs only precision. */
+async function jumpsOf(storageKey: string | null, start: number, end: number): Promise<PictureJump[]> {
+  if (!storageKey || !(await hasFfmpeg())) return [];
+  try {
+    const { path: file, cleanup } = await getStorage().toLocalPath(storageKey);
+    try {
+      return await pictureJumps(file, start, end - start);
+    } finally {
+      await cleanup();
+    }
+  } catch {
+    return [];
+  }
+}
 
 /** The cam panel of the clip's saved split layout, if it has one. */
 function savedCam(raw: unknown) {

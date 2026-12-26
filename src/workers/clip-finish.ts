@@ -10,10 +10,11 @@ import path from 'node:path';
 import { ClipStatus, type Clip } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { getStorage, storageKeys } from '@/storage';
-import { extractFrame } from '@/video/ffmpeg';
+import { extractFrame, pictureJumps, snapToJumps } from '@/video/ffmpeg';
 import type { getSubjectDetector } from '@/video/subject';
 import { insideRegion, type FacecamRegion } from '@/video/facecam';
 import { planReframe } from '@/video/reframe';
+import { CUT_REACH } from '@/services/reframe';
 import { sampleAudioEnergy } from '@/video/audio-energy';
 import { CommandCancelledError } from '@/video/process';
 import { planAutoZoom, type ZoomPlan, type ZoomStyle } from '@/ai/zoom';
@@ -89,6 +90,16 @@ export async function frameClip(input: {
   // should hold still and ignore small movement, the other has to keep up
   // or it frames the wrong half of the screen.
   const framing = profile?.reframe ?? null;
+  // The analysis found the cuts to a fifth of a second; the crop needs the frame.
+  let sceneCuts = input.scenes.map((s) => s.start).filter((t) => t > clip.start && t < clip.end);
+  // A long video would be decoded whole for this: the coarse times do there.
+  if (sceneCuts.length && !sameShape && duration <= 180) {
+    try {
+      sceneCuts = [...new Set(snapToJumps(sceneCuts, await pictureJumps(localPath, clip.start, duration, { signal: input.signal }), CUT_REACH))];
+    } catch (err) {
+      if (err instanceof CommandCancelledError) throw err;
+    }
+  }
   const plan = planReframe({
     aspectRatio: options.aspectRatio,
     sourceWidth,
@@ -97,7 +108,7 @@ export async function frameClip(input: {
     start: clip.start,
     end: clip.end,
     ...(framing ? { smoothing: framing.responsiveness, tolerancePx: framing.tolerancePx } : {}),
-    sceneCuts: input.scenes.map((s) => s.start),
+    sceneCuts,
   });
 
   // Plan the punch-ins from the clip's own loudness. Failing here costs the

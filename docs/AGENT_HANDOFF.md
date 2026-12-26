@@ -1365,3 +1365,21 @@ measurements; this is what an agent needs on top of it.
       cam {x: 0, y: 302, w: 470, h: 272} on the 1920x1080 source.
     - `edit_clip`'s `preview_times` are clip seconds; `view_clip`'s are seconds
       of the finished video.
+
+52. The camera cuts where the picture does (1.31.1; the app stays at 1.23.0).
+    - The owner kept writing "a câmera tá bugada". Three faults added up:
+      1. render.ts sampled the crop path every 0.5 to 0.8 s and eased between
+         samples, so every jump of the crop became a slide across the cut. The
+         editor's preview uses `windowAt` and never showed it. Now `cropKnots`
+         (render-expr.ts) hands ffmpeg the plan's own keyframes.
+      2. `detectSceneCuts` reads 5 frames a second: its times are up to 0.2 s
+         off. `pictureJumps` + `snapToJumps` (ffmpeg.ts) bring them to the frame.
+      3. `fps=2` looks up to a quarter of a second ahead (round=near), so the
+         last face sample of a shot was already the next shot's. Any sampling
+         whose times matter needs `round=up`.
+    - Hand-framed `shots` snap to a camera cut within 0.15 s of either end.
+    - The end of a wide stretch is exclusive, in the preview and the export.
+    - Clips framed before this keep coarse cut times in their plan: run
+      `reframe_clip` mode auto before rendering one again.
+    - `shots` are clip seconds: a clip with a pause or stretch cut out is longer
+      in clip seconds than in `view_clip`. Use `clip_time: true` to read them.

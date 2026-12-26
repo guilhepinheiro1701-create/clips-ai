@@ -48,12 +48,15 @@ export async function sampleGrayFrames(
   const gridW = size?.width ?? GRID_W;
   const gridH = size?.height ?? GRID_H;
 
+  // round=up: the sample at time t is the frame on screen at t. The filter's
+  // default looks up to half a step ahead, so at 2 fps the last sample of a
+  // shot already showed the next one and the crop slid towards it.
   const args = [
     '-hide_banner', '-nostdin', '-loglevel', 'error',
     '-ss', String(Math.max(0, input.start)),
     '-i', input.filePath,
     '-t', String(Math.max(0.1, input.duration)),
-    '-vf', `fps=${fps},scale=${gridW}:${gridH}:flags=area`,
+    '-vf', `fps=${fps}:round=up,scale=${gridW}:${gridH}:flags=area`,
     '-pix_fmt', 'gray',
     '-f', 'rawvideo',
     '-',

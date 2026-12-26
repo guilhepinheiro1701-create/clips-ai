@@ -11,7 +11,7 @@ import { mkdtemp, rm, stat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { runCommand } from '@/video/process';
-import { detectScenes, detectSilences, extractAudio, extractFrame, hasFfmpeg, probeMedia } from '@/video/ffmpeg';
+import { detectScenes, detectSilences, extractAudio, extractFrame, hasFfmpeg, pictureJumps, probeMedia } from '@/video/ffmpeg';
 import { SaliencySubjectDetector } from '@/video/saliency';
 import { applyShots, manualPlan, planReframe } from '@/video/reframe';
 import { renderClip, renderPoster } from '@/video/render';
@@ -356,6 +356,51 @@ describe.runIf(await hasFfmpeg())('stretches framed by hand', () => {
     expect(await brightColumns(outputPath, 1), 'the wide stretch shows the subject').not.toBeNull();
     expect(await brightColumns(outputPath, 3), 'the crop is back after it').toBeNull();
   }, 300_000);
+});
+
+describe.runIf(await hasFfmpeg())('camera cuts', () => {
+  it('moves the crop on the frame of the cut, never before or after it', async () => {
+    // The subject sits left until 2.6 s, then right. The clip starts between two frames.
+    const cutSource = path.join(workDir, 'cut.mp4');
+    const side = (x: number, d: number) => `color=c=0x101018:s=1280x720:d=${d}:r=30,drawbox=x=${x}:y=100:w=200:h=500:c=0xffcc88:t=fill`;
+    await runCommand('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', side(160, 2.6), '-f', 'lavfi', '-i', side(920, 3.4), '-f', 'lavfi', '-i', 'sine=duration=6',
+      '-filter_complex', '[0:v][1:v]concat[v]', '-map', '[v]', '-map', '2:a', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', cutSource,
+    ], { timeoutMs: 60_000 });
+    const jumps = await pictureJumps(cutSource, 0.55, 5);
+    expect(jumps.map((j) => j.t)).toEqual([expect.closeTo(2.6, 2)]);
+
+    const samples = await new SaliencySubjectDetector().detect({ filePath: cutSource, start: 0.55, duration: 5, fps: 2 });
+    expect(samples.length).toBeGreaterThan(0);
+
+    const cut = jumps[0].t;
+    const face = (t: number, x: number) => ({ t, x, y: 0.3, w: 0.08, h: 0.2, confidence: 1 });
+    const plan = planReframe({
+      aspectRatio: '9:16', sourceWidth: 1280, sourceHeight: 720, start: 0.55, end: 5.55, sceneCuts: [cut],
+      detections: [0.55, 1.05, 1.55, 2.05, 2.55].map((t) => face(t, 0.163)).concat([3.05, 3.55, 4.05, 4.55, 5.05].map((t) => face(t, 0.757))),
+    });
+    const outputPath = path.join(workDir, 'cut-out.mp4');
+    await renderClip({
+      inputPath: cutSource, outputPath, preset: 'ultrafast',
+      spec: {
+        clipId: 't', sourceKey: 't', start: 0.55, end: 5.55, aspectRatio: '9:16', reframe: plan, captions: [],
+        captionStyle: getPresetConfig('minimal'), overlays: [], watermark: null, zoom: 1,
+      },
+    });
+    const { runCommandBinary } = await import('@/video/process');
+    const { stdout } = await runCommandBinary('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-ss', '1.5', '-t', '1.2', '-i', outputPath, '-vf', 'scale=64:36', '-pix_fmt', 'gray', '-f', 'rawvideo', '-',
+    ], { timeoutMs: 60_000 });
+    const frames = Math.floor(stdout.length / (64 * 36));
+    expect(frames).toBeGreaterThan(30);
+    for (let i = 0; i < frames; i++) {
+      const row = [...stdout.subarray(i * 64 * 36 + 18 * 64, i * 64 * 36 + 19 * 64)];
+      const lit = row.flatMap((v, x) => (v > 100 ? [x] : []));
+      expect(lit.length, `frame ${i} lost the subject`).toBeGreaterThan(20);
+      expect(Math.abs((lit[0] + lit[lit.length - 1]) / 2 - 31.5), `frame ${i} is off centre`).toBeLessThan(5);
+    }
+  }, 120_000);
 });
 
 describe.runIf(await hasFfmpeg())('caption overflow', () => {

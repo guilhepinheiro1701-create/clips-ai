@@ -18,6 +18,8 @@ import {
   windowAt,
 } from '@/video/reframe';
 import { buildCropExpression } from '@/video/render';
+import { cropKnots } from '@/video/render-expr';
+import { snapToJumps } from '@/video/ffmpeg';
 import { blur, detailMap, findBlobs, motionMap } from '@/video/saliency';
 import type { DetectedFace, ReframePlan } from '@/types';
 
@@ -311,6 +313,41 @@ describe('buildCropExpression', () => {
       { t: 1, v: 200 },
     ]);
     expect(expr).not.toContain('/0)');
+  });
+});
+
+describe('cropKnots', () => {
+  const crop = { w: 606, h: 1080, y: 0 };
+  // A hold, a cut at 105 s, a slow move, over a clip of 100-190 s.
+  const plan: ReframePlan = {
+    aspectRatio: '9:16', sourceWidth: 1920, sourceHeight: 1080, strategy: 'face-tracking',
+    keyframes: [{ t: 100, x: 100, ...crop }, { t: 104.999, x: 100, ...crop }, { t: 105, x: 900, ...crop }, { t: 120, x: 1100, ...crop }],
+  };
+  const times = plan.keyframes.map((k) => k.t);
+  /** What ffmpeg would make of the knots. */
+  const at = (knots: Array<{ t: number; v: number }>, t: number) =>
+    new Function('t', `const lt=(a,b)=>a<b?1:0; return ${buildCropExpression(knots).replace(/\bif\(/g, 'pick(').replace(/\+-/g, '-')}`.replace('return', 'const pick=(c,a,b)=>c?a:b; return'))(t) as number;
+
+  it('jumps on the frame of a cut, however long the clip is', () => {
+    const knots = cropKnots(times, { start: 100, duration: 90, outDuration: 90, removed: [], fps: 30 }, (t) => windowAt(plan, t).x);
+    expect(at(knots, 5 - 1 / 30)).toBe(100);
+    expect(at(knots, 5)).toBeCloseTo(900, 0);
+    for (const t of [0, 2, 8, 12, 19, 60]) expect(Math.abs(at(knots, t) - windowAt(plan, 100 + t).x)).toBeLessThan(3);
+  });
+
+  it('jumps where a removed pause joins two stretches', () => {
+    const removed = [{ start: 4, end: 14 }];
+    const knots = cropKnots(times, { start: 100, duration: 90, outDuration: 80, removed, fps: 30 }, (t) => windowAt(plan, t).x);
+    expect(at(knots, 4 - 1 / 30)).toBe(100);
+    expect(at(knots, 4)).toBeCloseTo(windowAt(plan, 114).x, -1);
+    expect(knots.every((k, i) => !i || k.t > knots[i - 1].t)).toBe(true);
+  });
+});
+
+describe('snapToJumps', () => {
+  it('takes the strongest jump within reach and leaves the rest alone', () => {
+    const jumps = [{ t: 9.77, score: 0.6 }, { t: 9.7, score: 0.12 }, { t: 30, score: 0.9 }];
+    expect(snapToJumps([9.75, 20], jumps, 0.15)).toEqual([9.77, 20]);
   });
 });
 

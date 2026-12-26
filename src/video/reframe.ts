@@ -745,7 +745,7 @@ export function applyShots(plan: ReframePlan, shots: FrameShot[]): ReframePlan {
 
 /** The wide stretch on screen at source time `t`, if any. The later one wins, as in the render. */
 export function wideAt(plan: ReframePlan | null | undefined, t: number) {
-  return plan?.wide?.filter((w) => t >= w.start && t <= w.end).pop() ?? null;
+  return plan?.wide?.filter((w) => t >= w.start && t < w.end).pop() ?? null;
 }
 
 /** Manual override: a single static window from a normalised centre point. */
