@@ -6,10 +6,11 @@
  * gesturing is their hands. This runs the Haar cascade over sampled frames and
  * follows heads.
  *
- * Two things make it usable rather than merely correct:
+ * Three things make it usable rather than merely correct:
  *
  *   - Faces are tracked between samples, so a frame where the detector blinks
  *     does not send the crop somewhere else and back.
+ *   - Heads turned to one side are searched for where no frontal face is found.
  *   - With more than one face, the one whose mouth is moving is marked as
  *     speaking. That is what lets a two-person podcast cut to whoever is
  *     talking instead of sitting between them.
@@ -20,7 +21,7 @@
  */
 import { clamp, round } from '@/lib/utils';
 import type { DetectedFace } from '@/types';
-import { detectFacesAsync, type FaceBox } from './faces';
+import { detectFacesAsync, detectProfilesAsync, type FaceBox } from './faces';
 import {
   SaliencySubjectDetector,
   sampleGrayFrames,
@@ -44,6 +45,16 @@ const FACE_GRID = { width: 640, height: 360 };
  */
 const MIN_FACE_COVERAGE = 0.25;
 
+/**
+ * What a profile has to look like to count. Measured on podcast footage: a
+ * head turned to the next person fires 3 to 12 windows at 0.37 of the frame's
+ * height or more, a microphone 3 to 5 windows at about 0.2.
+ */
+const PROFILE_OPTIONS = { minSizeRatio: 0.25, minNeighbours: 3 };
+
+/** One in this many face-less frames is searched for a profile first. */
+const PROFILE_PROBE = 4;
+
 interface Track {
   id: number;
   box: FaceBox;
@@ -64,13 +75,12 @@ export class FaceSubjectDetector implements SubjectDetector {
     if (!frames.length) return [];
 
     const perFrame: FaceBox[][] = [];
-    let framesWithFace = 0;
-
     for (const frame of frames) {
       const found = await detectFacesAsync(frame, width, height);
-      if (found.length) framesWithFace++;
       perFrame.push(found);
     }
+    await fillProfiles(perFrame, frames, width, height);
+    const framesWithFace = perFrame.filter((found) => found.length).length;
 
     if (framesWithFace / frames.length < MIN_FACE_COVERAGE) {
       return this.fallback.detect(input);
@@ -78,6 +88,31 @@ export class FaceSubjectDetector implements SubjectDetector {
 
     return toDetections(perFrame, frames, width, height, fps, input.start);
   }
+}
+
+/**
+ * Looks for a turned head in the frames where no frontal face was found.
+ *
+ * Without it a guest who talks to the person beside them has no face at all,
+ * and the crop follows their hands. A profile search costs twice a frontal
+ * one, so a few frames are tried first: gameplay and screen recordings, with
+ * no head in any of them, stop there.
+ */
+async function fillProfiles(perFrame: FaceBox[][], frames: Uint8Array[], width: number, height: number): Promise<void> {
+  const empty = perFrame.flatMap((found, i) => (found.length ? [] : [i]));
+  const probe = empty.filter((_, n) => n % PROFILE_PROBE === 0);
+  const search = async (indices: number[]) => {
+    let hits = 0;
+    for (const i of indices) {
+      const [best] = await detectProfilesAsync(frames[i]!, width, height, PROFILE_OPTIONS);
+      if (!best) continue;
+      perFrame[i] = [best];
+      hits++;
+    }
+    return hits;
+  };
+  if (!(await search(probe))) return;
+  await search(empty.filter((_, n) => n % PROFILE_PROBE !== 0));
 }
 
 function toDetections(

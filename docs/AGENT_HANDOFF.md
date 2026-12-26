@@ -1402,3 +1402,24 @@ measurements; this is what an agent needs on top of it.
     - The review schema dropped Facebook's texts on save. Fixed.
     - Rivals followed since 2026-12-26: the clippers of each campaign on YouTube
       (3 Irmãos, Sardinha, Aculturados, Luquet4, Lumo, Canal Tri).
+
+54. Turned heads (1.32.1; the app stays at 1.23.0).
+    - The crop kept following hands and shelves at podcast tables. The cause
+      was not the planner: the frontal cascade saw no face at all in 68 of 72
+      sampled frames of guests who look at the person beside them, so the whole
+      clip went to saliency, which follows what moves.
+    - `detectProfilesAsync` (faces.ts) adds OpenCV's profile cascade, on the
+      frame and on its mirror. `fillProfiles` (face-detector.ts) runs it only
+      where no frontal face was found, after trying one empty frame in four, so
+      gameplay costs little. On the same frames it finds the head in about two
+      thirds of them, in the right place, with no false hit
+      (`minSizeRatio: 0.25` is what keeps microphones out).
+    - Podcast frames are not committed as fixtures: they are someone's face.
+    - Still do by hand: wide table shots (heads too small for either cascade)
+      and tables or cards the speaker is reading from. `view_clip` always.
+    - `set_title` puts the headline over the face in the full layout at the
+      default height; y 0.10 clears it on a close-up.
+    - What the followed rivals' winners looked like in December 2026: two
+      panels, a red tag on the seam with one yellow word, 15 to 40 seconds, a
+      subject people take sides on (religion, Neymar, the country). Hashtags
+      that beat their own average: debate, treta, guerra; fyp does nothing.

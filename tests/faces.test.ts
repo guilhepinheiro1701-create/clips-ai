@@ -16,7 +16,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
-import { detectFaces } from '@/video/faces';
+import { detectFaces, detectProfilesAsync } from '@/video/faces';
 import { FaceSubjectDetector } from '@/video/face-detector';
 
 const FFMPEG = process.env.FFMPEG_PATH || 'ffmpeg';
@@ -93,6 +93,14 @@ describe('detectFaces', () => {
     for (const name of ['bars', 'pattern', 'noise'] as const) {
       const { gray, width, height } = grayFrame(`${name}.gray`);
       expect(detectFaces(gray, width, height), `${name} should have no faces`).toHaveLength(0);
+    }
+  });
+
+  it('sees no turned head in frames without one', async () => {
+    for (const name of ['bars', 'pattern', 'noise'] as const) {
+      const { gray, width, height } = grayFrame(`${name}.gray`);
+      const found = await detectProfilesAsync(gray, width, height, { minSizeRatio: 0.25, minNeighbours: 3 });
+      expect(found, `${name} should have no profiles`).toHaveLength(0);
     }
   });
 

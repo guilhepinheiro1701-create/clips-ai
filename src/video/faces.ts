@@ -22,9 +22,14 @@
  * (BSD-style): redistributions of source code must retain the above copyright
  * notice, this list of conditions and the following disclaimer. The software
  * is provided "as is", without warranty of any kind.
+ *
+ * src/video/cascades/profile-face.json is OpenCV's `haarcascade_profileface`,
+ * a 20x20 profile face detector contributed by David Bradley from Princeton
+ * University, under the same license.
  * ---------------------------------------------------------------------------
  */
 import cascadeData from './cascades/frontal-face.json';
+import profileData from './cascades/profile-face.json';
 
 interface WeakClassifier {
   /** [x, y, w, h, weight] in the 24x24 reference window. */
@@ -41,6 +46,7 @@ interface Cascade {
 }
 
 const CASCADE = cascadeData as Cascade;
+const PROFILE = profileData as Cascade;
 
 export interface FaceBox {
   /** Pixel coordinates in the frame that was searched. */
@@ -134,7 +140,43 @@ export async function detectFacesAsync(
   options: DetectFacesOptions = {},
   sliceMs = 25,
 ): Promise<FaceBox[]> {
-  const scan = scanFaces(gray, width, height, options);
+  return runSliced(scanFaces(gray, width, height, options), sliceMs);
+}
+
+/**
+ * Faces turned to one side, which the frontal cascade does not see: at a
+ * podcast table the person talking looks at whoever sits next to them. The
+ * cascade only knows faces looking one way, so the mirrored frame is searched
+ * too. Twice the work of a frontal pass: ask only when that one came up empty.
+ */
+export async function detectProfilesAsync(
+  gray: Uint8Array,
+  width: number,
+  height: number,
+  options: DetectFacesOptions = {},
+  sliceMs = 25,
+): Promise<FaceBox[]> {
+  const found = await runSliced(scanFaces(gray, width, height, options, PROFILE), sliceMs);
+  const mirrored = await runSliced(scanFaces(mirror(gray, width, height), width, height, options, PROFILE), sliceMs);
+  for (const box of mirrored) {
+    const back = { ...box, x: width - box.x - box.w };
+    const same = found.find((f) => overlaps(f, back));
+    if (!same) found.push(back);
+    else if (back.neighbours > same.neighbours) Object.assign(same, back);
+  }
+  return found.sort((a, b) => b.neighbours - a.neighbours);
+}
+
+function mirror(gray: Uint8Array, width: number, height: number): Uint8Array {
+  const out = new Uint8Array(gray.length);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) out[row + x] = gray[row + width - 1 - x]!;
+  }
+  return out;
+}
+
+async function runSliced(scan: Generator<void, FaceBox[]>, sliceMs: number): Promise<FaceBox[]> {
   let sliceStart = performance.now();
   let step = scan.next();
   while (!step.done) {
@@ -158,6 +200,7 @@ function* scanFaces(
   width: number,
   height: number,
   options: DetectFacesOptions,
+  cascade: Cascade = CASCADE,
 ): Generator<void, FaceBox[]> {
   const {
     minSizeRatio = 0.12,
@@ -166,16 +209,16 @@ function* scanFaces(
     minNeighbours = 3,
   } = options;
 
-  if (width < CASCADE.width || height < CASCADE.height) return [];
+  if (width < cascade.width || height < cascade.height) return [];
 
   const { sum, sqSum, stride } = integralImages(gray, width, height);
   const hits: FaceBox[] = [];
 
-  const minWindow = Math.max(CASCADE.width, Math.round(height * minSizeRatio));
+  const minWindow = Math.max(cascade.width, Math.round(height * minSizeRatio));
   const maxWindow = Math.min(Math.min(width, height), Math.round(height * maxSizeRatio));
 
   for (let window = minWindow; window <= maxWindow; window = Math.round(window * scaleStep)) {
-    const scale = window / CASCADE.width;
+    const scale = window / cascade.width;
     const inverseArea = 1 / (window * window);
     // Step with the window: scanning every pixel at every scale is what makes
     // a naive implementation unusably slow, and costs almost no recall.
@@ -191,7 +234,7 @@ function* scanFaces(
         // thresholds stay meaningful instead of exploding.
         const deviation = variance > 1 ? Math.sqrt(variance) : 1;
 
-        if (passesCascade(sum, stride, x, y, scale, inverseArea, deviation)) {
+        if (passesCascade(cascade, sum, stride, x, y, scale, inverseArea, deviation)) {
           hits.push({ x, y, w: window, h: window, neighbours: 1 });
         }
       }
@@ -203,6 +246,7 @@ function* scanFaces(
 }
 
 function passesCascade(
+  cascade: Cascade,
   sum: Float64Array,
   stride: number,
   originX: number,
@@ -211,7 +255,7 @@ function passesCascade(
   inverseArea: number,
   deviation: number,
 ): boolean {
-  for (const stage of CASCADE.stages) {
+  for (const stage of cascade.stages) {
     let stageSum = 0;
 
     for (const weak of stage.weak) {
