@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyShots,
   clampWindow,
   cropSizeFor,
   dropDetours,
@@ -13,6 +14,7 @@ import {
   reduceKeyframes,
   smoothPath,
   subjectCenter,
+  wideAt,
   windowAt,
 } from '@/video/reframe';
 import { buildCropExpression } from '@/video/render';
@@ -581,5 +583,34 @@ describe('a false face beside the real one', () => {
   it('still follows somebody who walks across and back', () => {
     const path = times.map((t) => ({ t, x: 960 + 700 * Math.sin((t / 20) * Math.PI * 2) }));
     expect(dropDetours(path, 1920)).toEqual(path);
+  });
+});
+
+describe('applyShots', () => {
+  const base = manualPlan(1920, 1080, '9:16', 0.2, 0.44, 100);
+
+  it('holds a chosen centre for the stretch only, with a cut at each end', () => {
+    const plan = applyShots(base, [{ start: 105, end: 110, view: 'closed', centerX: 0.8 }]);
+    const home = windowAt(base, 100).x;
+    expect(windowAt(plan, 104.9).x).toBe(home);
+    expect(windowAt(plan, 105).x).toBe(Math.round(0.8 * 1920 - 303));
+    expect(windowAt(plan, 109.9).x).toBe(windowAt(plan, 105).x);
+    expect(windowAt(plan, 110).x).toBe(home);
+    const times = plan.keyframes.map((k) => k.t);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect(isPlanStale(plan, 100, 200)).toBe(false);
+  });
+
+  it('opens, joins and closes wide stretches', () => {
+    const open = applyShots(base, [
+      { start: 100, end: 104, view: 'wide' },
+      { start: 104, end: 109, view: 'wide' },
+    ]);
+    expect(open.wide).toEqual([{ start: 100, end: 109 }]);
+    const closed = applyShots(open, [{ start: 102, end: 105, view: 'closed' }]);
+    expect(closed.wide).toEqual([{ start: 100, end: 102 }, { start: 105, end: 109 }]);
+    expect(wideAt(closed, 103)).toBeNull();
+    expect(wideAt(closed, 106)).not.toBeNull();
+    expect(applyShots(closed, [{ start: 100, end: 109, view: 'closed' }]).wide).toBeUndefined();
   });
 });

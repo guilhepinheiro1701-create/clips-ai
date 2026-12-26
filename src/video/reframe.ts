@@ -680,6 +680,74 @@ export function windowAt(plan: ReframePlan, t: number): ReframeKeyframe {
   };
 }
 
+/** One stretch of a clip framed by hand, in source seconds. */
+export interface FrameShot {
+  start: number;
+  end: number;
+  /** wide: the whole picture over a blurred copy of itself. closed: the vertical crop. */
+  view: 'wide' | 'closed';
+  /** Closed: hold this centre (0-1) for the stretch. Left out, the plan's own path stays. */
+  centerX?: number;
+  centerY?: number;
+}
+
+/** The renderer lays at most this many wide stretches (render.ts). */
+export const MAX_WIDE = 12;
+
+/**
+ * Lays hand-framed stretches over a plan: the rest of the clip keeps the path
+ * it had. Every change is a cut, never a pan. The result counts as manual, so
+ * a later trim does not plan over what was chosen by hand.
+ */
+export function applyShots(plan: ReframePlan, shots: FrameShot[]): ReframePlan {
+  const crop = cropSizeFor(plan.sourceWidth, plan.sourceHeight, plan.aspectRatio);
+  let keyframes = plan.keyframes.map((k) => ({ ...k }));
+  let wide = [...(plan.wide ?? [])];
+  for (const shot of shots) {
+    const start = round(shot.start, 3);
+    const end = round(shot.end, 3);
+    if (end - start < 0.05) continue;
+    // Whatever this stretch was before gives way to the new choice.
+    wide = wide
+      .flatMap((w) => [{ ...w, end: Math.min(w.end, start) }, { ...w, start: Math.max(w.start, end) }])
+      .filter((w) => w.end - w.start > 0.05);
+    if (shot.view === 'wide') {
+      wide.push({ start, end });
+      continue;
+    }
+    if (shot.centerX === undefined) continue;
+    const current = { ...plan, keyframes };
+    const centerY = shot.centerY ?? 0.44;
+    const { x, y } = clampWindow(shot.centerX * plan.sourceWidth, centerY * plan.sourceHeight, crop.width, crop.height, plan.sourceWidth, plan.sourceHeight);
+    const held = { x, y, w: crop.width, h: crop.height };
+    const before = round(start - 0.001, 3);
+    const until = round(end - 0.001, 3);
+    keyframes = [
+      ...keyframes.filter((k) => k.t < before),
+      ...(before >= 0 ? [windowAt(current, before)] : []),
+      { t: start, ...held },
+      { t: until, ...held },
+      windowAt(current, end),
+      ...keyframes.filter((k) => k.t > end),
+    ];
+  }
+  wide.sort((a, b) => a.start - b.start);
+  const joined: typeof wide = [];
+  for (const w of wide) {
+    const last = joined[joined.length - 1];
+    const plain = (s: (typeof wide)[number]) => !s.fill && !s.box;
+    if (last && plain(last) && plain(w) && w.start - last.end < 0.05) last.end = Math.max(last.end, w.end);
+    else joined.push({ ...w });
+  }
+  const { wide: _old, ...rest } = plan;
+  return { ...rest, strategy: 'manual', keyframes, ...(joined.length ? { wide: joined } : {}) };
+}
+
+/** The wide stretch on screen at source time `t`, if any. The later one wins, as in the render. */
+export function wideAt(plan: ReframePlan | null | undefined, t: number) {
+  return plan?.wide?.filter((w) => t >= w.start && t <= w.end).pop() ?? null;
+}
+
 /** Manual override: a single static window from a normalised centre point. */
 export function manualPlan(
   sourceWidth: number,

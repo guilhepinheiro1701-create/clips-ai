@@ -652,16 +652,47 @@ export const TOOLS: Tool[] = [
   {
     name: 'reframe_clip',
     description:
-      'Frame a clip again for vertical video: mode "auto" re-tracks faces and people; mode "manual" holds a fixed centre (center_x, center_y from 0 to 1 of the source frame). Render it again afterwards.',
+      'Frame a clip again for vertical video: mode "auto" re-tracks faces and people; mode "manual" holds a fixed centre (center_x, center_y from 0 to 1 of the source frame). ' +
+      'mode "keep" leaves the framing as it is. With any mode, "shots" frames stretches by hand on top of it, with a cut at each end: view "wide" shows the whole picture over a blurred copy of itself (a card, a scoreboard, several people), view "closed" with center_x holds one person, and "closed" alone takes a wide stretch away. Wide does not show in the react layout. Look with view_clip, then render again.',
     inputSchema: obj(
-      { clip_id: str('Clip id.'), mode: { type: 'string', enum: ['auto', 'manual'] }, center_x: num('Manual: horizontal centre, 0-1.'), center_y: num('Manual: vertical centre, 0-1.') },
+      {
+        clip_id: str('Clip id.'),
+        mode: { type: 'string', enum: ['auto', 'manual', 'keep'], description: 'Default: keep when shots are given, else auto.' },
+        shots: {
+          type: 'array',
+          description: 'Stretches framed by hand, in clip seconds (0 = the clip\'s start in the source, before cuts and speed, as in edit_clip).',
+          items: obj(
+            {
+              from: num('Start, clip seconds.'),
+              to: num('End, clip seconds.'),
+              view: { type: 'string', enum: ['wide', 'closed'] },
+              center_x: num('Closed: horizontal centre to hold, 0-1 of the source frame.'),
+              center_y: num('Closed: vertical centre, 0-1.'),
+            },
+            ['from', 'to', 'view'],
+          ),
+        },
+        center_x: num('Manual: horizontal centre, 0-1.'), center_y: num('Manual: vertical centre, 0-1.'),
+      },
       ['clip_id'],
     ),
     run: async (a) => {
-      const manual = a.mode === 'manual';
+      const shots = (Array.isArray(a.shots) ? (a.shots as Array<Record<string, unknown>>) : []).map((s) => ({
+        from: Number(s.from),
+        to: Number(s.to),
+        view: s.view,
+        ...(s.center_x !== undefined ? { centerX: Number(s.center_x) } : {}),
+        ...(s.center_y !== undefined ? { centerY: Number(s.center_y) } : {}),
+      }));
+      const mode = a.mode ?? (shots.length ? 'keep' : 'auto');
+      const manual = mode === 'manual';
       if (manual && (a.center_x === undefined || a.center_y === undefined)) throw new Error('Manual framing needs center_x and center_y.');
-      await call('POST', `/api/clips/${a.clip_id}/reframe`, manual ? { mode: 'manual', centerX: Number(a.center_x), centerY: Number(a.center_y) } : { mode: 'auto' });
-      return { clip_id: a.clip_id, reframed: manual ? 'manual' : 'auto' };
+      await call('POST', `/api/clips/${a.clip_id}/reframe`, {
+        mode,
+        ...(manual ? { centerX: Number(a.center_x), centerY: Number(a.center_y) } : {}),
+        ...(shots.length ? { shots } : {}),
+      });
+      return { clip_id: a.clip_id, reframed: mode, ...(shots.length ? { shots: shots.length } : {}) };
     },
   },
   {
@@ -835,9 +866,11 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({ status: str('Only this status.'), platform: str('Only this platform.'), limit: num('How many, default 30, at most 200.') }),
     run: async (a) => {
       const { posts } = await call<{ posts: Array<Record<string, unknown>> }>('GET', '/api/social/posts?limit=200');
+      const wanted = (v: unknown) => (v ? String(v).trim().toLowerCase() : '');
+      const [status, platform] = [wanted(a.status), wanted(a.platform)];
       return posts
-        .filter((p) => (!a.status || p.status === a.status) && (!a.platform || p.platform === a.platform))
-        .sort((x, y) => (a.status === 'scheduled' ? String(x.scheduledAt).localeCompare(String(y.scheduledAt)) : 0))
+        .filter((p) => (!status || p.status === status) && (!platform || p.platform === platform))
+        .sort((x, y) => (status === 'scheduled' ? String(x.scheduledAt).localeCompare(String(y.scheduledAt)) : 0))
         .slice(0, Math.min(200, Math.max(1, Number(a.limit) || 30)))
         .map((p) => ({
           post_id: p.id, clip_id: p.clipId, clip_title: p.clipTitle, platform: p.platform, status: p.status, title: p.title, caption: p.caption, hashtags: p.hashtags,

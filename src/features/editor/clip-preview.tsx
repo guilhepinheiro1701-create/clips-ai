@@ -21,7 +21,7 @@ import { CaptionOverlay } from './caption-overlay';
 import { musicGain, musicSpeechRanges, type MusicSettings } from '@/lib/music';
 import { outputDuration, toOutputTime } from '@/lib/pauses';
 import { OVERLAY_FONT_BOX, OVERLAY_LINE_PITCH, overlayLines, overlayPadding } from '@/lib/overlay-text';
-import { windowAt } from '@/video/reframe';
+import { wideAt, windowAt } from '@/video/reframe';
 import { FULL_LAYOUT, gameCrop, reactPanels, splitPanels, type ClipLayout } from '@/lib/layout';
 import { EMPTY_DESIGN, type Design } from '@/lib/design/schema';
 import { buildScene, type MediaInfo } from '@/lib/design/scene';
@@ -266,6 +266,8 @@ export function ClipPreview({
 
   // Compute the crop transform: scale the source so the crop window fills the
   // preview, then translate so the window's top-left lands at the origin.
+  // Stretches shown whole cover the canvas, except in the react layout (render.ts, step 3b).
+  const wideShot = react ? null : wideAt(reframe, start + currentTime);
   const reframeWindow = reframe ? windowAt(reframe, start + currentTime) : null;
   const crop =
     panels
@@ -406,6 +408,7 @@ export function ClipPreview({
           }
         />
         </div>
+        {wideShot && <WideShot shot={wideShot} videoRef={videoRef} width={frameSize.width} height={frameSize.height} scale={stageScale} />}
         </div>
         <Vignette look={design.look} width={canvas.width} height={canvas.height} />
         {frameSize.height > 0 && <BrollStage scene={scene} urls={urls} clock={clock} look={design.brollLook} scale={stageScale} />}
@@ -549,4 +552,60 @@ function hexWithAlpha(hex: string, alpha: number): string {
   if (!m) return hex;
   const n = parseInt(m[1], 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+}
+
+/** A stretch shown whole, drawn from the playing video as render.ts lays it (step 3b). */
+function WideShot({
+  shot,
+  videoRef,
+  width,
+  height,
+  scale,
+}: {
+  shot: NonNullable<ReframePlan['wide']>[number];
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  width: number;
+  height: number;
+  scale: number;
+}) {
+  const backRef = useRef<HTMLCanvasElement>(null);
+  const frontRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let id = 0;
+    const draw = () => {
+      const video = videoRef.current;
+      const back = backRef.current;
+      const front = frontRef.current;
+      if (video && back && front && video.readyState >= 2 && back.width > 0) {
+        const box = shot.box ?? { x: 0, y: 0, w: 1, h: 1 };
+        const bx = box.x * video.videoWidth;
+        const by = box.y * video.videoHeight;
+        const bw = box.w * video.videoWidth;
+        const bh = box.h * video.videoHeight;
+        const aspect = back.width / back.height;
+        const sw = Math.min(bw, bh * aspect);
+        const sh = Math.min(bh, bw / aspect);
+        const centre = shot.fill ? (shot.centerX ?? 0.5) : 0.5;
+        back.getContext('2d')?.drawImage(video, bx + (bw - sw) * centre, by + (shot.fill ? 0 : (bh - sh) / 2), sw, sh, 0, 0, back.width, back.height);
+        const ctx = front.getContext('2d');
+        ctx?.clearRect(0, 0, front.width, front.height);
+        if (!shot.fill) {
+          const h = (front.width * bh) / bw;
+          ctx?.drawImage(video, bx, by, bw, bh, 0, (front.height - h) / 2, front.width, h);
+        }
+      }
+      id = requestAnimationFrame(draw);
+    };
+    id = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(id);
+  }, [shot, videoRef]);
+  const dpr = typeof window !== 'undefined' ? window.devicePixelRatio : 1;
+  const size = { width: Math.round(width * dpr), height: Math.round(height * dpr) };
+  return (
+    <div aria-hidden className="absolute inset-0 overflow-hidden bg-black">
+      {/* Slightly larger, so the blur's soft edge stays outside the frame. */}
+      <canvas ref={backRef} {...size} className="absolute inset-0 h-full w-full" style={shot.fill ? undefined : { filter: `blur(${20 * scale}px)`, transform: 'scale(1.06)' }} />
+      <canvas ref={frontRef} {...size} className="absolute inset-0 h-full w-full" />
+    </div>
+  );
 }

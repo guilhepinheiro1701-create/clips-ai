@@ -1349,3 +1349,19 @@ measurements; this is what an agent needs on top of it.
       newest posts with every switched-on account, 8 to 25 s apart. Follow it
       in `get_self_likes` under `round`. YouTube may still drop such likes.
     - `plainWords` takes hooks and titles out of raw JSON a model answered with.
+
+51. Framing by stretch (1.31.0; the app stays at 1.23.0).
+    - `reframe_clip` takes `shots`: [{from, to, view: wide|closed, center_x,
+      center_y}], in clip seconds. Most notes in Revisão were "open the camera
+      while the card is on screen, then close it": `auto` cannot know that and
+      `manual` held one centre for the whole clip.
+    - `applyShots` (src/video/reframe.ts) lays them over the plan and marks it
+      `manual`, so neither a trim nor a VOD extension plans over them. Mode
+      `keep` leaves the rest as it is; `auto` with shots tracks again first.
+    - `plan.wide` was in the renderer already, with nothing to set it. The web
+      editor's preview now draws it too (`WideShot`), so preview = export.
+      At most 12 wide stretches; the react layout ignores them (render.ts).
+    - Luquet4's stream needs the webcam given by hand in the split layout:
+      cam {x: 0, y: 302, w: 470, h: 272} on the 1920x1080 source.
+    - `edit_clip`'s `preview_times` are clip seconds; `view_clip`'s are seconds
+      of the finished video.

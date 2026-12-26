@@ -35,7 +35,7 @@ import { ASPECT_DIMENSIONS, type AspectRatio, type CaptionCue, type CaptionStyle
 import { buildAssSubtitles } from '@/lib/captions/ass';
 import { clamp, round } from '@/lib/utils';
 import { OVERLAY_FONT_BOX, overlayFontFile, overlayLineTop, overlayLines, overlayPadding } from '@/lib/overlay-text';
-import { windowAt } from './reframe';
+import { MAX_WIDE, windowAt } from './reframe';
 import { drawtextFeatures, probeMedia, runFfmpeg, type FfmpegProgress } from './ffmpeg';
 import { duckExpression, musicGainExpression, musicSpeechRanges } from '@/lib/music';
 import { buildScene, type Scene } from '@/lib/design/scene';
@@ -219,7 +219,7 @@ async function buildPicture(options: Omit<RenderOptions, 'outputPath'>, workDir:
       box: w.box,
     }))
     .filter((w) => w.end - w.start > 0.05)
-    .slice(0, 12);
+    .slice(0, MAX_WIDE);
   if (wide.length) {
     filters.push(`[${label}]split=2[framesrc][widesrc]`);
     label = 'framesrc';

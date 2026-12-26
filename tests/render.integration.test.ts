@@ -13,7 +13,7 @@ import os from 'node:os';
 import { runCommand } from '@/video/process';
 import { detectScenes, detectSilences, extractAudio, extractFrame, hasFfmpeg, probeMedia } from '@/video/ffmpeg';
 import { SaliencySubjectDetector } from '@/video/saliency';
-import { planReframe } from '@/video/reframe';
+import { applyShots, manualPlan, planReframe } from '@/video/reframe';
 import { renderClip, renderPoster } from '@/video/render';
 import { getPresetConfig } from '@/lib/captions/presets';
 import type { CaptionCue, RenderSpec } from '@/types';
@@ -334,6 +334,27 @@ describe.runIf(await hasFfmpeg())('auto-reframe tracking', () => {
     const earlyCentre = (trackedEarly!.min + trackedEarly!.max) / 2;
     const lateCentre = (trackedLate!.min + trackedLate!.max) / 2;
     expect(Math.abs(lateCentre - earlyCentre)).toBeLessThan(20);
+  }, 300_000);
+});
+
+describe.runIf(await hasFfmpeg())('stretches framed by hand', () => {
+  it('opens for the stretch and closes again after it', async () => {
+    // The subject starts on the left; a crop held on the far right misses it.
+    const plan = applyShots(manualPlan(1280, 720, '9:16', 0.95, 0.5, 0), [{ start: 0.5, end: 2, view: 'wide' }]);
+    const outputPath = path.join(workDir, 'shots.mp4');
+    await renderClip({
+      inputPath: sourcePath,
+      outputPath,
+      preset: 'ultrafast',
+      spec: {
+        clipId: 't', sourceKey: 't', start: 0, end: 4,
+        aspectRatio: '9:16', reframe: plan, captions: [],
+        captionStyle: getPresetConfig('minimal'),
+        overlays: [], watermark: null, zoom: 1,
+      },
+    });
+    expect(await brightColumns(outputPath, 1), 'the wide stretch shows the subject').not.toBeNull();
+    expect(await brightColumns(outputPath, 3), 'the crop is back after it').toBeNull();
   }, 300_000);
 });
 
