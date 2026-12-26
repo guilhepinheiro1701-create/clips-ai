@@ -15,4 +15,4 @@ import kotlinx.serialization.Serializable
     val perDay: Double = 0.0, val posts: Int = 0, val viewsPerPost: Double = 0.0, val byChannel: List<MxChannel> = emptyList(),
     val daily: List<MxDay> = emptyList(), val top: List<MxVideo> = emptyList(), val sources: MxSources = MxSources(),
 )
-@Serializable data class MetricsAnswer(val metrics: Metrics)
+@Serializable data class MetricsAnswer(val metrics: Metrics? = null, val stamp: String = "", val youtubeAt: String? = null)

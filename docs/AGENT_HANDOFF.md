@@ -1319,3 +1319,33 @@ measurements; this is what an agent needs on top of it.
       Whether any of them is claimed by Content ID could not be checked.
     - Left out: "Stranger Things", a remix and "Mini Mouse Disco" (names or
       melodies of others), and every phonk found (third-party copies).
+
+50. Samsung's Modes and Routines, live metrics, Now Bar (1.30.0 / app 1.23.0).
+    - The owner wants the "If" and "Then" inside Samsung's own Routines app,
+      not an automation engine in ours. An engine was written and thrown away:
+      do not bring it back.
+    - `live/Routines.kt` speaks the private protocol of Samsung's routine
+      plugins. Samsung documents none of it. The names, keys and result
+      numbers were read in Samsung's own decompiled Settings app and in one
+      published third-party app that uses it (all rights reserved: nothing was
+      copied). It can change with any One UI update.
+    - Lists: `res/xml/routine_conditions.xml` and `routine_actions.xml`, whose
+      tags match `Cause` and `RoutineDoor`. The provider's class name and the
+      `<package>.provider.routines.v3` authority are fixed by Samsung. Only
+      Samsung's app may call it (permission in the manifest).
+    - A condition is a state. We call `notifyChange` on
+      `content://<authority>/<tag>` and Routines asks `isSatisfied` again.
+      Things that happen (a post went out) stay true for 2 minutes.
+    - Choices are made in `RoutineActivity`, one activity-alias per tag; it
+      returns `intent_params`. On/off uses Samsung's `@template/TOGGLE`.
+    - NOT tested on a phone. The page Ajustes > Rotinas da Samsung shows when
+      Samsung's app last called us: ask the owner for that line first.
+    - 1.22.0 stopped answering (ANR) because a receiver waited for the network:
+      `Live.tick` draws from what is kept, and the job asks the server.
+    - Metrics: `/api/metrics?live=1&stamp=` answers `metrics: null` when nothing
+      changed. While a panel is open, YouTube's counters are read each minute
+      (at most 600 times a day) and Viewx every 15 minutes.
+    - `like_latest_posts` (MCP only; the owner asked for no button) likes the
+      newest posts with every switched-on account, 8 to 25 s apart. Follow it
+      in `get_self_likes` under `round`. YouTube may still drop such likes.
+    - `plainWords` takes hooks and titles out of raw JSON a model answered with.

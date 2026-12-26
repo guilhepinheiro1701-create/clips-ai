@@ -283,13 +283,14 @@ class WakeReceiver : BroadcastReceiver() {
         if (Notifier.open || api == null) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
-            // Android gives a receiver ten seconds.
-            try { withTimeoutOrNull(9_000) { runCatching { Notifier.check(app, api) } } } finally { pending.finish() }
+            // Android gives a receiver ten seconds, and a call that hangs cannot be stopped: the wait for it ends, not the call.
+            val look = CoroutineScope(Dispatchers.IO).launch { runCatching { Notifier.check(app, api) } }
+            try { withTimeoutOrNull(8_000) { look.join() } } finally { pending.finish() }
         }
     }
 }
 
 /** After a restart of the phone or an update of the app. */
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) { Notifier.apply(context) }
+    override fun onReceive(context: Context, intent: Intent) { Notifier.apply(context); app.clipforge.android.live.Live.apply(context) }
 }

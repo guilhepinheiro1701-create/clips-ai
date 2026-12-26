@@ -26,6 +26,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.IntentCompat
 import app.clipforge.android.data.*
+import app.clipforge.android.live.Glow
 import app.clipforge.android.live.Live
 import app.clipforge.android.ui.*
 import coil3.ImageLoader
@@ -64,13 +65,13 @@ class MainActivity : ComponentActivity() {
         take(intent)
     }
 
-    override fun onStart() { super.onStart(); Notifier.opened(this) }
-    override fun onStop() { super.onStop(); Notifier.closed(this); Live.now(this) }
+    override fun onStart() { super.onStart(); Notifier.opened(this); Glow.front(this) }
+    override fun onStop() { super.onStop(); Notifier.closed(this); Glow.front(null); Live.now(this) }
 
     /** Opened by one of our notifications, or by another app sharing a video or a link. */
     private fun take(intent: Intent) {
         // The activity is exported (it is the launcher): only the app's own screens can be asked for.
-        intent.getStringExtra(Notifier.ROUTE)?.takeIf { it.matches(Regex("(home|review|calendar|metrics|ranking|talk|new|projects|notify-settings|live-settings|rest-settings|widgets|rest|(clip|project)/[a-z0-9]+|lumi\\?chat=[a-z0-9]*)")) }?.let { model.goTo = it }
+        intent.getStringExtra(Notifier.ROUTE)?.takeIf { it.matches(Regex("(home|review|calendar|metrics|ranking|talk|new|projects|notify-settings|live-settings|routines|rest-settings|widgets|rest|(clip|project)/[a-z0-9]+|lumi\\?chat=[a-z0-9]*)")) }?.let { model.goTo = it }
         if (intent.action != Intent.ACTION_SEND) return
         val file = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.takeIf { it.scheme == "content" }
         val link = intent.getStringExtra(Intent.EXTRA_TEXT)?.let(::firstLink)

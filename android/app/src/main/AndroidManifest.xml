@@ -14,8 +14,13 @@
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- The light around the edge of the screen (live/Glow.kt), over other apps: only if the owner allows it. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+    <!-- To open Samsung's Modes and Routines, and to tell it when a condition changed. -->
+    <queries><package android:name="com.samsung.android.app.routines" /></queries>
 
     <application
         android:name=".ClipForgeApp"
@@ -50,7 +55,33 @@
                 <data android:mimeType="text/plain" />
                 <data android:mimeType="video/*" />
             </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
+        <!-- What the shortcuts do (live/Actions.kt). Nothing here posts, deletes or tells anything. -->
+        <activity android:name=".live.ActionActivity" android:exported="true" android:excludeFromRecents="true" android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay" />
+        <!-- ClipForge in Samsung's Modes and Routines (live/Routines.kt). Only that app holds the permission. -->
+        <meta-data android:name="com.samsung.android.sdk.routines.v3.meta.CONDITION" android:resource="@xml/routine_conditions" />
+        <meta-data android:name="com.samsung.android.sdk.routines.v3.meta.ACTION" android:resource="@xml/routine_actions" />
+        <provider
+            android:name="com.samsung.android.sdk.routines.v3.internal.RoutineSdkContentProvider"
+            android:authorities="${applicationId}.provider.routines.v3"
+            android:exported="true"
+            android:permission="com.samsung.android.permission.sdk.routines.v3.ACCESS_ROUTINES">
+            <intent-filter><action android:name="com.samsung.android.sdk.routines.v3.ROUTINE_PROVIDER" /></intent-filter>
+            <meta-data android:name="com.samsung.android.sdk.routines.v3.version" android:value="3.1.3" />
+            <meta-data android:name="com.samsung.android.sdk.routines.v3.version_code" android:value="30103" />
+        </provider>
+        <!-- One name for each thing with something to choose: the name says which one it is. -->
+        <activity android:name=".ui.RoutineActivity" android:exported="false" android:excludeFromRecents="true" android:windowSoftInputMode="adjustResize" />
+        <activity-alias android:name="app.clipforge.android.routine.day_views" android:targetActivity=".ui.RoutineActivity" android:exported="true" />
+        <activity-alias android:name="app.clipforge.android.routine.week_views" android:targetActivity=".ui.RoutineActivity" android:exported="true" />
+        <activity-alias android:name="app.clipforge.android.routine.video_views" android:targetActivity=".ui.RoutineActivity" android:exported="true" />
+        <activity-alias android:name="app.clipforge.android.routine.posted" android:targetActivity=".ui.RoutineActivity" android:exported="true" />
+        <activity-alias android:name="app.clipforge.android.routine.failed" android:targetActivity=".ui.RoutineActivity" android:exported="true" />
+        <activity-alias android:name="app.clipforge.android.routine.before_post" android:targetActivity=".ui.RoutineActivity" android:exported="true" />
+        <activity-alias android:name="app.clipforge.android.routine.review" android:targetActivity=".ui.RoutineActivity" android:exported="true" />
+        <activity-alias android:name="app.clipforge.android.routine.place" android:targetActivity=".ui.RoutineActivity" android:exported="true" />
+        <activity-alias android:name="app.clipforge.android.routine.edge" android:targetActivity=".ui.RoutineActivity" android:exported="true" />
         <service android:name=".data.WorkService" android:exported="false" android:foregroundServiceType="dataSync" />
         <!-- Google's push (data/Push.kt): only once the owner sets up a project, and nothing is measured. -->
         <service android:name=".data.PushService" android:exported="false">

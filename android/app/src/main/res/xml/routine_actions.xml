@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "Then" of Samsung's Modes and Routines (live/Routines.kt). -->
+<actions>
+    <action category="other_apps" description="@string/routine_live_about" icon="@drawable/routine_live" label="@string/routine_live" tag="live">
+        <configuration targetUi="\@template/TOGGLE">
+            <parameters><parameter key="on" type="BOOLEAN" /></parameters>
+        </configuration>
+    </action>
+    <action category="other_apps" description="@string/routine_notes_about" icon="@drawable/routine_bell" label="@string/routine_notes" tag="notes">
+        <configuration targetUi="\@template/TOGGLE">
+            <parameters><parameter key="on" type="BOOLEAN" /></parameters>
+        </configuration>
+    </action>
+    <action category="other_apps" description="@string/routine_edge_about" icon="@drawable/routine_edge" label="@string/routine_edge" tag="edge">
+        <configuration targetUi="app.clipforge.android.routine.edge">
+            <parameters><parameter key="colour" type="STRING" /></parameters>
+        </configuration>
+    </action>
+</actions>

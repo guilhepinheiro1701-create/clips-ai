@@ -6,6 +6,10 @@
  */
 package app.clipforge.android.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,10 +24,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import app.clipforge.android.data.*
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -33,6 +39,22 @@ import java.util.Locale
 private val Windows = listOf(7 to "7 dias", 30 to "30 dias", 90 to "90 dias", 0 to "Tudo")
 private val Pt = Locale.forLanguageTag("pt-BR")
 private val DayMonth = DateTimeFormatter.ofPattern("d MMM", Pt)
+
+/** Blinks once for each answer of the server. */
+@Composable
+private fun LiveDot(beat: Int, off: Boolean, youtubeAt: String?) {
+    val t = remember { Animatable(1f) }
+    LaunchedEffect(beat) { if (beat > 0) { t.snapTo(0f); t.animateTo(1f, tween(760, easing = LinearEasing)) } }
+    val ink = if (off) Ink.Bad else Ink.Good
+    Row(Modifier.padding(horizontal = 6.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
+        Canvas(Modifier.size(20.dp)) {
+            val r = 4.5.dp.toPx()
+            if (!off) drawCircle(ink.copy(alpha = 0.5f * (1 - t.value)), r + (size.width / 2 - r) * t.value)
+            drawCircle(ink.copy(alpha = if (off) 1f else 0.3f + 0.7f * (t.value * 1.8f).coerceAtMost(1f)), r)
+        }
+        Text(if (off) "Sem conexão" else "Ao vivo" + (youtubeAt?.let { runCatching { Instant.parse(it) }.getOrNull() }?.let { " · YouTube lido às ${it.time()}" } ?: ""), style = Type.Footnote, color = Ink.Secondary)
+    }
+}
 
 /** A colour per channel, the same everywhere the channel shows. */
 fun channelAccent(platform: String) = Accent(
@@ -61,13 +83,21 @@ fun MetricsScreen() {
     var side by rememberSaveable { mutableStateOf("views") }
     LaunchedEffect(api) { if (m == null) Store.read(context, api.base.toString(), "metrics", Metrics.serializer())?.let { if (m == null) m = it } }
 
-    suspend fun load() {
-        app.attempt(onError = { problem = it }) { api.metrics(days) }?.let {
-            m = it; problem = null; MetricsMemory.last = it
-            Store.write(context, api.base.toString(), "metrics", Metrics.serializer(), it)
+    var beat by remember { mutableIntStateOf(0) }
+    var youtubeAt by remember { mutableStateOf<String?>(null) }
+    val stamp = remember(days) { mutableStateOf("") }
+    suspend fun load(whole: Boolean = true) {
+        app.attempt(onError = { problem = it }) { api.metricsLive(days, if (whole) "" else stamp.value) }?.let { a ->
+            stamp.value = a.stamp; youtubeAt = a.youtubeAt; problem = null; beat++
+            // Null is "the same as before": nothing to draw or keep again.
+            a.metrics?.let {
+                m = it; MetricsMemory.last = it
+                Store.write(context, api.base.toString(), "metrics", Metrics.serializer(), it)
+            }
         }
     }
-    WhileVisible(days, 120_000) { load() }
+    // Every second while the panel shows, one question at a time; slower while the server is away.
+    WhileVisible(days, 1_000) { load(whole = false); if (problem != null) delay(9_000) }
 
     Column(
         Modifier.fillMaxSize().fadeTop(statusBarHeight()).verticalScroll(rememberScrollState()).padding(screenPadding()), Arrangement.spacedBy(12.dp),
@@ -82,6 +112,7 @@ fun MetricsScreen() {
         }
         Segments(listOf("views" to "Visualizações", "made" to "Produção"), side) { side = it }
         if (side == "made") { Production(); return@Column }
+        LiveDot(beat, problem != null, youtubeAt)
         if (!isWide()) window(Modifier)
         val r = m
         if (r == null) { Loading(problem) { app.act { load() } }; return@Column }

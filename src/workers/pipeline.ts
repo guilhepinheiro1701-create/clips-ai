@@ -9,6 +9,7 @@
  * That last property is what makes retry cheap: a job that failed at RENDERING
  * does not re-transcribe on retry.
  */
+import { plainWords } from '@/lib/clean-text';
 import { ClipStatus, NotificationLevel, ProjectStatus } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { AppError } from '@/lib/errors';
@@ -583,9 +584,9 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
           untouched: true,
           start: edges.start,
           end: edges.end,
-          title: candidate.title,
-          description: candidate.description,
-          hook: candidate.hook,
+          title: plainWords(candidate.title, 'title'),
+          description: plainWords(candidate.description, 'description'),
+          hook: plainWords(candidate.hook),
           reason: candidate.reason,
           momentKind: candidate.kind ?? null,
           transcript: candidate.transcript.slice(0, 20_000),

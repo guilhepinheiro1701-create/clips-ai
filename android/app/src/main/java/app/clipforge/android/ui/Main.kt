@@ -151,6 +151,7 @@ fun Main(backdrop: HazeState) {
                             screen("alerts") { AlertsScreen() }
                             screen("modes") { ModesScreen() }
                             screen("widgets") { WidgetsScreen() }
+                            screen("routines") { RoutinesScreen() }
                             screen("live-settings") { LiveSettingsScreen() }
                             screen("rest-settings") { RestSettingsScreen() }
                             screen("rest") { RestScreen() }

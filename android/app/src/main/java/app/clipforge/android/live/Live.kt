@@ -29,17 +29,18 @@ object Live {
     private val lock = Mutex()
     private val work = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
-    private fun wanted(c: Context) = Notifier.api(c) != null && (LiveNote.prefs(c).on || Widgets.any(c))
+    private fun wanted(c: Context) = Notifier.api(c) != null && (LiveNote.prefs(c).on || Widgets.any(c) || Routines.any(c))
 
     /** Start or stop, to match the widgets placed and the settings. */
     fun apply(c: Context) {
         val app = c.applicationContext
         val jobs = app.getSystemService(JobScheduler::class.java)
-        if (!wanted(app)) { jobs.cancel(EVERY); app.getSystemService(AlarmManager::class.java).cancel(look(app)); LiveNote.hide(app); return }
+        if (!wanted(app)) { jobs.cancel(EVERY); app.getSystemService(AlarmManager::class.java).apply { cancel(look(app)); cancel(LiveReceiver.of(app, LiveReceiver.ROUTINES)) }; LiveNote.hide(app); return }
         if (jobs.getPendingJob(EVERY) == null) runCatching {
             jobs.schedule(JobInfo.Builder(EVERY, ComponentName(app, LiveJob::class.java)).setPeriodic(15 * 60_000L).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true).build())
         }
         now(app)
+        work.launch { runCatching { Routines.schedule(app, Pulse.last(app)) } }
     }
 
     /** Ask the server as soon as there is a network. */
@@ -55,16 +56,27 @@ object Live {
     fun redraw(c: Context) { val app = c.applicationContext; work.launch { runCatching { val p = Pulse.last(app); Widgets.draw(app, p); LiveNote.show(app, p) } } }
 
     /** Ask, keep and draw. When the server is away, what was known is drawn again: its times still pass. */
-    suspend fun refresh(c: Context, turn: Boolean = false) = lock.withLock {
+    suspend fun refresh(c: Context) = lock.withLock {
         val app = c.applicationContext
         val api = Notifier.api(app) ?: return@withLock
         val old = Pulse.last(app)
         val p = if (System.currentTimeMillis() - old.at in 0..40_000) old else try { Pulse.fetch(app, api) } catch (e: CancellationException) { throw e } catch (_: Exception) { old }
-        if (turn) LiveNote.turn(app)
+        Routines.look(app, p)
         LiveNote.show(app, p)
         Widgets.draw(app, p)
         Widgets.showInList(app, p)
         next(app, p)
+        Routines.schedule(app, p)
+    }
+
+    /** The clock's turn, inside a receiver: only what is already known is drawn. Asking the server there made Android stop the app for being late. */
+    suspend fun tick(c: Context) {
+        val app = c.applicationContext
+        val p = Pulse.last(app)
+        if (LiveNote.prefs(app).turning) LiveNote.turn(app)
+        now(app)
+        next(app, p)
+        LiveNote.show(app, p, moving = false)
     }
 
     /** The next look: by the owner's pace for the live notification, and just after the next post is due. */
@@ -98,8 +110,11 @@ class LiveReceiver : BroadcastReceiver() {
             try {
                 withTimeoutOrNull(9_000) {
                     runCatching {
-                        if (intent.action == NEXT) { LiveNote.turn(app); LiveNote.show(app, Pulse.last(app)) }
-                        else Live.refresh(app, turn = LiveNote.prefs(app).turning)
+                        when (intent.action) {
+                            NEXT -> { LiveNote.turn(app); LiveNote.show(app, Pulse.last(app)) }
+                            ROUTINES -> { val p = Pulse.last(app); Routines.look(app, p); Routines.schedule(app, p) }
+                            else -> Live.tick(app)
+                        }
                     }
                 }
             } finally { pending.finish() }
@@ -109,6 +124,7 @@ class LiveReceiver : BroadcastReceiver() {
     companion object {
         const val LOOK = "app.clipforge.LOOK"
         const val NEXT = "app.clipforge.NEXT"
+        const val ROUTINES = "app.clipforge.ROUTINES"
         const val STOP = "app.clipforge.STOP"
         fun of(app: Context, action: String): PendingIntent = PendingIntent.getBroadcast(app, action.hashCode(), Intent(app, LiveReceiver::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     }

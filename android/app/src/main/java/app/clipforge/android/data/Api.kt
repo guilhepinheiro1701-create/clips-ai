@@ -230,7 +230,9 @@ class Api(val base: HttpUrl) {
     suspend fun researchSubject(words: String, shorts: Boolean) = json.decodeFromString<RvResearch>(long(request("rivals/research?q=${android.net.Uri.encode(words)}" + if (shorts) "&shorts=1" else "").build()))
     suspend fun gradeTitles(titles: List<String>) = send<RvTitles, _>("POST", "rivals/titles", buildJsonObject { put("titles", titles.asJson()) }).titles
 
-    suspend fun metrics(days: Int) = get<MetricsAnswer>("metrics?days=$days").metrics
+    suspend fun metrics(days: Int) = get<MetricsAnswer>("metrics?days=$days").metrics ?: throw ApiError(NOT_CLIPFORGE)
+    /** For the open panel: without the report when it is still the one with [stamp]. */
+    suspend fun metricsLive(days: Int, stamp: String) = get<MetricsAnswer>("metrics?days=$days&live=1" + if (stamp.isEmpty()) "" else "&stamp=${android.net.Uri.encode(stamp)}")
     suspend fun viewx(days: Int, monthlyCost: Double, gainDays: Int = 7) = get<VxReport>("viewx?days=$days&cost=$monthlyCost&gain=$gainDays")
     suspend fun simulateViewx(body: VxSimBody) = send<VxSimAnswer, _>("POST", "viewx/simulate", body)
     suspend fun viewxClipper(name: String, days: Int) = get<VxCompare>("viewx/clipper?name=${java.net.URLEncoder.encode(name, "UTF-8")}&days=$days")

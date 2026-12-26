@@ -447,7 +447,7 @@ export async function simulateViewx(input: SimulationInput): Promise<Simulation 
  * The newest snapshot's id alone: cheap, so a report can be served from
  * `reports` until a new reading lands instead of loading weeks of history.
  */
-async function latestId(): Promise<string | null> {
+export async function latestViewxId(): Promise<string | null> {
   const row = await prisma.viewxSnapshot.findFirst({ orderBy: { takenAt: "desc" }, select: { id: true } });
   return row?.id ?? null;
 }
@@ -460,7 +460,7 @@ const REPORT_TTL_MS = 10 * 60_000;
 export async function viewxReport(
   options: { horizonDays?: number; monthlyCost?: number; gainDays?: number } = {},
 ): Promise<ViewxReport> {
-  const [status, id, goals, followed] = await Promise.all([viewxStatus(), latestId(), viewxGoals(), viewxFollowed()]);
+  const [status, id, goals, followed] = await Promise.all([viewxStatus(), latestViewxId(), viewxGoals(), viewxFollowed()]);
   if (!id) return { status, takenAt: null, data: null, forecast: null, insights: null };
   // Gains may look further back than the forecast needs.
   const gainDays = Math.min(365, Math.max(1, Math.round(options.gainDays ?? 7)));

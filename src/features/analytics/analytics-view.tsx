@@ -7,7 +7,7 @@
  * Every number comes from Viewx or from rows in the database; with nothing
  * to report the page says so instead of drawing an empty chart.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { BarChart3, Eye, Film, RefreshCw, Trophy, Unlock } from 'lucide-react';
 import { EmptyState } from '@/components/common/empty-state';
@@ -44,18 +44,38 @@ function Views() {
   const [days, setDays] = useState<Window>('30');
   const [m, setM] = useState<Metrics | null>(null);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
-  const load = useCallback(async () => {
+  const [beat, setBeat] = useState(0);
+  const [youtubeAt, setYoutubeAt] = useState<string | null>(null);
+  const stamp = useRef('');
+  const load = useCallback(async (whole = true) => {
     try {
-      setM((await api.get<{ metrics: Metrics }>(`/api/metrics?days=${days}`)).metrics);
+      const a = await api.get<{ metrics: Metrics | null; stamp: string; youtubeAt: string | null }>(`/api/metrics?days=${days}&live=1${!whole && stamp.current ? `&stamp=${encodeURIComponent(stamp.current)}` : ''}`);
+      stamp.current = a.stamp;
+      if (a.metrics) setM(a.metrics);
+      setYoutubeAt(a.youtubeAt);
+      setBeat((n) => n + 1);
       setError(null);
+      return true;
     } catch (err) {
       setError(describeError(err));
+      return false;
     }
   }, [days]);
+  // Every second while the page shows, one question at a time; slower while the server is away.
   useEffect(() => {
-    void load();
-    const t = setInterval(() => document.visibilityState === 'visible' && void load(), 120_000);
-    return () => clearInterval(t);
+    let stop = false;
+    let t: ReturnType<typeof setTimeout>;
+    let first = true;
+    const turn = async () => {
+      let ok = true;
+      if (document.visibilityState === 'visible') {
+        ok = await load(first);
+        first &&= !ok;
+      }
+      if (!stop) t = setTimeout(() => void turn(), ok ? 1000 : 10_000);
+    };
+    void turn();
+    return () => { stop = true; clearTimeout(t); };
   }, [load]);
 
   if (!m) return error ? <ErrorState title={error.title} message={error.message} onRetry={() => void load()} /> : <Loading />;
@@ -65,6 +85,7 @@ function Views() {
       <div className="flex items-center gap-2.5">
         <Segments label="Período" value={days} onChange={setDays} options={WINDOWS.map(([value, label]) => ({ value, label }))} />
         <Button size="icon" variant="ghost" aria-label="Atualizar" onClick={() => void load()}><RefreshCw /></Button>
+        <LiveDot beat={beat} off={error !== null} />
       </div>
       {error && <Status tone="warn">Mostrando o que havia antes. {error.message}</Status>}
       {m.total === 0 && !m.top.length ? (
@@ -93,8 +114,22 @@ function Views() {
       <p className="px-1.5 text-[13px] text-foreground/50">
         {m.sources.viewx ? `Viewx lida em ${dayAndTime(new Date(m.sources.viewx))}` : 'Conecte a Viewx para ver todas as redes'}
         {m.sources.clipforge > 0 && ` · ${count(m.sources.clipforge, 'post')} do ClipForge`}
+        {youtubeAt && ` · YouTube lido às ${new Date(youtubeAt).toLocaleTimeString('pt-BR')}`}
       </p>
     </div>
+  );
+}
+
+/** Blinks once for each answer of the server. */
+function LiveDot({ beat, off }: { beat: number; off: boolean }) {
+  return (
+    <span className="ml-1 inline-flex items-center gap-2 text-[13px] text-foreground/60" title="O painel pergunta ao servidor a cada segundo">
+      <span className="relative flex size-2.5">
+        {!off && beat > 0 && <span key={beat} className="live-ring absolute inset-0 rounded-full bg-success" />}
+        <span key={off ? 'off' : `dot${beat}`} className={cn('relative size-2.5 rounded-full', off ? 'bg-destructive' : 'live-dot bg-success')} />
+      </span>
+      {off ? 'Sem conexão' : 'Ao vivo'}
+    </span>
   );
 }
 

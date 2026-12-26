@@ -17,7 +17,9 @@ import androidx.navigation.compose.rememberNavController
 import app.clipforge.android.data.*
 import app.clipforge.android.ui.*
 import app.clipforge.android.live.LiveNote
+import app.clipforge.android.live.Cause
 import app.clipforge.android.live.LivePrefs
+import app.clipforge.android.live.Wish
 import dev.chrisbanes.haze.HazeState
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assume.assumeTrue
@@ -99,7 +101,7 @@ class PagesTest {
     @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi") fun rest3() = rest("rest-3", 11)
     private fun pulse() = RuntimeEnvironment.getApplication().let { c ->
         c.getSharedPreferences("server", 0).edit().putString("address", "http://127.0.0.1:1/").commit()
-        kotlinx.coroutines.runBlocking { Store.write(c, "http://127.0.0.1:1/", "pulse", app.clipforge.android.live.Pulse.serializer(), Sample.pulse) }
+        Store.clear(c); kotlinx.coroutines.runBlocking { Store.write(c, "http://127.0.0.1:1/", "pulse", app.clipforge.android.live.Pulse.serializer(), Sample.pulse) }
     }
     @Test @Config(qualifiers = "w384dp-h3000dp-xhdpi") fun widgetsPage() { pulse(); shoot("widgets") { WidgetsScreen() } }
     @Test @Config(qualifiers = "w384dp-h2300dp-xhdpi") fun livePage() { pulse(); shoot("live") { LiveSettingsScreen() } }
@@ -107,6 +109,8 @@ class PagesTest {
         org.robolectric.shadows.ShadowBuild.setManufacturer("samsung"); LiveNote.setPrefs(RuntimeEnvironment.getApplication(), LivePrefs(on = true))
         pulse(); shoot("live-samsung") { LiveSettingsScreen() }
     }
+    @Test @Config(qualifiers = "w384dp-h2300dp-xhdpi") fun routinesPage() { pulse(); shoot("routines") { RoutinesScreen() } }
+    @Test fun routineWish() = shoot("routine-wish") { WishScreen(Wish(Cause.DayViews, 1000), {}) {} }
     @Test fun postText() = shoot("post-text") { Column(Modifier.padding(20.dp), Arrangement.spacedBy(12.dp)) { PostText(o.posts!!.first()) } }
     @Test @Config(qualifiers = "w384dp-h2600dp-xhdpi") fun restPage() { pulse(); shoot("rest-settings") { RestSettingsScreen() } }
 

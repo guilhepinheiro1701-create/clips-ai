@@ -279,6 +279,30 @@ describe('Instagram', () => {
     }
   });
 
+  it('sends a plain copy of a video Meta refused twice', async () => {
+    const { runFfmpeg } = await import('@/video/ffmpeg');
+    const file = path.join(await mkdtemp(path.join(tmpdir(), 'ig-')), 'odd.mp4');
+    await runFfmpeg(['-f', 'lavfi', '-i', 'testsrc=size=540x960:rate=60:duration=1', '-f', 'lavfi', '-i', 'sine=duration=1:sample_rate=44100', '-c:v', 'libx264', '-pix_fmt', 'yuv444p', '-c:a', 'aac', '-shortest', file]);
+    let sent = 0;
+    const calls = fakeFetch([
+      [/acct-1\/media$/, () => ({ json: { id: 'cont-1' } })],
+      [/rupload\.facebook\.com/, () => (++sent < 3 ? { status: 400, json: { debug_info: { type: 'ProcessingFailedError', message: 'Request processing failed' } } } : { json: { success: true } })],
+    ]);
+    // Only the waits between attempts are skipped: ffmpeg runs for real.
+    const real = globalThis.setTimeout;
+    const spy = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => real(fn, (ms ?? 0) >= 2000 && (ms ?? 0) <= 60_000 ? 0 : ms)) as typeof setTimeout);
+    try {
+      expect(await instagram.start(tokens, post({ file: { path: file, size: 1 } }))).toEqual({ status: 'processing', externalId: 'cont-1' });
+    } finally {
+      spy.mockRestore();
+    }
+    const [first, second, third] = calls.filter((c) => c.url.includes('rupload')).map((c) => Buffer.from(c.body as Uint8Array));
+    expect(second!.equals(first!)).toBe(true);
+    expect(third!.equals(first!)).toBe(false);
+    // The index comes before the pictures, so Meta can read it as it arrives.
+    expect(third!.indexOf('moov')).toBeLessThan(third!.indexOf('mdat'));
+  }, 30_000);
+
   it('publishes once the container is FINISHED and returns the permalink', async () => {
     let code = 'IN_PROGRESS';
     fakeFetch([

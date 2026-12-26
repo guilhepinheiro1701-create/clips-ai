@@ -57,6 +57,7 @@ fun SettingsScreen(overview: Overview) = Lit(Accent(210f)) {
                 PartRow(Icons.Bell, 28f, "Notificações do app", "O que avisar, como juntar, silêncio") { nav.navigate("notify-settings") }
                 PartRow(Icons.Overview, 190f, "Widgets", "${Face.entries.size + 1} cards para a tela inicial") { nav.navigate("widgets") }
                 PartRow(Icons.Clock, 225f, "Ao vivo e Now Bar", "Contagem e números na barra do celular") { nav.navigate("live-settings") }
+                PartRow(Icons.Wand, 150f, "Rotinas da Samsung", "O ClipForge no “Se” e no “Então” do app Rotinas") { nav.navigate("routines") }
                 PartRow(Icons.Moon, 300f, "Modo descanso", "Celular deitado passando os números") { nav.navigate("rest-settings") }
                 PartRow(Icons.Trophy, 85f, "Viewx", "Conta, intervalo e custos") { nav.openTab(Tab.Ranking) }
             }

@@ -177,6 +177,7 @@ fun LiveSettingsScreen() = Lit(Accent(225f)) {
             }
             Panel("Aparência") {
                 Toggle("Imagem", p.picture, "A capa do vídeo ou a Lumi ao lado do texto") { set(p.copy(picture = it)) }
+                Toggle("Animação", p.motion, "O número sobe e a barra enche quando a notificação muda, por um segundo e meio. Só com a tela ligada") { set(p.copy(motion = it)) }
                 Toggle("Esconder na tela bloqueada", p.private, "Mostra só que há uma notificação") { set(p.copy(private = it)) }
             }
         }
@@ -193,13 +194,20 @@ private fun NowBar(pulse: Pulse, art: Map<String, ImageBitmap>, prefs: LivePrefs
     AnimatedContent((tick / 4) % cards.size, Modifier.fillMaxWidth(), { (slideInVertically(tween(520, easing = Motion.Out)) { it / 2 } + fadeIn(tween(520))) togetherWith (slideOutVertically(tween(360)) { -it / 2 } + fadeOut(tween(360))) }, label = "bar") { i ->
         val card = cards.getOrNull(i) ?: return@AnimatedContent
         val left = card.until?.let { tick; Duration.between(Instant.now(), it) }
-        Row(Modifier.fillMaxWidth().clip(Shapes.Pill).background(Color(0xFF1B1B20)).padding(start = 12.dp, end = 20.dp, top = 10.dp, bottom = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-            Box(Modifier.size(46.dp).clip(Shapes.Pill).background(Color(card.color).copy(alpha = 0.22f)), Alignment.Center) {
-                val cover = card.cover?.let(art::get)
-                if (cover != null) androidx.compose.foundation.Image(cover, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) else Lumi(40.dp, mood = card.mood)
+        val grown = remember { Animatable(if (prefs.motion) 0f else 1f) }
+        LaunchedEffect(Unit) { grown.animateTo(1f, tween(1300, easing = Motion.Out)) }
+        Row(Modifier.fillMaxWidth().clip(Shapes.Pill).background(Color(0xFF17171C)).background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(Color(card.color).copy(alpha = 0.30f), Color.Transparent))).padding(start = 12.dp, end = 20.dp, top = 10.dp, bottom = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            val cover = card.cover?.let(art::get)
+            Box(Modifier.size(50.dp).drawBehind {
+                val line = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(Color(card.color).copy(alpha = 0.26f), size.width / 2 - 2.dp.toPx(), style = line)
+                val at = Offset(2.dp.toPx(), 2.dp.toPx())
+                drawArc(Color(card.color), -90f, 360f * (card.progress ?: 1000) / 1000f * grown.value, false, at, androidx.compose.ui.geometry.Size(size.width - at.x * 2, size.height - at.y * 2), style = line)
+            }.padding(5.5.dp).clip(Shapes.Pill).background(Color(card.color).copy(alpha = 0.30f)), Alignment.Center) {
+                if (cover != null) androidx.compose.foundation.Image(cover, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop) else Lumi(34.dp, mood = card.mood)
             }
             Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) {
-                Text(card.title, style = Type.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (grown.value < 1f) card.counting?.invoke(grown.value) ?: card.title else card.title, style = Type.Subhead, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(card.text, style = Type.Caption, color = Ink.Secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (card.progress != null) Spacer(Modifier.fillMaxWidth().padding(top = 3.dp).height(5.dp).drawBehind {
                     val parts = card.parts.ifEmpty { listOf(Mark(1000, card.color)) }
@@ -209,7 +217,7 @@ private fun NowBar(pulse: Pulse, art: Map<String, ImageBitmap>, prefs: LivePrefs
                         val long = size.width * m.at / whole
                         val end = x + long - if (n < parts.lastIndex) 5.dp.toPx() else 0f
                         drawLine(Color(m.color).copy(alpha = 0.28f), Offset(x + 2, center.y), Offset(end.coerceAtLeast(x + 2), center.y), size.height, StrokeCap.Round)
-                        val done = (size.width * card.progress / 1000f).coerceAtMost(end)
+                        val done = (size.width * card.progress / 1000f * grown.value).coerceAtMost(end)
                         if (done > x) drawLine(Color(m.color), Offset(x + 2, center.y), Offset(done.coerceAtLeast(x + 2), center.y), size.height, StrokeCap.Round)
                         x += long
                     }

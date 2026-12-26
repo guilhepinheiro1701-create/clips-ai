@@ -28,7 +28,7 @@ import {
   parseReturnUrl,
   saveConfig,
   startConnect,
-  fansOf, removeFan, switchFan, tryLike,
+  fansOf, removeFan, switchFan, tryLike, likeLatest, likeRound,
   tick,
 } from '@/social/service';
 import { inPortuguese } from '@/lib/errors-pt';
@@ -383,6 +383,30 @@ describe('liking our own posts', () => {
     const state = new URL((await startConnect(USER, 'youtube', undefined, true)).authorizeUrl).searchParams.get('state');
     stubFetch((url) => (url.includes('/token') ? { json: { access_token: 'a', expires_in: 86400 } } : { json: { items: [{ id: main.externalId, snippet: { title: 'A mesma' } }] } }));
     await expect(finishConnect(USER, `http://127.0.0.1/?code=c&state=${state}`)).rejects.toThrow(/account that posts/);
+  });
+
+  it('likes the newest posts with the accounts that are on, a pause between, and leaves the liked ones', async () => {
+    await setup();
+    const one = db.tables.socialPost![0]!;
+    db.tables.socialPost = [1, 2, 3].map((i) => ({ ...one, id: `n${i}`, externalId: `n${i}`, status: 'published', publishedAt: new Date(Date.now() - i * 3600_000), options: i === 1 ? { like: { tries: 1, at: '', done: true, error: null } } : {} }));
+    // Off everywhere: nothing to do, and nothing called.
+    const calls = stubFetch(() => ({}));
+    await setLike(USER, 'youtube', false);
+    expect(await likeLatest(USER, 10)).toMatchObject({ total: 0, before: 0, endedAt: expect.any(String) });
+    expect(calls).toHaveLength(0);
+    await setLike(USER, 'youtube', true);
+    vi.useFakeTimers();
+    try {
+      expect(await likeLatest(USER, 10)).toMatchObject({ total: 2, before: 1, endedAt: null });
+      expect((await likeLatest(USER, 10)).total).toBe(2);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(likeRound(USER)).toMatchObject({ done: 1, endedAt: null });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(likeRound(USER)).toMatchObject({ done: 2, failed: 0, endedAt: expect.any(String) });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(calls.filter((c) => c.includes('/rate')).map((c) => /id=(n\d)/.exec(c)![1])).toEqual(['n2', 'n3']);
   });
 
   it('tries a like on the newest post at once, through the Page post on Facebook', async () => {

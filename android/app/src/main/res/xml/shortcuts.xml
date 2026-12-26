@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a long press on the icon offers. The package has to be written out, so each build has its own copy. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="live_on" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/do_live_on" android:shortcutLongLabel="@string/do_live_on_long">
+        <intent android:action="app.clipforge.do.LIVE_ON" android:targetPackage="app.clipforge.android" android:targetClass="app.clipforge.android.live.ActionActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="live_off" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/do_live_off" android:shortcutLongLabel="@string/do_live_off_long">
+        <intent android:action="app.clipforge.do.LIVE_OFF" android:targetPackage="app.clipforge.android" android:targetClass="app.clipforge.android.live.ActionActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="metrics" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/do_metrics" android:shortcutLongLabel="@string/do_metrics_long">
+        <intent android:action="app.clipforge.do.METRICS" android:targetPackage="app.clipforge.android" android:targetClass="app.clipforge.android.live.ActionActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="rest" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/do_rest" android:shortcutLongLabel="@string/do_rest_long">
+        <intent android:action="app.clipforge.do.REST" android:targetPackage="app.clipforge.android" android:targetClass="app.clipforge.android.live.ActionActivity" />
+    </shortcut>
+</shortcuts>

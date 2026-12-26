@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The "If" of Samsung's Modes and Routines (live/Routines.kt). The names without android: are how Samsung's app reads them. -->
+<conditions>
+    <condition category="other_apps" description="@string/routine_day_views_about" icon="@drawable/routine_trend" label="@string/routine_day_views" tag="day_views">
+        <configuration targetUi="app.clipforge.android.routine.day_views">
+            <parameters>
+                <parameter key="amount" type="NUMBER" />
+                <parameter key="network" type="STRING" />
+            </parameters>
+        </configuration>
+    </condition>
+    <condition category="other_apps" description="@string/routine_week_views_about" icon="@drawable/routine_trend" label="@string/routine_week_views" tag="week_views">
+        <configuration targetUi="app.clipforge.android.routine.week_views">
+            <parameters>
+                <parameter key="amount" type="NUMBER" />
+                <parameter key="network" type="STRING" />
+            </parameters>
+        </configuration>
+    </condition>
+    <condition category="other_apps" description="@string/routine_video_views_about" icon="@drawable/routine_star" label="@string/routine_video_views" tag="video_views">
+        <configuration targetUi="app.clipforge.android.routine.video_views">
+            <parameters>
+                <parameter key="amount" type="NUMBER" />
+                <parameter key="network" type="STRING" />
+            </parameters>
+        </configuration>
+    </condition>
+    <condition category="other_apps" description="@string/routine_posted_about" icon="@drawable/routine_send" label="@string/routine_posted" tag="posted">
+        <configuration targetUi="app.clipforge.android.routine.posted">
+            <parameters>
+                <parameter key="amount" type="NUMBER" />
+                <parameter key="network" type="STRING" />
+            </parameters>
+        </configuration>
+    </condition>
+    <condition category="other_apps" description="@string/routine_failed_about" icon="@drawable/routine_alert" label="@string/routine_failed" tag="failed">
+        <configuration targetUi="app.clipforge.android.routine.failed">
+            <parameters>
+                <parameter key="amount" type="NUMBER" />
+                <parameter key="network" type="STRING" />
+            </parameters>
+        </configuration>
+    </condition>
+    <condition category="other_apps" description="@string/routine_before_post_about" icon="@drawable/routine_clock" label="@string/routine_before_post" tag="before_post">
+        <configuration targetUi="app.clipforge.android.routine.before_post">
+            <parameters>
+                <parameter key="amount" type="NUMBER" />
+                <parameter key="network" type="STRING" />
+            </parameters>
+        </configuration>
+    </condition>
+    <condition category="other_apps" description="@string/routine_review_about" icon="@drawable/routine_review" label="@string/routine_review" tag="review">
+        <configuration targetUi="app.clipforge.android.routine.review">
+            <parameters>
+                <parameter key="amount" type="NUMBER" />
+                <parameter key="network" type="STRING" />
+            </parameters>
+        </configuration>
+    </condition>
+    <condition category="other_apps" description="@string/routine_place_about" icon="@drawable/routine_trophy" label="@string/routine_place" tag="place">
+        <configuration targetUi="app.clipforge.android.routine.place">
+            <parameters>
+                <parameter key="amount" type="NUMBER" />
+                <parameter key="network" type="STRING" />
+            </parameters>
+        </configuration>
+    </condition>
+</conditions>

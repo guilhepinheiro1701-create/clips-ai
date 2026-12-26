@@ -928,6 +928,68 @@ export async function tryLike(userId: string, platform: Platform, fanId?: string
   return { done, error: inPortuguese(error), title: post.title || post.caption.slice(0, 80), url: post.url };
 }
 
+/** A round over the newest posts: how far it is, and what went wrong with whom. */
+export interface LikeRound { startedAt: string; endedAt: string | null; total: number; done: number; failed: number; /** Liked already before the round. */ before: number; problems: Array<{ platform: Platform; account: string; error: string }> }
+const rounds = ((globalThis as unknown as { __likeRounds?: Map<string, LikeRound> }).__likeRounds ??= new Map<string, LikeRound>());
+export const likeRound = (userId: string) => rounds.get(userId) ?? null;
+
+/** Seconds between two likes on one network: a burst would run into the networks' limits. */
+const LIKE_GAP = [8, 25] as const;
+/** After this many refusals in a row an account rests: the next would be refused too. */
+const LIKE_GIVE_UP = 2;
+
+/**
+ * Like the newest posts of each network with every account that is switched
+ * on, those already liked left alone. It answers at once and works in the
+ * background, one like at a time on each network; one round at a time.
+ */
+export async function likeLatest(userId: string, count = 10): Promise<LikeRound> {
+  const now = rounds.get(userId);
+  if (now && !now.endedAt) return now;
+  const round: LikeRound = { startedAt: new Date().toISOString(), endedAt: null, total: 0, done: 0, failed: 0, before: 0, problems: [] };
+  // Taken before the first await, so a second press finds it.
+  rounds.set(userId, round);
+  try {
+    const [on, fans] = await Promise.all([likeSettings(userId), readFans(FAN)]);
+    const networks = await Promise.all((Object.keys(LIKE_SCOPES) as Platform[]).map(async (platform) => {
+      const who: Array<Fan | null> = [...(on[platform] ? [null] : []), ...fans.filter((f) => f.userId === userId && f.platform === platform && f.on)];
+      if (!who.length) return { platform, work: [] };
+      const posts = await prisma.socialPost.findMany({
+        where: { userId, platform, status: 'published', externalId: { not: null }, accountId: { not: null }, publishedAt: { lte: new Date(Date.now() - LIKE_AFTER_MS) } },
+        orderBy: { publishedAt: 'desc' }, take: count, include: { account: true },
+      });
+      const all = posts.flatMap((post) => (post.account ? who.map((fan) => ({ post, account: post.account!, fan })) : []));
+      const work = all.filter(({ post, fan }) => !likeRecord(post.options, fan?.externalId)?.done);
+      round.before += all.length - work.length;
+      round.total += work.length;
+      return { platform, work };
+    }));
+    if (!networks.some((n) => n.work.length)) {
+      round.endedAt = new Date().toISOString();
+      return round;
+    }
+    void Promise.all(networks.map(async ({ platform, work }) => {
+      const refused = new Map<string, number>();
+      let first = true;
+      for (const { post, account, fan } of work) {
+        const who = (fan ?? account).externalId;
+        if ((refused.get(who) ?? 0) >= LIKE_GIVE_UP) { round.failed++; continue; }
+        if (!first) await new Promise((r) => setTimeout(r, (LIKE_GAP[0] + Math.random() * (LIKE_GAP[1] - LIKE_GAP[0])) * 1000));
+        first = false;
+        const { done, error } = await likePost(platform, post, account, fan);
+        if (done) { round.done++; refused.delete(who); continue; }
+        round.failed++;
+        refused.set(who, (refused.get(who) ?? 0) + 1);
+        if (!round.problems.some((p) => p.platform === platform && p.account === (fan ?? account).name)) round.problems.push({ platform, account: (fan ?? account).name, error: inPortuguese(error) ?? '' });
+      }
+    })).catch((err: Error) => console.warn('[social] like round failed:', err.message)).finally(() => { round.endedAt = new Date().toISOString(); });
+    return round;
+  } catch (err) {
+    rounds.delete(userId);
+    throw err;
+  }
+}
+
 /** Run due posts (one at a time: uploads are big) and follow processing ones. */
 export function tick(): Promise<void> {
   locks.__socialTick ??= (async () => {

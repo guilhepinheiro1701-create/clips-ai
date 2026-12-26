@@ -355,6 +355,8 @@
   .canvas :nth-child(5) { --n: 4; }
   .canvas :nth-child(6) { --n: 5; }
   .canvas :nth-child(n + 7) { --n: 6; }
+  .live-dot { animation: live-dot 420ms ease-out both; }
+  .live-ring { animation: live-ring 800ms ease-out both; }
   .canvas[data-in] .grow-x { transform-origin: left; animation: grow-x 780ms 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
   .canvas[data-in] .grow-mid { animation: grow-x 700ms 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
   .canvas[data-in] .grow-y { transform-origin: bottom; animation: grow-y 700ms calc(180ms + 50ms * var(--n, 0)) cubic-bezier(0.2, 0.8, 0.2, 1) both; }
@@ -397,6 +399,8 @@
   }
 }
 
+@keyframes live-dot { from { opacity: 0.25; } }
+@keyframes live-ring { from { opacity: 0.55; } to { opacity: 0; transform: scale(2.6); } }
 @keyframes word-in { from { opacity: 0; filter: blur(3px); } }
 @keyframes shine { to { background-position: -60% 0; } }
 @keyframes canvas-in { from { opacity: 0; transform: translateY(18px) scale(0.975); } to { opacity: 1; } }

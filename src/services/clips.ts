@@ -1,6 +1,7 @@
 /**
  * Clip read models.
  */
+import { plainWords } from '@/lib/clean-text';
 import type { EditorState } from '@/lib/editor-state';
 import 'server-only';
 import { Prisma } from '@prisma/client';
@@ -70,9 +71,9 @@ export function toClipDto(row: ClipRow) {
     start: row.start,
     end: row.end,
     durationSec: Math.max(0, row.end - row.start),
-    title: row.title,
-    description: row.description,
-    hook: row.hook,
+    title: plainWords(row.title, 'title'),
+    description: plainWords(row.description, 'description'),
+    hook: plainWords(row.hook),
     reason: row.reason,
     momentKind: row.momentKind,
     transcript: row.transcript,

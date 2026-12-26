@@ -556,6 +556,12 @@ export const TOOLS: Tool[] = [
     run: async (a) => noGuides(await call('POST', '/api/social/likes', { platform: a.platform, fan: a.other_account || undefined })),
   },
   {
+    name: 'like_latest_posts',
+    description: "Like the owner's newest posts on YouTube, Instagram and Facebook with every account that is switched on, a random pause between likes. Works in the background: get_self_likes shows the round's progress. Only when the owner asked for it.",
+    inputSchema: obj({ count: { type: 'number', description: 'How many of the newest posts on each network, 1 to 20, default 10.' } }),
+    run: (a) => call('POST', '/api/social/likes', { latest: a.count || 10 }),
+  },
+  {
     name: 'set_posting_mode',
     description:
       'Change the posting mode. It starts posting to the owner\'s real accounts by itself, so call it only when the owner explicitly asked for this mode. Changing anything plans the queue made by the mode again.',

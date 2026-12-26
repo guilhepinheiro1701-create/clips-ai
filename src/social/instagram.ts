@@ -44,6 +44,28 @@ async function longLived(cfg: { clientId: string; clientSecret: string }, token:
   return toTokens(data);
 }
 
+/** The video again in the most ordinary shape Reels take: H.264 at 30 fps and a modest bitrate, AAC at 48 kHz, the index first. */
+export const PLAIN = [
+  '-map', '0:v:0', '-map', '0:a:0?', '-map_metadata', '-1',
+  '-vf', "scale='min(1080,iw)':-2,fps=30,format=yuv420p", '-c:v', 'libx264', '-profile:v', 'high', '-level', '4.1', '-preset', 'veryfast',
+  '-crf', '21', '-maxrate', '8M', '-bufsize', '16M', '-g', '60', '-sc_threshold', '0', '-bf', '2', '-flags', '+cgop',
+  '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2', '-movflags', '+faststart',
+];
+
+async function plainCopy(file: string): Promise<Buffer> {
+  const [{ mkdtemp, readFile, rm }, { tmpdir }, { join }, { runFfmpeg }] = await Promise.all([
+    import('node:fs/promises'), import('node:os'), import('node:path'), import('@/video/ffmpeg'),
+  ]);
+  const dir = await mkdtemp(join(tmpdir(), 'clipforge-ig-'));
+  try {
+    const out = join(dir, 'plain.mp4');
+    await runFfmpeg(['-i', file, ...PLAIN, out]);
+    return await readFile(out);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 export const instagram: Connector = {
   platform: 'instagram',
   label: 'Instagram Reels',
@@ -93,7 +115,8 @@ export const instagram: Connector = {
     if (post.durationSec < 3) throw new Error('Instagram Reels must be at least 3 seconds long.');
     if (post.durationSec > 15 * 60) throw new Error('Instagram Reels can be at most 15 minutes long.');
     const { readFile } = await import('node:fs/promises');
-    const body = await readFile(post.file.path);
+    let body = await readFile(post.file.path);
+    let plain = false;
     for (let attempt = 1; ; attempt++) {
       try {
         // A new container each time: one whose upload failed takes no more bytes
@@ -109,12 +132,18 @@ export const instagram: Connector = {
         });
         await request(`${RUPLOAD}/${data.id}`, {
           method: 'POST',
-          headers: { authorization: `OAuth ${tokens.accessToken}`, offset: '0', file_size: String(post.file.size) },
+          headers: { authorization: `OAuth ${tokens.accessToken}`, offset: '0', file_size: String(body.length) },
           body,
         });
         return { status: 'processing', externalId: data.id };
       } catch (err) {
         if (attempt >= UPLOAD_ATTEMPTS || (err instanceof PlatformError && err.authFailed)) throw err;
+        // Refused twice, the file is what Meta does not like: a few clips failed on every
+        // day they were tried, while others went up in between. The rest get a plain copy.
+        if (attempt >= 2 && !plain) {
+          plain = true;
+          body = (await plainCopy(post.file.path).catch(() => null)) ?? body;
+        }
         await new Promise((r) => setTimeout(r, RETRY_MS * attempt));
       }
     }

@@ -201,6 +201,8 @@ export async function rivalReport(userId: string, days = 30): Promise<RivalRepor
   const videos = lists.flatMap(({ list }) => list.filter(within(days))).sort(byOutlier);
   const used = new Set(own.titles.flatMap(terms));
   const has = (p: string) => accounts.some((a) => a.platform === p);
+  // Meta's answer to an app without the permission: (#10).
+  const refused = rows.some((r) => r.platform === 'instagram' && /#10\)|instagram_manage_insights/.test(r.error ?? ''));
   return {
     days,
     rivals: lists.map(({ r, list }) => card(r, days, list)).sort((a, b) => (b.usualViews ?? -1) - (a.usualViews ?? -1)),
@@ -210,7 +212,7 @@ export async function rivalReport(userId: string, days = 30): Promise<RivalRepor
     mine: own.mine,
     networks: [
       { platform: 'youtube', ready: has('youtube'), why: has('youtube') ? null : 'Conecte a sua conta do YouTube em Ajustes.' },
-      { platform: 'instagram', ready: has('instagram'), why: has('instagram') ? 'Só contas Comercial ou Criador aparecem, e o app da Meta precisa da permissão instagram_manage_insights (Liberar métricas).' : 'Conecte a sua conta do Instagram em Ajustes.' },
+      { platform: 'instagram', ready: has('instagram') && !refused, why: refused ? 'A Meta recusou a leitura: falta a permissão instagram_manage_insights. Abra Ajustes › Redes sociais › Liberar métricas.' : has('instagram') ? 'Só contas Comercial ou Criador aparecem, e o app da Meta precisa da permissão instagram_manage_insights (Liberar métricas).' : 'Conecte a sua conta do Instagram em Ajustes.' },
       { platform: 'tiktok', ready: true, why: 'Sem API para isso: ClipForge lê a página pública, e o TikTok pode recusar.' },
     ],
     lastReadAt: rows.map((r) => r.readAt?.toISOString()).filter((x): x is string => Boolean(x)).sort().at(-1) ?? null,
