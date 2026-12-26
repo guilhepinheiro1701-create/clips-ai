@@ -22,6 +22,7 @@ import { PLATFORMS, type Platform } from './types';
 import { lightCopyOf } from '@/services/review-copy';
 import { TIKTOK_PUBLIC } from '@/lib/autopost';
 import { winningPost } from '@/lib/post-style';
+import { cleanPoll } from '@/lib/poll';
 
 export interface PlatformText {
   title: string;
@@ -31,6 +32,8 @@ export interface PlatformText {
   privacy?: string | null;
   /** YouTube category id. */
   categoryId?: string;
+  /** Two to four options; the caption is the question (lib/poll.ts). */
+  poll?: string[];
 }
 export type ReviewTexts = Partial<Record<Platform, PlatformText>>;
 
@@ -74,6 +77,7 @@ function cleanText(t: Partial<PlatformText> | undefined): PlatformText | undefin
     hashtags: (Array.isArray(t.hashtags) ? t.hashtags : []).map((h) => String(h).trim().replace(/^#+/, '')).filter(Boolean).slice(0, 30),
     ...(t.privacy ? { privacy: String(t.privacy) } : {}),
     ...(t.categoryId ? { categoryId: String(t.categoryId) } : {}),
+    ...(t.poll ? { poll: cleanPoll(t.poll) } : {}),
   };
 }
 
@@ -82,7 +86,8 @@ function mergeTexts(old: ReviewTexts | null, change: ReviewTexts | undefined): R
   const out: ReviewTexts = { ...(old ?? {}) };
   for (const p of PLATFORMS) {
     const t = cleanText(change?.[p]);
-    if (t) out[p] = t;
+    // A screen that knows no polls sends none: the one there stays. An empty list takes it off.
+    if (t) out[p] = { ...(old?.[p]?.poll ? { poll: old[p].poll } : {}), ...t };
   }
   return out;
 }
@@ -295,7 +300,7 @@ export async function postFromReview(userId: string, id: string, input: { platfo
       accountId: account.id,
       ...(t ? { title: t.title || row.clip.title, caption: t.caption, hashtags: t.hashtags } : winningPost(p, { title: row.clip.title, caption: row.clip.description ?? '', hashtags: row.clip.hashtags }, campaignOf(row.clip.project.name))),
       privacy: p === 'instagram' || p === 'facebook' ? null : (t?.privacy ?? (p === 'youtube' ? 'public' : TIKTOK_PUBLIC)),
-      options: p === 'youtube' && t?.categoryId ? { categoryId: t.categoryId } : {},
+      options: { ...(p === 'youtube' && t?.categoryId ? { categoryId: t.categoryId } : {}), ...(t?.poll?.length ? { poll: t.poll } : {}) },
     };
   });
   const created = await createPosts(userId, { clipId: row.clipId, targets, scheduleAt: input.scheduleAt ?? null });

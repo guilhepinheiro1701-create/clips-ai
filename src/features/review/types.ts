@@ -15,6 +15,8 @@ export interface PlatformText {
   hashtags: string[];
   privacy?: string | null;
   categoryId?: string;
+  /** Two to four options; the caption is the question. */
+  poll?: string[];
 }
 
 export interface PostView {

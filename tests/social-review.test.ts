@@ -60,6 +60,15 @@ describe('review queue', () => {
     expect(again.texts.youtube?.title).toBe('Owner title');
   });
 
+  it('keeps a poll when a screen that knows none saves, takes it off when asked, and posts with it', async () => {
+    const words = { title: '', caption: 'Quem foi maior?', hashtags: [] };
+    const item = await submitForReview(USER, { clipId: 'clip-1', texts: { instagram: { ...words, poll: ['Salah', "Eto'o"] } } });
+    expect((await updateReview(USER, item.id, { texts: { instagram: words } })).texts.instagram?.poll).toEqual(['Salah', "Eto'o"]);
+    await postFromReview(USER, item.id, { platforms: ['instagram'] });
+    expect(db.tables.socialPost![0]!.options).toMatchObject({ poll: ['Salah', "Eto'o"] });
+    expect((await updateReview(USER, item.id, { texts: { instagram: { ...words, poll: [] } } })).texts.instagram?.poll).toEqual([]);
+  });
+
   it('goes to Claude with notes and comes back when they are resolved', async () => {
     const item = await submitForReview(USER, { clipId: 'clip-1' });
     await expect(requestFix(USER, item.id)).rejects.toThrow(/Add a note/);

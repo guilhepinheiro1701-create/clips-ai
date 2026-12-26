@@ -15,6 +15,7 @@
  * or to failed / cancelled. The ticker started from instrumentation.ts runs
  * due posts and follows the ones a platform is still processing.
  */
+import { cleanPoll, withPollLine } from '@/lib/poll';
 import { inPortuguese } from '@/lib/errors-pt';
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
@@ -538,6 +539,9 @@ export function postDto(p: PostRow) {
     caption: p.caption,
     hashtags: p.hashtags,
     privacy: p.privacy,
+    poll: cleanPoll(optionsOf(p).poll),
+    /** Instagram only, once out: whether the poll is really on the post. */
+    pollLive: (optionsOf(p).pollLive as boolean | undefined) ?? null,
     status: p.status,
     scheduledAt: p.scheduledAt,
     startedAt: p.startedAt,
@@ -571,7 +575,7 @@ export async function copyScheduled(
   const sources = await prisma.socialPost.findMany({
     where: { userId, platform: input.from, clipId: { not: null }, status: { in: input.includePublished ? ['scheduled', 'published'] : ['scheduled'] } },
     orderBy: { scheduledAt: 'asc' },
-    select: { clipId: true, title: true, caption: true, hashtags: true, privacy: true, scheduledAt: true, clip: { select: { title: true } } },
+    select: { clipId: true, title: true, caption: true, hashtags: true, privacy: true, options: true, scheduledAt: true, clip: { select: { title: true } } },
   });
   const taken = new Set(
     (await prisma.socialPost.findMany({ where: { userId, platform: input.to, status: { in: ACTIVE }, clipId: { not: null } }, select: { clipId: true } })).map(
@@ -599,7 +603,7 @@ export async function copyScheduled(
       }
       const [post] = await createPosts(userId, {
         clipId,
-        targets: [{ accountId: account.id, title: src.title || title, caption: src.caption, hashtags: src.hashtags, privacy: copiedPrivacy(input.to, src.privacy), options: {} }],
+        targets: [{ accountId: account.id, title: src.title || title, caption: src.caption, hashtags: src.hashtags, privacy: copiedPrivacy(input.to, src.privacy), options: optionsOf(src).poll ? { poll: optionsOf(src).poll } : {} }],
         scheduleAt: at,
       });
       queued.push({ clipId, title, scheduledAt: at.toISOString(), postId: post?.id });
@@ -633,7 +637,7 @@ export async function countPosts(userId: string): Promise<Record<string, number>
  * One the posting mode queued becomes the owner's own, so a later change of
  * mode does not take it back.
  */
-export async function editPost(userId: string, id: string, change: { title?: string; caption?: string; hashtags?: string[]; at?: Date }) {
+export async function editPost(userId: string, id: string, change: { title?: string; caption?: string; hashtags?: string[]; poll?: string[]; at?: Date }) {
   const post = await prisma.socialPost.findFirst({ where: { id, userId } });
   if (!post) throw errors.notFound('Post');
   if (change.at && change.at.getTime() < Date.now()) throw errors.validation('That time has already passed.');
@@ -646,7 +650,7 @@ export async function editPost(userId: string, id: string, change: { title?: str
       ...(caption !== undefined ? { caption } : {}),
       ...(change.hashtags ? { hashtags: change.hashtags } : {}),
       ...(change.at ? { scheduledAt: change.at, error: null } : {}),
-      options: { ...optionsOf(post), auto: undefined, ...(change.at ? { heldSince: undefined } : {}) } as object,
+      options: { ...optionsOf(post), auto: undefined, ...(change.poll ? { poll: change.poll.length ? cleanPoll(change.poll) : undefined } : {}), ...(change.at ? { heldSince: undefined } : {}) } as object,
     },
   });
   if (!count) throw errors.conflict('Only a post that has not started can be changed.');
@@ -804,7 +808,7 @@ export async function runPost(id: string): Promise<void> {
       const size = (await stat(local.path)).size;
       const step = await CONNECTORS[post.platform].start(tokens, {
         title: post.title,
-        caption: post.caption,
+        caption: post.platform === 'tiktok' || post.platform === 'facebook' ? withPollLine(post.caption || post.title, cleanPoll(options.poll)) : post.caption,
         hashtags: post.hashtags,
         privacy: post.privacy,
         options,
@@ -846,12 +850,16 @@ export async function checkPost(id: string): Promise<void> {
       externalId: post.externalId,
       accountExternalId: post.account.externalId,
       accountHandle: post.account.handle,
+      poll: cleanPoll(optionsOf(post).poll).length > 0,
     });
     if (step.status === 'published') {
       await announce(
         await prisma.socialPost.update({
           where: { id },
-          data: { status: 'published', externalId: step.externalId, url: step.url, publishedAt: new Date(), error: null },
+          data: {
+            status: 'published', externalId: step.externalId, url: step.url, publishedAt: new Date(), error: null,
+            ...(step.pollLive === undefined ? {} : { options: { ...optionsOf(post), pollLive: step.pollLive } as object }),
+          },
         }),
       );
     } else if (late) {

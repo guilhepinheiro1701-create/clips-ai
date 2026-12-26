@@ -303,6 +303,34 @@ describe('Instagram', () => {
     expect(third!.indexOf('moov')).toBeLessThan(third!.indexOf('mdat'));
   }, 30_000);
 
+  it('puts the poll on the container, and posts without it when Meta refuses it', async () => {
+    let refuse = false;
+    const calls = fakeFetch([
+      [/v25\.0\/acct-1\/media$/, () => (refuse ? { status: 400, json: { error: { message: 'Invalid parameter', code: 100, error_subcode: 2207103 } } } : { json: { id: 'cont-poll' } })],
+      [/v21\.0\/acct-1\/media$/, () => ({ json: { id: 'cont-plain' } })],
+      [/rupload\.facebook\.com/, () => ({ json: { success: true } })],
+    ]);
+    const asked = post({ options: { poll: ['Salah', "Eto'o"] } });
+    expect(await instagram.start(tokens, asked)).toEqual({ status: 'processing', externalId: 'cont-poll' });
+    expect(new URLSearchParams(String(calls[0]!.body)).get('poll_attachment')).toBe(`{"option_a":"Salah","option_b":"Eto'o"}`);
+    refuse = true;
+    expect(await instagram.start(tokens, asked)).toEqual({ status: 'processing', externalId: 'cont-plain' });
+  });
+
+  it('says whether the poll is on the Reel once it is out', async () => {
+    let poll: unknown = { option_a: 'Salah', option_b: "Eto'o" };
+    fakeFetch([
+      [/cont-9\?fields=status_code/, () => ({ json: { status_code: 'FINISHED' } })],
+      [/media_publish/, () => ({ json: { id: 'media-5' } })],
+      [/media-5\?fields=permalink/, () => ({ json: { permalink: 'p' } })],
+      [/media-5\/poll_attachment/, () => ({ json: poll as object })],
+    ]);
+    const a = { externalId: 'cont-9', accountExternalId: 'acct-1', accountHandle: null, poll: true };
+    expect(await instagram.check(tokens, a)).toMatchObject({ status: 'published', pollLive: true });
+    poll = { data: null };
+    expect(await instagram.check(tokens, a)).toMatchObject({ status: 'published', pollLive: false });
+  });
+
   it('publishes once the container is FINISHED and returns the permalink', async () => {
     let code = 'IN_PROGRESS';
     fakeFetch([

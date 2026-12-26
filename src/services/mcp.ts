@@ -125,6 +125,9 @@ ${CHAMPION_EDIT}`;
 
 // --- Tools -----------------------------------------------------------------
 
+const POLL_HELP =
+  'poll: 2 to 4 options of at most 25 characters, about what the clip shows. The caption is the question, so it must ask one a stranger can answer after watching. Instagram puts a real poll on the Reel (it cannot be changed once out); TikTok and Facebook have none for apps, so ClipForge writes "Comenta aí: A ou B?" in the caption. An empty list takes it off.';
+
 const EMPHASIS_SCHEMA = {
   type: 'array',
   items: { type: 'string' },
@@ -447,7 +450,7 @@ export const TOOLS: Tool[] = [
         texts: {
           type: 'object',
           description:
-            'Write them as the top posts do (get_editing_guide, "Post text"): a friend\'s voice, one short line, 2 to 5 hashtags about the people and the subject; the campaign\'s tag goes first and into the YouTube title by itself. Per platform: { "youtube": { "title", "caption", "hashtags": [], "privacy": "public", "categoryId": "20" }, "tiktok": { "title", "caption", "hashtags": [] }, "instagram": { "caption", "hashtags": [] }, "facebook": { "caption", "hashtags": [] } }. Facebook Reels: 3 to 90 seconds, posted to the owner\'s Facebook Page. TikTok goes to everyone; never ask the owner who may see it.',
+            'Write them as the top posts do (get_editing_guide, "Post text"): a friend\'s voice, one short line, 2 to 5 hashtags about the people and the subject; the campaign\'s tag goes first and into the YouTube title by itself. Per platform: { "youtube": { "title", "caption", "hashtags": [], "privacy": "public", "categoryId": "20" }, "tiktok": { "title", "caption", "hashtags": [] }, "instagram": { "caption", "hashtags": [] }, "facebook": { "caption", "hashtags": [] } }. Facebook Reels: 3 to 90 seconds, posted to the owner\'s Facebook Page. TikTok goes to everyone; never ask the owner who may see it. Any network but YouTube also takes "poll". ' + POLL_HELP,
         },
         message: str('Optional note to the owner about the clip or the fix you made.'),
       },
@@ -838,6 +841,7 @@ export const TOOLS: Tool[] = [
     inputSchema: obj({
       post_id: str('Post id, from list_posts with status "scheduled".'), title: str('New title.'), caption: str('New caption, whole. A music credit it needs is kept by itself.'),
       hashtags: { type: 'array', items: { type: 'string' }, description: 'New hashtags, all of them, without #.' },
+      poll: { type: 'array', items: { type: 'string' }, description: POLL_HELP },
       schedule_at: str('New ISO 8601 time with offset, e.g. 2026-12-09T18:00:00-03:00.'),
     }, ['post_id']),
     run: async (a) => {
@@ -846,9 +850,10 @@ export const TOOLS: Tool[] = [
         ...(a.title !== undefined ? { title: String(a.title) } : {}),
         ...(a.caption !== undefined ? { caption: String(a.caption) } : {}),
         ...(Array.isArray(a.hashtags) ? { hashtags: a.hashtags.map((h) => String(h).replace(/^#+/, '')) } : {}),
+        ...(Array.isArray(a.poll) ? { poll: a.poll.map(String) } : {}),
         ...(a.schedule_at ? { scheduleAt: String(a.schedule_at) } : {}),
       });
-      return { post_id: post.id, platform: post.platform, status: post.status, title: post.title, caption: post.caption, hashtags: post.hashtags, scheduled_at: post.scheduledAt };
+      return { post_id: post.id, platform: post.platform, status: post.status, title: post.title, caption: post.caption, hashtags: post.hashtags, poll: post.poll, scheduled_at: post.scheduledAt };
     },
   },
   {
@@ -875,6 +880,7 @@ export const TOOLS: Tool[] = [
         .map((p) => ({
           post_id: p.id, clip_id: p.clipId, clip_title: p.clipTitle, platform: p.platform, status: p.status, title: p.title, caption: p.caption, hashtags: p.hashtags,
           scheduled_at: p.scheduledAt, published_at: p.publishedAt, url: p.url, views: p.views ?? null, error: p.error,
+          ...((p.poll as string[] | undefined)?.length ? { poll: p.poll, poll_live: p.pollLive } : {}),
         }));
     },
   },

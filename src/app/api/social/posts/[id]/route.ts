@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { errors } from '@/lib/errors';
 import { json, parseBody, route } from '@/lib/api';
+import { pollSchema } from '@/app/api/review/schema';
 import { changePost, editPost, listPosts } from '@/social/service';
 
 export const runtime = 'nodejs';
@@ -18,7 +19,7 @@ export const PATCH = route<{ id: string }>(async ({ req, user, params }) => {
     z.object({
       action: z.enum(['cancel', 'retry', 'edit']), scheduleAt: z.string().datetime({ offset: true }).optional(),
       // For edit; what is left out stays as it is.
-      title: z.string().max(300).optional(), caption: z.string().max(5000).optional(), hashtags: z.array(z.string().trim().min(1).max(100)).max(30).optional(),
+      title: z.string().max(300).optional(), caption: z.string().max(5000).optional(), hashtags: z.array(z.string().trim().min(1).max(100)).max(30).optional(), poll: pollSchema.optional(),
     }),
   );
   const at = scheduleAt ? new Date(scheduleAt) : null;

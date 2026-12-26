@@ -33,6 +33,7 @@ import { count, kindLabel } from '@/lib/words';
 import { carry, checks, ComposeTextarea, HandleDirectory, HashtagInput, limitOf, PostPreview, finalText, type Draft, type HandleRow } from './compose';
 import { QuickResponses } from './quick-responses';
 import { labelSuggestions } from './quick-text';
+import { PollFields, pollToSave } from './poll-fields';
 import { LABEL, PLATFORMS, SHORT_LABEL, STATUS_LABEL, STATUS_TONE, clock, isLive, openNotesOf, type Platform, type PlatformText, type ReviewItem } from './types';
 import { TIKTOK_PUBLIC } from '@/lib/autopost';
 
@@ -148,7 +149,7 @@ export function Detail({
     Object.fromEntries(
       PLATFORMS.map((p) => {
         const d = drafts[p];
-        return [p, { title: d.title, caption: d.caption, hashtags: parseTags(d.tags), privacy: d.privacy || null, ...(d.categoryId ? { categoryId: d.categoryId } : {}) }];
+        return [p, { title: d.title, caption: d.caption, hashtags: parseTags(d.tags), privacy: d.privacy || null, ...(d.categoryId ? { categoryId: d.categoryId } : {}), ...(d.poll ? { poll: pollToSave(d.poll) } : {}) }];
       }),
     );
 
@@ -467,6 +468,7 @@ export function Detail({
             <ComposeTextarea key={tab} id="rv-caption" platform={tab} value={d.caption} onChange={(v) => edit(tab, { caption: v })} />
           </Labelled>
           <Labelled label="Hashtags" htmlFor="rv-tags"><HashtagInput key={tab} id="rv-tags" platform={tab} value={parseTags(d.tags)} onChange={(v) => edit(tab, { tags: tagsText(v) })} /></Labelled>
+          {tab !== 'youtube' && <PollFields key={`poll-${tab}`} platform={tab} value={d.poll ?? []} onChange={(poll) => edit(tab, { poll })} />}
           {suggestions.length > 0 && (
             <div className="flex flex-wrap gap-2">{suggestions.map((s) => <Chip key={s.id} title={s.hint} onClick={() => applySuggestion(s)}><Plus /> {s.label}</Chip>)}</div>
           )}

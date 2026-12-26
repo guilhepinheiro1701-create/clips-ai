@@ -14,12 +14,15 @@
  *   they have less than a week left. No refresh token exists.
  * - Publishing is two steps: the container is processed, then published.
  */
+import { cleanPoll, pollAttachment } from '@/lib/poll';
 import { PlatformError, request } from './http';
 import type { Connector, Tokens } from './types';
 import { ALREADY_HERE, captionWithTags } from './types';
 
 const VERSION = 'v21.0';
 const GRAPH = `https://graph.facebook.com/${VERSION}`;
+/** Polls are newer than the version the rest was written against. */
+const POLL_GRAPH = 'https://graph.facebook.com/v25.0';
 const DIALOG = `https://www.facebook.com/${VERSION}/dialog/oauth`;
 const RUPLOAD = `https://rupload.facebook.com/ig-api-upload/${VERSION}`;
 const UPLOAD_ATTEMPTS = 4;
@@ -121,15 +124,24 @@ export const instagram: Connector = {
       try {
         // A new container each time: one whose upload failed takes no more bytes
         // ("The ig container is not in the status to upload a video").
-        const { data } = await request<{ id: string }>(`${GRAPH}/${post.accountExternalId}/media`, {
-          form: {
-            media_type: 'REELS',
-            upload_type: 'resumable',
-            caption: captionWithTags(post.caption || post.title, post.hashtags).slice(0, 2200),
-            share_to_feed: String(post.options.shareToFeed !== false),
-            access_token: tokens.accessToken,
-          },
-        });
+        const form = {
+          media_type: 'REELS',
+          upload_type: 'resumable',
+          caption: captionWithTags(post.caption || post.title, post.hashtags).slice(0, 2200),
+          share_to_feed: String(post.options.shareToFeed !== false),
+          access_token: tokens.accessToken,
+        };
+        const container = (base: string, more: Record<string, string> = {}) =>
+          request<{ id: string }>(`${base}/${post.accountExternalId}/media`, { form: { ...form, ...more } });
+        const poll = cleanPoll(post.options.poll);
+        // A poll Meta refuses costs the poll, never the post.
+        const { data } = poll.length
+          ? await container(POLL_GRAPH, { poll_attachment: pollAttachment(poll) }).catch((err) => {
+              if (err instanceof PlatformError && err.authFailed) throw err;
+              console.warn('[instagram] posting without the poll:', (err as Error).message);
+              return container(GRAPH);
+            })
+          : await container(GRAPH);
         await request(`${RUPLOAD}/${data.id}`, {
           method: 'POST',
           headers: { authorization: `OAuth ${tokens.accessToken}`, offset: '0', file_size: String(body.length) },
@@ -172,7 +184,11 @@ export const instagram: Connector = {
     const { data: media } = await request<{ permalink?: string }>(`${GRAPH}/${published.id}?fields=permalink&access_token=${token}`).catch(
       () => ({ data: {} as { permalink?: string } }),
     );
-    return { status: 'published', externalId: published.id, url: media.permalink ?? null };
+    // A Reel can go out while its poll fails to attach, so look. No answer means not known.
+    const pollLive = post.poll
+      ? await request<Record<string, unknown> | null>(`${POLL_GRAPH}/${published.id}/poll_attachment?access_token=${token}`).then(({ data }) => JSON.stringify(data ?? '').includes('option'), () => undefined)
+      : undefined;
+    return { status: 'published', externalId: published.id, url: media.permalink ?? null, ...(pollLive === undefined ? {} : { pollLive }) };
   },
 };
 

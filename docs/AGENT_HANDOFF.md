@@ -1383,3 +1383,22 @@ measurements; this is what an agent needs on top of it.
       `reframe_clip` mode auto before rendering one again.
     - `shots` are clip seconds: a clip with a pause or stretch cut out is longer
       in clip seconds than in `view_clip`. Use `clip_time: true` to read them.
+
+53. Polls and more rivals (1.32.0; the app stays at 1.23.0).
+    - `poll` (2 to 4 options, 25 characters each) lives in the review texts per
+      network and in `SocialPost.options.poll`; no schema change. Rules in
+      `src/lib/poll.ts`.
+    - Instagram: `poll_attachment` on the Reel's container, Graph v25.0. The
+      caption is the question and it cannot change once out. If Meta refuses it
+      the post goes out without it; `poll_live` in list_posts says whether the
+      poll is really there. The format comes from search extracts of Meta's
+      "Caption Add-ons" page (the page itself is blocked from the sandbox) and
+      had not run against the real API when this was written: check the first
+      post that carries one.
+    - TikTok's posting API shows no poll field and we use none on Facebook:
+      `withPollLine` adds "Comenta aí: A ou B?" when the post goes out.
+    - The Android app does not show polls yet. Saving texts there keeps them
+      (`mergeTexts`); only an empty list takes one off.
+    - The review schema dropped Facebook's texts on save. Fixed.
+    - Rivals followed since 2026-12-26: the clippers of each campaign on YouTube
+      (3 Irmãos, Sardinha, Aculturados, Luquet4, Lumo, Canal Tri).

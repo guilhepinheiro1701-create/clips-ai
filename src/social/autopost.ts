@@ -68,7 +68,7 @@ async function ready(userId: string, s: AutopostSettings) {
       const texts = Object.fromEntries(s.platforms.map((p) => {
         const t = reviewed[p] ?? (p === 'facebook' ? reviewed.instagram : undefined);
         const privacy = p === 'youtube' ? (t?.privacy ?? 'public') : p === 'tiktok' ? (t?.privacy ?? s.tiktokPrivacy) : null;
-        return [p, { ...(t ? { title: t.title || c.title, caption: t.caption, hashtags: t.hashtags } : winningPost(p, { title: c.title, caption: c.description ?? '', hashtags: c.hashtags }, campaignByName(c.project.name))), privacy, options: { auto: true, ...(p === 'youtube' && t?.categoryId ? { categoryId: t.categoryId } : {}) } }];
+        return [p, { ...(t ? { title: t.title || c.title, caption: t.caption, hashtags: t.hashtags } : winningPost(p, { title: c.title, caption: c.description ?? '', hashtags: c.hashtags }, campaignByName(c.project.name))), privacy, options: { auto: true, ...(p === 'youtube' && t?.categoryId ? { categoryId: t.categoryId } : {}), ...(t?.poll?.length ? { poll: t.poll } : {}) } }];
       })) as unknown as Ready['texts'];
       return {
         clipId: c.id, title: c.title, group: c.projectId, texts,

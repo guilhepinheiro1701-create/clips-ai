@@ -50,7 +50,7 @@ export interface PostInput {
 /** Where a post stands after a step. */
 export type StepResult =
   | { status: 'processing'; externalId: string }
-  | { status: 'published'; externalId: string; url: string | null };
+  | { status: 'published'; externalId: string; url: string | null; pollLive?: boolean };
 
 export interface Connector {
   platform: Platform;
@@ -69,7 +69,7 @@ export interface Connector {
   /** Upload and publish (or hand over to the platform's processing). */
   start(tokens: Tokens, post: PostInput): Promise<StepResult>;
   /** Follow a post the platform is still processing. */
-  check(tokens: Tokens, post: { externalId: string; accountExternalId: string; accountHandle: string | null }): Promise<StepResult>;
+  check(tokens: Tokens, post: { externalId: string; accountExternalId: string; accountHandle: string | null; poll?: boolean }): Promise<StepResult>;
 }
 
 /** Hashtags as the platforms want them in text: "#a #b". */
