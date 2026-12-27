@@ -1434,3 +1434,39 @@ measurements; this is what an agent needs on top of it.
     - The camera of the scheduled clips was redone by hand where the tracker
       missed. In the split layout the "webcam" found can be a sticker face on a
       scoreboard: `set_layout full` plus one wide shot fixes it.
+
+56. The mother and the stranger (1.33.0; the app stays at 1.23.0).
+    - Advice the owner got on 2026-12-27 from a clipper with millions of views
+      in the same championships. Two questions throw out most weak clips:
+      "would my mother watch this?" and "would someone who does not know him
+      watch at least half?". It is now the first rule for choosing clips, for
+      the built-in AI and for whoever cuts through the MCP.
+    - `src/ai/stranger.ts` holds the text and the rules. Discovery drops a
+      proposal with two noes (both marks under 4) and caps its retention by
+      the second mark; the scoring pass multiplies the total by 0.88 or 0.65;
+      the stream judge is capped at 0.64 or 0.44 (under its own floor); the
+      side-by-side ranking puts clips that pass both first. A missing answer is
+      never a no. Long videos are not asked. A run never ends with no clip.
+    - Titles are written for the same stranger: the subject, or "o padre",
+      "o eletricista"; a name only when the whole country knows it. This
+      narrows the older "known name" rule in `champions.ts`.
+    - What our numbers say. Only the YouTube videos of 9 to 12 December are
+      comparable (reach fell to nothing on the 16th, cause unknown). Sorted by
+      title into "anyone follows it" and "needs to know the people", the first
+      group kept about 67% of the video watched (12 videos) and the second
+      about 57% (8), and the three worst are all in the second. Views did not
+      differ. Small sample, sorted by hand: a hint, not proof. Rivals agree:
+      the biggest recent clips of the Raul Sena channel are about an
+      electrician's bill and Brazil's wealth, not about Raul.
+    - Podcast 3 Irmãos, same days: 36 new clips and 27 fixed ones scheduled,
+      7 a day on Instagram and Facebook until 8 January. `DAILY_MOST` holds
+      YouTube at 6 and TikTok at 5. The mode's times are now 06, 09, 12, 15,
+      18, 20 and 22 h; it fills what is left with approved clips, many of them
+      old football and Lumo clips that fail the two questions.
+    - Three cuts were made and dropped because what is said is wrong or
+      doubtful (28 days of February, Gabriel, who came first). Check facts
+      stated as trivia before rendering.
+    - Music set at the default 0.15 / duck 0.35 is close to inaudible on a
+      phone; those clips use 0.36 to 0.42 with duck 0.65.
+    - `post_clip` takes no poll: post first, then `update_post` with `poll` on
+      the Instagram post. It refuses a clip whose render has not finished.

@@ -14,23 +14,26 @@
  * campaign's `topClips`.
  */
 
+import { STRANGER_TITLE } from './stranger';
+
 /** For the prompts that choose a moment. Kept short: a small local model reads it with every request. */
 export const CHAMPION_MOMENTS = `WHAT WINS NOW — from the most viewed clips of seven clipping championships:
 - One single moment. Most winners last 12 to 45 seconds, half of them 30 or less. Between a long version and a short one that both make sense, take the short one. Go longer only when every sentence adds something new (money explained, a mystery, a trick shown to the end).
 - It opens inside the scene: the first words are already the answer, the provocation or the reaction. No greeting, no question read out slowly, no explaining who is who (the title on screen does that).
-- A known name is in it and something happens to them: they lose their temper, answer back, are compared with someone, do what nobody expected, admit something.
+- A name everybody knows is in it, or a subject everybody lives, and something happens: someone loses their temper, answers back, is compared with another, does what nobody expected, admits something.
 - The viewer picks a side or thinks of a friend: a comparison of two idols, a dare, an absurd answer in a game, a thing every group of friends does, money that touches everyone.
 - It stops at the peak: the strongest line or the laughter right after it, at most a second later. Nothing after that.`;
 
 /** For the prompts that write the title on screen. The models are real shapes, never facts to copy. */
-export const CHAMPION_TITLES = `The titles that win are headlines about a person: [known name] + [strong verb] + [what set it off], and they keep the best words back so one has to watch. 5 to 12 words. Shapes, for the form only (never reuse their names or facts):
+export const CHAMPION_TITLES = `${STRANGER_TITLE}
+The titles that win are headlines: [who, as a stranger would call them, or a name everybody knows] + [strong verb] + [what set it off], and they keep the best words back so one has to watch. 5 to 12 words. Shapes, for the form only (never reuse their names or facts):
 - the clash: "FULANO PERDEU A LINHA APÓS SICRANO FALAR ISSO"
 - the comparison people argue about: "FULANO FOI MELHOR QUE SICRANO NA SELEÇÃO"
 - the feat with its number: "FULANO ACERTOU A CESTA COM O PÉ AOS 53 ANOS"
 - the question: "QUEM FOI O PRIMEIRO BRASILEIRO NA CAPA?"
 - the number that hurts: "PIX DE R$ 100, RECEBE R$ 80"
 - for a joke among friends, how a friend would send it: "POV: seu amigo quer resolver a prova na régua"
-Use a name only when the transcript or the context gives it; otherwise say who it is ("o streamer", "o convidado").`;
+Use a name only when the transcript or the context gives it.`;
 
 /** For the prompts that write the text of a post. */
 export const CHAMPION_POSTS = `HOW THE MOST VIEWED POSTS ARE WRITTEN (53 clips of 1 to 41 million views):

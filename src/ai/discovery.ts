@@ -22,6 +22,7 @@ import type { CandidateWindow } from './segmentation';
 import type { ContentFocus, ScoreFactor, TranscriptSegmentData } from '@/types';
 import { clamp, round } from '@/lib/utils';
 import { CHAMPION_MOMENTS } from './champions';
+import { STRANGER_PROPS, STRANGER_TEST, readStranger, strangerFails, type StrangerMarks } from './stranger';
 import { MOMENT_KINDS, isMomentKind, playbookPrompt, type MomentKind } from './moment-kinds';
 
 export interface TranscriptLine {
@@ -43,6 +44,8 @@ export interface ClipProposal {
   reason: string;
   /** The model's own marks, 0-10. */
   scores: { hook: number; payoff: number; standalone: number; emotion: number };
+  /** Would anyone's mother watch it, would a stranger stay for half. */
+  stranger?: StrangerMarks;
   /** Which ideal kind of moment it is. */
   kind?: MomentKind | null;
 }
@@ -111,6 +114,8 @@ const FOCUS_HINT: Partial<Record<ContentFocus, string>> = {
 export function discoverySystemPrompt(opts: { minSec: number; maxSec: number; perChunk: number; focus: ContentFocus }): string {
   return `You are an expert short-form video editor. You read a transcript excerpt and pick the moments that would work best as standalone vertical clips (TikTok, Reels, Shorts).
 
+${STRANGER_TEST}
+
 A good clip:
 - opens on a hook: a bold claim, a question, a surprise, a strong emotion — not on filler like "so", "yeah", "anyway";
 - makes sense with nothing before it: no "as I said", no pronouns pointing at things the viewer never saw;
@@ -119,14 +124,14 @@ A good clip:
 
 Each line is "L<id> [m:ss–m:ss] text". Refer to lines only by their id.
 Pick up to ${opts.perChunk} moments, best first. The clip will open exactly on hookLine, so choose it with care. Pick fewer, or none, if the excerpt has nothing strong — never pad.
-For each: startLine and endLine (inclusive), hookLine (the line the clip should open on if it is better than startLine, else the same as startLine), the kind of ideal moment it is (see below) — frame it the way that kind needs — a short title in the transcript's language, a one-sentence reason saying what makes it land, and scores 0-10 for hook, payoff, standalone and emotion.
+For each: startLine and endLine (inclusive), hookLine (the line the clip should open on if it is better than startLine, else the same as startLine), the kind of ideal moment it is (see below) — frame it the way that kind needs — a short title in the transcript's language, a one-sentence reason saying what makes it land, the two answers (anyone, halfway), and scores 0-10 for hook, payoff, standalone and emotion.
 ${FOCUS_HINT[opts.focus] ?? ''}
 
 ${CHAMPION_MOMENTS}
 
 ${playbookPrompt()}
 
-Reply with JSON only: {"clips":[{"startLine":0,"endLine":0,"hookLine":0,"kind":"<one of: ${MOMENT_KINDS.join(', ')}>","title":"","reason":"","hook":0,"payoff":0,"standalone":0,"emotion":0}]}`;
+Reply with JSON only: {"clips":[{"startLine":0,"endLine":0,"hookLine":0,"kind":"<one of: ${MOMENT_KINDS.join(', ')}>","title":"","reason":"","anyone":0,"halfway":0,"hook":0,"payoff":0,"standalone":0,"emotion":0}]}`;
 }
 
 export function discoveryUserPrompt(chunk: TranscriptLine[], context: { language: string; totalSec: number }): string {
@@ -154,12 +159,13 @@ export const DISCOVERY_SCHEMA = {
           kind: { type: 'string', enum: [...MOMENT_KINDS] },
           title: { type: 'string' },
           reason: { type: 'string' },
+          ...STRANGER_PROPS,
           hook: { type: 'number' },
           payoff: { type: 'number' },
           standalone: { type: 'number' },
           emotion: { type: 'number' },
         },
-        required: ['startLine', 'endLine', 'title', 'hook', 'payoff', 'standalone', 'emotion'],
+        required: ['startLine', 'endLine', 'title', 'anyone', 'halfway', 'hook', 'payoff', 'standalone', 'emotion'],
       },
     },
   },
@@ -213,6 +219,9 @@ export function parseProposals(raw: string, chunk: TranscriptLine[]): ClipPropos
     let endLine = toEdge(lineId(r.endLine ?? r.end_line ?? r.end));
     if (startLine === null || endLine === null || !ids.has(startLine) || !ids.has(endLine)) continue;
     if (endLine < startLine) [startLine, endLine] = [endLine, startLine];
+    // Two noes: a clip for people who already follow the show, and no one else.
+    const stranger = readStranger(r);
+    if (strangerFails(stranger) === 2) continue;
     const hook = lineId(r.hookLine ?? r.hook_line);
     out.push({
       startLine,
@@ -221,6 +230,7 @@ export function parseProposals(raw: string, chunk: TranscriptLine[]): ClipPropos
       title: text(r.title, 120),
       reason: text(r.reason, 300),
       scores: { hook: mark(r.hook), payoff: mark(r.payoff), standalone: mark(r.standalone), emotion: mark(r.emotion) },
+      stranger,
       kind: isMomentKind(r.kind) ? r.kind : null,
     });
   }
@@ -261,14 +271,16 @@ export function fitProposal(
 }
 
 /** The model's marks as score-factor hints, 0-1. */
-function toHints(s: ClipProposal['scores']): Partial<Record<ScoreFactor, number>> {
+function toHints(s: ClipProposal['scores'], stranger?: StrangerMarks): Partial<Record<ScoreFactor, number>> {
+  // It cannot hold to the end more people than stay for half of it.
+  const half = (stranger?.halfway ?? 10) / 10;
   return {
     hook: s.hook / 10,
     payoff: s.payoff / 10,
     selfContained: s.standalone / 10,
     context: s.standalone / 10,
     emotion: s.emotion / 10,
-    retention: (s.hook + s.payoff) / 20,
+    retention: Math.min((s.hook + s.payoff) / 20, half),
   };
 }
 
@@ -296,7 +308,7 @@ export function proposalsToWindows(
       sceneAlignmentSec: Infinity,
       speakerCount: speakers.size || 1,
       source: 'ai',
-      ai: { title: p.title, reason: p.reason, hints: toHints(p.scores), kind: p.kind ?? null },
+      ai: { title: p.title, reason: p.reason, hints: toHints(p.scores, p.stranger), kind: p.kind ?? null },
     });
   }
   return out;

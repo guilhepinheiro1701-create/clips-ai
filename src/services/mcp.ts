@@ -102,6 +102,12 @@ export const EDITING_GUIDE = `How to cut clips that travel (Shorts, Reels, TikTo
 
 Read the whole transcript first (get_transcript, every page), then pick.
 
+Two questions come before every rule, and they throw out most weak clips. Ask them of the clip as a stranger would meet it in the feed, forgetting all you read in the transcript:
+A. Would my mother watch this? She follows none of these people and does not care about the show. Money, family, food, work, faith, health, fear, a crime, a big laugh or a strange fact pass. A list of players, a price in a game, an inside joke or a channel talking about itself do not.
+B. Would someone who does not know who is speaking watch at least half? If the only reason to stay is liking the person, no.
+Two noes: do not make it, even to fill a quota. One no: find the version that passes (open on the subject instead of the person, choose another first line, put the missing fact in the title) or leave it. Say in one line why each clip you make passes both. A clip made for the campaign is not a reason: the campaign pays for views, and views come from strangers.
+The title is written for that same stranger: the subject, and "the priest", "the electrician", "the detective" instead of a name the whole country does not know. "O eletricista cobrou 150 só pra olhar" (10x its channel's usual) needs nobody to know who tells it.
+
 A clip is worth making only if all of this holds:
 1. It stands alone. A stranger who never saw the rest of the video understands all of it: no "like I said", no unnamed "he", nothing that depends on what is on screen, unless the clip shows it (then show it: see the two panels below).
 2. The first sentence is a hook, and the clip starts ON it. Three hooks work: a surprising fact, a bold or controversial claim, or the start of a story. If the speaker warms up first ("so, uh, as I was saying"), start after the warm-up, on the hook's first word.
@@ -113,7 +119,7 @@ How many: 5 to 8 from a long video (2 to 4 under 20 minutes), each on a differen
 
 For each clip:
 - create_clip with start_sec on the hook's first word and end_sec just after the conclusion's last word (the transcript gives word times).
-- title: 5 to 12 words, a headline: known name + strong verb + what set it off, the best words held back, no lies. It stays on screen the whole clip.
+- title: 5 to 12 words, a headline: who (a name only if everybody knows it) or the subject + strong verb + what set it off, the best words held back, no lies. It stays on screen the whole clip.
 - emphasis_words: 4 to 10 words or short phrases exactly as spoken that carry the point (the number, the name, the word that turns the argument). The captions paint them in the accent colour; numbers are always painted.
 - Read the captions back (get_clip_captions). Fix only what the transcription misheard and the viewer will read: proper names, broken numbers, obvious mistakes (edit_clip_captions). When unsure, leave it.
 - Edit it: get_edit_reference has the recipes. A talking head alone loses people after a few seconds; when the clip talks about something that can be shown (a player, a match, a place, a game), show it.

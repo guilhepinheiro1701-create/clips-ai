@@ -20,6 +20,7 @@ import type { EnergyEnvelope } from '@/video/audio-energy';
 import { scoreCandidate } from '@/ai/scoring';
 import { SELECTION_PRESETS, autoClipCount, selectClips } from '@/ai/selection';
 import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
+import { strangerFactor } from '@/ai/stranger';
 import { writeTitles } from '@/ai/titles';
 import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel, type ClipExamples } from '@/ai/taste';
 import { trimShowTalk } from '@/ai/edges';
@@ -465,10 +466,10 @@ export class HighlightService {
       options.clipCount === 'auto' ? autoClipCount(videoDurationSec) : Number(options.clipCount) || 5;
     const preset = SELECTION_PRESETS[options.intensity] ?? SELECTION_PRESETS.balanced;
 
-    // A learning preset may set its own score floor.
+    // A learning preset may set its own score floor; the two questions of ai/stranger.ts push clips under the usual one.
     const picked = selectClips(candidates, { limit, ...preset, ...(options.minScore !== undefined ? { minScore: options.minScore } : {}) });
     let selected = picked.selected;
-    if (!selected.length && options.minScore !== undefined && candidates.length) {
+    if (!selected.length && (options.minScore !== undefined || llmRefined) && candidates.length) {
       // The floor never leaves a video with nothing: the best clip stays.
       selected = [[...candidates].sort((a, b) => b.score.total - a.score.total)[0]];
     }
@@ -555,7 +556,7 @@ function applyLlmOutputs(
       .map((idx) => context.segmentByIndex.get(idx))
       .filter((s): s is TranscriptSegmentData => Boolean(s));
 
-    const score = scoreCandidate(
+    const marked = scoreCandidate(
       {
         text: candidate.transcript,
         segments: windowSegments,
@@ -576,6 +577,8 @@ function applyLlmOutputs(
       },
       context.options.weights,
     );
+    // A clip only its own fans would watch pays for it, whatever its hook is worth.
+    const score = { ...marked, total: round(marked.total * strangerFactor(output.stranger), 1) };
 
     refined.set(candidate, {
       ...candidate,

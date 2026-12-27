@@ -10,6 +10,7 @@ import { MEASURED_FACTORS } from '../scoring';
 import { clamp } from '@/lib/utils';
 import { generateMetadata } from '../metadata';
 import { CHAMPION_MOMENTS, CHAMPION_POSTS, CHAMPION_TITLES } from '../champions';
+import { STRANGER_TEST, readStranger } from '../stranger';
 import { MOMENT_KINDS, isMomentKind, playbookPrompt } from '../moment-kinds';
 import {
   ProviderError,
@@ -56,7 +57,10 @@ Use the whole scale, anchored like this (a small change in wording should not mo
 - retention — 0.2: the best part is in the first seconds and then it drags; 0.5: steady; 0.8+: it builds to the end.
 - An ad, a sponsor read, an intro or outro, or talk about the stream itself scores 0.2 or less on every factor: nobody shares those.
 - Talk that only makes sense while seeing something the words point at ("look at this chart", "this one here") is not selfContained.
-Most excerpts are ordinary: around 0.5 is the normal score, not a failure. Keep 0.8+ for the few that clearly earn it, so the best stand out.
+
+${STRANGER_TEST}
+
+Most excerpts are ordinary: around 0.5 is the normal score, not a failure. Keep 0.8+ for the few that clearly earn it, so the best stand out. Answer anyone and halfway (0-10) for every excerpt before the factors.
 
 ${CHAMPION_MOMENTS}
 
@@ -71,8 +75,8 @@ ${playbookPrompt()}
 Respond with JSON only, in this exact shape:
 ${
   judgeOnly
-    ? `{"segments":[{"id":"<id>","kind":"<one of: ${MOMENT_KINDS.join(', ')}>","factors":{"hook":0.0,...},"reason":"..."}]}`
-    : `{"segments":[{"id":"<id>","kind":"<one of: ${MOMENT_KINDS.join(', ')}>","factors":{"hook":0.0,...},"title":"...","hook":"...","description":"...","hashtags":["#a"],"keywords":["a"],"reason":"..."}]}`
+    ? `{"segments":[{"id":"<id>","kind":"<one of: ${MOMENT_KINDS.join(', ')}>","anyone":0,"halfway":0,"factors":{"hook":0.0,...},"reason":"..."}]}`
+    : `{"segments":[{"id":"<id>","kind":"<one of: ${MOMENT_KINDS.join(', ')}>","anyone":0,"halfway":0,"factors":{"hook":0.0,...},"title":"...","hook":"...","description":"...","hashtags":["#a"],"keywords":["a"],"reason":"..."}]}`
 }`;
 
 export const METADATA_SYSTEM_PROMPT = `You write metadata for short-form video clips. Given a transcript, produce a scroll-stopping title (max 12 words, no clickbait lies), a one-line hook, a one-line description, 2 to 5 hashtags and up to 6 keywords. Match the language of the transcript.
@@ -207,6 +211,7 @@ export function parseAnalyzeResponse(
       description: asString(row.description, 600),
       hook: asString(row.hook, 200),
       reason: asString(row.reason, 400),
+      stranger: readStranger(row),
       kind: isMomentKind(row.kind) ? row.kind : undefined,
       hashtags: asStringArray(row.hashtags, 8, '#'),
       keywords: asStringArray(row.keywords, 10),

@@ -16,6 +16,7 @@ import type { AIProvider, RequestImage } from './providers/types';
 import { ProviderError } from './providers/types';
 import { extractJson } from './providers/prompts';
 import { CHAMPION_MOMENTS, CHAMPION_POSTS, CHAMPION_TITLES } from './champions';
+import { STRANGER_PROPS, STRANGER_TEST, readStranger, strangerCap } from './stranger';
 import { MOMENT_KINDS, isMomentKind, playbookPrompt, type MomentKind } from './moment-kinds';
 import type { TranscriptLine } from './discovery';
 
@@ -80,8 +81,11 @@ ${playbookPrompt()}`;
 
 Decide whether there is a clip here: something funny, an impressive play, a fail, a rage moment, a wholesome moment, a story with a punchline, a hot take. Chat spamming for a sub, raid, donation alert or giveaway with nothing happening on stream is NOT a clip (keep=false).
 
+${STRANGER_TEST}
+A laugh, a fright or a fall that needs no explaining passes both, whoever it happens to.
+
 Reply with JSON only:
-{"keep":true,"score":0-100,"kind":"<one of: ${MOMENT_KINDS.join(', ')}>","startLine":<id>,"endLine":<id>,"title":"...","hook":"...","reason":"...","description":"...","hashtags":["#..."]}
+{"anyone":0-10,"halfway":0-10,"keep":true,"score":0-100,"kind":"<one of: ${MOMENT_KINDS.join(', ')}>","startLine":<id>,"endLine":<id>,"title":"...","hook":"...","reason":"...","description":"...","hashtags":["#..."]}
 
 - kind: which ideal moment this is, from the list below. Frame the clip the way that kind needs.
 - startLine: the first line a viewer needs — the setup, not dead air, never mid-sentence.
@@ -144,6 +148,13 @@ export const JUDGE_SCHEMA = {
   required: ['keep', 'score', 'startLine', 'endLine', 'title', 'reason'],
 };
 
+/** A Short answers the two questions first; a long video is for the channel's own viewers and is not asked. */
+export const SHORTS_JUDGE_SCHEMA = {
+  ...JUDGE_SCHEMA,
+  properties: { ...STRANGER_PROPS, ...JUDGE_SCHEMA.properties },
+  required: ['anyone', 'halfway', ...JUDGE_SCHEMA.required],
+};
+
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
 export function parseVerdict(raw: string, brief: MomentBrief): MomentVerdict | null {
@@ -170,7 +181,7 @@ export function parseVerdict(raw: string, brief: MomentBrief): MomentVerdict | n
   return {
     id: brief.id,
     keep: data.keep !== false,
-    score: Math.max(0, Math.min(1, score > 1 ? score / 100 : score)),
+    score: Math.max(0, Math.min(strangerCap(readStranger(data)), score > 1 ? score / 100 : score)),
     startLine,
     endLine,
     title: str(data.title, 90),
@@ -232,7 +243,7 @@ export async function judgeMoments(
         user: judgeUserPrompt(brief, { title: opts.title, channel: opts.channel, frames: images.length }),
         images: images.length ? images : undefined,
         context: opts.context,
-        schema: JUDGE_SCHEMA,
+        schema: opts.mode === 'shorts' ? SHORTS_JUDGE_SCHEMA : JUDGE_SCHEMA,
         maxTokens: 700,
         temperature: 0.2,
       });

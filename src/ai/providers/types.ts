@@ -5,6 +5,7 @@
  * OpenAI for Anthropic, or for a local model, means writing one more file in
  * this directory — no other part of the app changes.
  */
+import type { StrangerMarks } from '../stranger';
 import type { ContentFocus, ScoreFactor, TranscriptResult } from '@/types';
 
 export interface AnalysisSegmentInput {
@@ -24,6 +25,8 @@ export interface AnalysisSegmentOutput {
   hashtags?: string[];
   keywords?: string[];
   reason?: string;
+  /** The two questions of ai/stranger.ts, 0-10. */
+  stranger?: StrangerMarks;
   /** The kind of ideal moment (ai/moment-kinds.ts) the model named. */
   kind?: string;
 }

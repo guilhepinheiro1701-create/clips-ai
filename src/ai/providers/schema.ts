@@ -1,4 +1,5 @@
 import { MOMENT_KINDS } from '../moment-kinds';
+import { STRANGER_PROPS } from '../stranger';
 import { LLM_JUDGED_FACTORS } from './prompts';
 
 /**
@@ -50,6 +51,7 @@ export function ANALYZE_SCHEMA(judgeOnly = false) {
           properties: {
             id: { type: 'string' },
             kind: { type: 'string', enum: [...MOMENT_KINDS] },
+            ...STRANGER_PROPS,
             factors: { type: 'object', properties: factorProps },
             reason: { type: 'string' },
             ...(judgeOnly
@@ -62,7 +64,7 @@ export function ANALYZE_SCHEMA(judgeOnly = false) {
                   keywords: { type: 'array', items: { type: 'string' } },
                 }),
           },
-          required: ['id'],
+          required: ['id', 'anyone', 'halfway'],
         },
       },
     },
