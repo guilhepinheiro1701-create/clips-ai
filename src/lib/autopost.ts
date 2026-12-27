@@ -35,8 +35,8 @@ export const AUTOPOST_DEFAULTS: AutopostSettings = {
   mode: 'manual', platforms: [...NETWORKS], times: ['12:00', '18:00', '21:00'], tiktokPrivacy: TIKTOK_PUBLIC, includeOld: false, autoRender: true, minScore: 0, since: null,
 };
 
-/** What each network takes in a day from an app like this one: YouTube by its quota, TikTok by how many drafts may wait. */
-export const DAILY_MOST: Record<Network, number> = { youtube: 6, tiktok: 5, instagram: 8, facebook: 8 };
+/** The most a day on each network. YouTube: the owner's choice (2026-12-27), under its quota of 6. TikTok: how many drafts may wait. */
+export const DAILY_MOST: Record<Network, number> = { youtube: 3, tiktok: 5, instagram: 8, facebook: 8 };
 
 /** A post old enough to be judged, and the views it had. */
 export interface Judged { platform: string; at: number; views: number | null }

@@ -22,7 +22,7 @@ describe('posting times', () => {
     const r = assign(many, [], { times: ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00', '20:00', '22:00'], platforms: ['youtube'] }, now);
     const days = new Map<string, number>();
     r.forEach((x) => days.set(brDay(x.at), (days.get(brDay(x.at)) ?? 0) + 1));
-    expect(Math.max(...days.values())).toBe(6);
+    expect(Math.max(...days.values())).toBe(3);
     expect(days.size).toBe(8);
     expect(new Set(r.map((x) => x.clipId)).size).toBe(r.length);
   });
@@ -34,9 +34,10 @@ describe('pace', () => {
   it('goes down to two a day when the last videos were not shown', () => expect(paceOf('youtube', posts([0, 3, 12, 40, 0, 7, 585, 2]), now)).toEqual({ most: 2, held: true }));
   it('goes up a step for each video that takes off', () => {
     expect(paceOf('youtube', posts([1500, 3, 12, 40, 0, 7]), now)).toEqual({ most: 3, held: true });
-    expect(paceOf('youtube', posts([1500, 3, 12, 40, 0, 7, 9000]), now)).toEqual({ most: 4, held: true });
+    expect(paceOf('instagram', posts([1500, 3, 12, 40, 0, 7, 9000], 'instagram'), now)).toEqual({ most: 4, held: true });
+    expect(paceOf('youtube', posts([1500, 3, 12, 40, 0, 7, 9000]), now)).toEqual({ most: 3, held: true });
   });
-  it('leaves a healthy account alone', () => expect(paceOf('youtube', posts([300, 3, 1200, 400, 0, 700]), now)).toEqual({ most: 6, held: false }));
+  it('leaves a healthy account alone', () => expect(paceOf('youtube', posts([300, 3, 1200, 400, 0, 700]), now)).toEqual({ most: 3, held: false }));
   it('says nothing without numbers', () => {
     expect(paceOf('instagram', posts([null, null, null, null, null, null, null], 'instagram'), now)).toEqual({ most: 8, held: false });
     expect(paceOf('youtube', posts([0, 0, 0]), now).held).toBe(false);

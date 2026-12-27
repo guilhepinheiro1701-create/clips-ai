@@ -1265,6 +1265,10 @@ measurements; this is what an agent needs on top of it.
       nearly every video stopped under 40, at 5 to 7 a day. It fits, it does
       not prove: the clips changed too. Posts scheduled by hand (`post_clip`)
       are not limited; the guide tells whoever schedules to respect it.
+      On 2026-12-27 the owner set YouTube to 3 a day: `DAILY_MOST` holds it, and
+      the weakest of each day among the scheduled Shorts were cancelled. YouTube was taken out of
+      the mode's networks while the Umbrel still ran the older version, which
+      would have filled the gaps up to 6: put it back once it runs 1.34.0.
     - `stopped_at` on every video of the analytics (`src/lib/analytics.ts`):
       not_shown, opening, middle, spread. His reading of a view count; the
       analytics guide says it is a rule of thumb.
