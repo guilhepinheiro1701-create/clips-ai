@@ -1276,6 +1276,10 @@ measurements; this is what an agent needs on top of it.
       `cancel_post` the old one after: an empty time is refilled within two
       minutes with an old approved clip. A clip quoting "73% of children are
       sad" (IBGE) was left unrendered, the number is doubtful.
+      Then, again with the owner's yes, the other 54 posts that were not
+      Podcast 3 Irmãos (19 Instagram, 22 Facebook, 13 TikTok) gave their times
+      to 22 clips never posted before. Those three queues now hold only that
+      campaign; YouTube was not part of it.
     - `stopped_at` on every video of the analytics (`src/lib/analytics.ts`):
       not_shown, opening, middle, spread. His reading of a view count; the
       analytics guide says it is a rule of thumb.
