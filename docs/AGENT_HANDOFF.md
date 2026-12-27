@@ -1269,6 +1269,13 @@ measurements; this is what an agent needs on top of it.
       the weakest of each day among the scheduled Shorts were cancelled. YouTube was taken out of
       the mode's networks while the Umbrel still ran the older version, which
       would have filled the gaps up to 6: put it back once it runs 1.34.0.
+    - The same clean-up on Instagram, Facebook and TikTok (27 December, the
+      owner's yes): 24 posts of old football and Lumo clips were cancelled and
+      13 new Podcast 3 Irmãos clips took their times. When swapping a post
+      while Regrado is on, `post_clip` the new one at that time first and
+      `cancel_post` the old one after: an empty time is refilled within two
+      minutes with an old approved clip. A clip quoting "73% of children are
+      sad" (IBGE) was left unrendered, the number is doubtful.
     - `stopped_at` on every video of the analytics (`src/lib/analytics.ts`):
       not_shown, opening, middle, spread. His reading of a view count; the
       analytics guide says it is a rule of thumb.
