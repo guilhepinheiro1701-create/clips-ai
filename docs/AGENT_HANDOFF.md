@@ -1292,6 +1292,19 @@ measurements; this is what an agent needs on top of it.
     - His numbers are his own, from accounts he saw. Where ours can be read,
       trust ours.
 
+58. **A quiet suspense bed under every clip (1.35.0, the owner's rule, 27
+    December 2026).** "The classic tension every Short has, not too loud", on
+    the clips in Revisão and on every new one, free music only.
+    - `TENSION_BEDS` in `src/lib/music-moods.ts`: eight Kevin MacLeod tracks
+      (CC BY 4.0, credit added by `queuePosts`), chosen by measuring the
+      suspense tracks. `autoMusic` always takes one; `set_music
+      {mood:"suspense"}` too. Volume 0.3, duck 0.65. The choice by topic
+      (`moodFor`) is gone.
+    - The reference he sent names "Hell N Back", "GONE, GONE / THANK YOU" and
+      "Echo Sax End": commercial recordings, no free licence found. Not for use.
+    - A clip waiting in Revisão can already have scheduled posts, which keep
+      the old render: after a fix, `use_latest_render`.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

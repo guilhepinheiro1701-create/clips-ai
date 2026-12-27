@@ -66,7 +66,7 @@ export async function createClip(userId: string, projectId: string, input: NewCl
   const layer = onScreen ? titleLayer(onScreen, options.aspectRatio) : null;
 
   const said = spoken(words);
-  const music = options.music !== false ? await autoMusic(userId, { text: `${title} ${said.transcript}`, seed: `${projectId}:${start}` }) : null;
+  const music = options.music !== false ? await autoMusic(userId, { seed: `${projectId}:${start}` }) : null;
 
   const clip = await prisma.clip.create({
     data: {

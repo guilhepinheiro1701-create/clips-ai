@@ -13,7 +13,7 @@ import path from 'node:path';
 import catalog from '@/data/music-catalog.json';
 import { prisma } from '@/lib/db';
 import type { MusicSettings } from '@/lib/music';
-import { AUTO_MUSIC, moodFor, pickTrack } from '@/lib/music-moods';
+import { AUTO_MUSIC, pickTension } from '@/lib/music-moods';
 import { fromJsonOr } from '@/lib/json';
 import type { EditorState } from '@/lib/editor-state';
 import { getStorage, storageKeys } from '@/storage';
@@ -110,13 +110,13 @@ export function installCatalog(): Promise<number> {
 }
 
 /** The bed for a new clip, or null when the library has nothing for it. */
-export async function autoMusic(userId: string, clip: { kind?: string | null; text: string; seed: string }): Promise<MusicSettings | null> {
+export async function autoMusic(userId: string, clip: { seed: string }): Promise<MusicSettings | null> {
   const [tracks, last] = await Promise.all([
-    prisma.musicTrack.findMany({ where: { userId, storageKey: { not: '' }, moods: { isEmpty: false } }, select: { id: true, moods: true } }),
-    prisma.clip.findMany({ where: { project: { userId } }, orderBy: { createdAt: 'desc' }, take: 12, select: { editorState: true } }),
+    prisma.musicTrack.findMany({ where: { userId, storageKey: { not: '' }, moods: { isEmpty: false } }, select: { id: true, name: true, moods: true } }),
+    prisma.clip.findMany({ where: { project: { userId } }, orderBy: { createdAt: 'desc' }, take: 4, select: { editorState: true } }),
   ]);
   const recent = last.flatMap((c) => fromJsonOr<EditorState>(c.editorState, {}).audio?.music?.trackId ?? []);
-  const track = pickTrack(tracks, moodFor(clip.kind, clip.text), clip.seed, recent);
+  const track = pickTension(tracks, clip.seed, recent);
   return track && { ...AUTO_MUSIC, trackId: track.id };
 }
 

@@ -71,7 +71,7 @@ OTHER MOVES, WHEN THEY HELP
 - Irony or a fail: add_effect bw plus add_sound wrong. Tension: add_sound suspense low (0.3), or riser ending on the reveal.
 - A swear word: set_voice mutes on it and add_sound beep over it.
 - Long pauses kill retention: remove_silences {min_pause:0.4}. set_speed 1.05 to 1.15 for slow talkers.
-- Music: new clips already get a quiet bed by the mood of what is said. Read the clip and correct it with set_music {mood}: suspense for stories and confessions, mystery for crime, sad, touching, inspiring, epic, energy, funny, calm, or beat (trap and rap, what clippers use most). One track, low, never against a joke that needs silence; {media_id:null} when the voice alone is stronger (the most viewed clips often have none). Credits a licence asks for are added to the post by ClipForge.
+- Music: the owner wants every clip on a quiet suspense bed, the classic tension of Shorts. New clips already get one; otherwise set_music {mood:"suspense", volume:0.3, duck:true, duck_level:0.65}, which picks among the tension beds chosen for that. Use another mood only when the owner asks. Only tracks from the library: famous songs (Hell N Back, Gone Gone / Thank You, Echo Sax End) belong to labels and get claimed. One track, low, never against a joke that needs silence; {media_id:null} only when the owner asks for the voice alone. Credits a licence asks for are added to the post by ClipForge.
 - No sound is added by itself: add_sound only when the moment asks for it.
 - Use footage and music the owner may use: when unsure, say in the review notes where it came from.
 

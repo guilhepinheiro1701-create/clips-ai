@@ -21,39 +21,6 @@ export type Mood = keyof typeof MOODS;
 export const MOOD_KEYS = Object.keys(MOODS) as [Mood, ...Mood[]];
 export const isMood = (v: unknown): v is Mood => typeof v === 'string' && Object.hasOwn(MOODS, v);
 
-const BY_KIND: Record<string, Mood> = {
-  funny: 'funny', fail: 'funny', reaction: 'funny', clutch: 'epic', rage: 'energy', hype: 'energy', shock: 'suspense',
-  wholesome: 'touching', hot_take: 'suspense', story: 'suspense', insight: 'inspiring', debate: 'suspense',
-};
-
-/** Words that say what a moment is about better than its kind does. Stems, matched at the start of a word. */
-const BY_WORDS: Partial<Record<Mood, string[]>> = {
-  horror: ['fantasma', 'assombra', 'demônio', 'demonio', 'capeta', 'espírito', 'espirito', 'cemitério', 'cemiterio', 'exorcis', 'ghost', 'haunted'],
-  mystery: ['assassin', 'crime', 'polícia', 'policia', 'delegad', 'investiga', 'preso', 'presa', 'prisão', 'cadeia', 'matou', 'sequestr', 'murder', 'police', 'prison'],
-  sad: ['faleceu', 'morreu', 'velório', 'luto', 'câncer', 'cancer', 'chorei', 'chorando', 'saudade', 'depress', 'hospital', 'uti', 'died', 'funeral'],
-  touching: ['deus', 'oração', 'milagre', 'emocion', 'gratidão', 'abraç', 'orgulho', 'padre', 'casamento', 'miracle'],
-  inspiring: ['dinheiro', 'milhão', 'milhões', 'empresa', 'negócio', 'investi', 'faturamento', 'salário', 'sucesso', 'disciplina', 'money', 'business'],
-  epic: ['campeão', 'campeões', 'título', 'final', 'gol', 'golaço', 'seleção', 'champion'],
-  funny: ['kkk', 'risada', 'engraçad', 'piada', 'hahaha', 'zoeira', 'funny', 'joke'],
-};
-
-/** The mood of a clip, from what is said in it and the kind of moment it is. */
-export function moodFor(kind: string | null | undefined, text: string): Mood {
-  const words = text.toLowerCase().match(/[\p{L}\d]+/gu) ?? [];
-  const points = new Map<Mood, number>();
-  const usual = kind ? BY_KIND[kind] : undefined;
-  if (usual) points.set(usual, 2);
-  for (const [mood, stems] of Object.entries(BY_WORDS) as Array<[Mood, string[]]>) {
-    // Each stem once: one name repeated ten times is still one subject.
-    const hits = stems.filter((s) => words.some((w) => (s.length <= 3 ? w === s : w.startsWith(s)))).length;
-    // A joke about a crime stays a joke, so a comic moment only yields to a subject that fills it.
-    if (hits) points.set(mood, (points.get(mood) ?? 0) + Math.min(hits, 4) * (usual === 'funny' && mood !== 'funny' ? 0.6 : 1));
-  }
-  const [best] = [...points].sort((a, b) => b[1] - a[1]);
-  // One stray word decides nothing: with no better sign, talk gets the bed most cuts use.
-  return best && (best[1] >= 2 || usual) ? best[0] : 'suspense';
-}
-
 /** Where to look next when the library has nothing in a mood. */
 const NEAR: Record<Mood, Mood[]> = {
   beat: ['energy', 'calm'],
@@ -85,11 +52,25 @@ export function pickTrack<T extends PickableTrack>(tracks: T[], mood: Mood, seed
 }
 
 /**
- * How the automatic bed sits. The library's tracks are all brought to -16
- * LUFS, so this lands about 19 dB under a voice at -14 while someone speaks:
- * felt, never fighting the words.
+ * The beds the owner wants under every clip: quiet tension with a steady
+ * pulse. Chosen by measuring the suspense tracks: they start in the first
+ * second, hold their level through a Short, and keep enough above the bass to
+ * be heard on a phone. Names as in the catalogue.
  */
-export const AUTO_MUSIC: Omit<MusicSettings, 'trackId'> = { volume: 0.2, duck: true, duckLevel: 0.65, offsetSec: 0 };
+export const TENSION_BEDS = ['I Can Feel it Coming', 'Gloom Horizon', 'Static Motion', 'Constance', 'Half Mystery', 'Rising Tide', 'Crypto', 'Unanswered Questions'];
+
+/** A tension bed for a clip; any suspense track while the library lacks them. */
+export function pickTension<T extends PickableTrack & { name: string }>(tracks: T[], seed: string, recent: string[] = []): T | null {
+  const beds = tracks.filter((t) => TENSION_BEDS.includes(t.name.split(' · ')[0]!)).map((t) => ({ ...t, moods: ['suspense'] }));
+  return pickTrack(beds.length ? beds : tracks, 'suspense', seed, recent);
+}
+
+/**
+ * How the automatic bed sits. The library's tracks are all brought to -16
+ * LUFS, so this lands about 16 dB under a voice at -14 while someone speaks:
+ * heard, never fighting the words.
+ */
+export const AUTO_MUSIC: Omit<MusicSettings, 'trackId'> = { volume: 0.3, duck: true, duckLevel: 0.65, offsetSec: 0 };
 
 /** The caption with the credit a licence asks for, once. */
 export function withCredit(caption: string, credit: string | null | undefined): string {

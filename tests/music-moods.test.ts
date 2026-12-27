@@ -1,22 +1,7 @@
 /** The bed that fits a moment, and the credit its licence asks for. */
 import { describe, expect, it } from 'vitest';
 import catalog from '@/data/music-catalog.json';
-import { MOOD_KEYS, isMood, moodFor, pickTrack, withCredit } from '@/lib/music-moods';
-
-describe('the mood of a clip', () => {
-  it('comes from what is said before the kind of moment', () => {
-    expect(moodFor('story', 'Ela foi presa, a polícia achou o crime')).toBe('mystery');
-    expect(moodFor('story', 'Meu pai faleceu no hospital e eu chorei')).toBe('sad');
-    expect(moodFor('insight', 'Acorde cedo e leia')).toBe('inspiring');
-    expect(moodFor('hype', 'vamos!')).toBe('energy');
-  });
-  it('keeps a joke a joke', () => expect(moodFor('funny', 'aí a polícia chegou kkk')).toBe('funny'));
-  it('falls back to suspense', () => {
-    expect(moodFor(null, 'e aí ele falou aquilo')).toBe('suspense');
-    // "Utilidade" is not the ICU, and one stray word is not a subject.
-    expect(moodFor(null, 'qual a utilidade disso no hospital')).toBe('suspense');
-  });
-});
+import { MOOD_KEYS, TENSION_BEDS, isMood, pickTension, pickTrack, withCredit } from '@/lib/music-moods';
 
 describe('the track', () => {
   const tracks = [{ id: 'a', moods: ['suspense'] }, { id: 'b', moods: ['suspense', 'mystery'] }, { id: 'c', moods: ['funny'] }];
@@ -38,6 +23,15 @@ describe('the track', () => {
     expect(pickTrack(tracks, 'horror', 'x')!.id).toBe('b');
     expect(pickTrack(tracks, 'epic', 'x')).toBeNull();
   });
+});
+
+describe('the bed under every clip', () => {
+  it('is one of the tension beds, even when a beat is there', () => {
+    const list = (catalog as Array<{ key: string; name: string; artist: string; moods: string[] }>).map((t) => ({ id: t.key, name: `${t.name} · ${t.artist}`, moods: t.moods }));
+    const picks = Array.from({ length: 200 }, (_, i) => pickTension(list, `clip${i}`)!.name.split(' · ')[0]);
+    expect(new Set(picks)).toEqual(new Set(TENSION_BEDS));
+  });
+  it('falls back to any suspense track', () => expect(pickTension([{ id: 'a', name: 'X', moods: ['suspense'] }], 'x')!.id).toBe('a'));
 });
 
 describe('credits', () => {

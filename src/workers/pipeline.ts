@@ -569,7 +569,7 @@ export async function runPipeline(ctx: PipelineContext): Promise<PipelineResult>
       const pauses = options.cutPauses !== false ? autoPauses(near, edges, energy) : null;
       // A bed that fits what is said, from the music library.
       const music = options.music !== false
-        ? await autoMusic(project.userId, { kind: candidate.kind, text: `${candidate.title} ${candidate.transcript}`, seed: `${project.id}:${baseIndex + i}` })
+        ? await autoMusic(project.userId, { seed: `${project.id}:${baseIndex + i}` })
         : null;
       const editorState = {
         ...(headline ? { design: { ...EMPTY_DESIGN, layers: [headline] } } : {}),
