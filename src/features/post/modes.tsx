@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSetting } from '@/features/settings/use-setting';
-import { DAILY_MOST, NETWORKS, type AutopostSettings, type PostingMode } from '@/lib/autopost';
+import { DAILY_MOST, NETWORKS, type AutopostSettings, type Network, type PostingMode } from '@/lib/autopost';
 import { api } from '@/lib/client/api';
 import { cn } from '@/lib/utils';
 import { count } from '@/lib/words';
@@ -30,6 +30,7 @@ export interface AutopostState {
   settings: AutopostSettings;
   connected: string[];
   waiting: number;
+  pace: Record<Network, { most: number; held: boolean }>;
   review: { approved: number; pending: number };
   next: Array<{ postId: string | null; clipId: string | null; title: string; platform: string; at: string }>;
   skipped: Array<{ clipId: string; platform: string; why: string }>;
@@ -77,7 +78,9 @@ export function ModesPane() {
   const starting = on && draft.mode !== data.settings.mode;
   const save = () => void run(() => api.put<AutopostState>(PATH, draft), on ? `Modo ${MODE[draft.mode].name} ligado` : 'Modo Manual ligado').then((ok) => ok && setAsking(false));
   const list = changed ? (on ? trial?.next : []) : data.next;
-  const over = draft.platforms.filter((p) => draft.times.length > DAILY_MOST[p]);
+  const most = (p: Network) => data.pace?.[p]?.most ?? DAILY_MOST[p];
+  const held = draft.platforms.filter((p) => data.pace?.[p]?.held && draft.times.length > most(p));
+  const over = draft.platforms.filter((p) => !held.includes(p) && draft.times.length > most(p));
 
   return (
     <div className="space-y-6">
@@ -104,7 +107,7 @@ export function ModesPane() {
       {on && (
         <Panel title="Quando e onde">
           <div className="space-y-6">
-            <Labelled label="Horários de Brasília" hint={over.length ? `${over.map(platformName).join(' e ')}: até ${Math.min(...over.map((p) => DAILY_MOST[p]))} por dia; o resto fica para o dia seguinte.` : `${count(draft.times.length, 'post')} por dia em cada rede.`}>
+            <Labelled label="Horários de Brasília" hint={over.length ? `${over.map((p) => `${platformName(p)} até ${most(p)}`).join(', ')} por dia; o resto fica para o dia seguinte.` : `${count(draft.times.length, 'post')} por dia em cada rede.`}>
               <div className="flex flex-wrap items-center gap-2">
                 {draft.times.map((t) => (
                   <button key={t} type="button" onClick={() => draft.times.length > 1 && set({ times: draft.times.filter((x) => x !== t) })} disabled={draft.times.length < 2} aria-label={`Tirar ${t}`} className="press flex h-11 items-center gap-2 rounded-full bg-primary/15 px-4 text-[15px] font-medium tabular-nums text-tint">
@@ -118,6 +121,11 @@ export function ModesPane() {
                   </form>
                 )}
               </div>
+              {held.map((p) => (
+                <p key={p} role="note" className="mt-3 rounded-2xl bg-warning/10 px-4 py-3 text-[13px] leading-[18px]">
+                  <b className="font-semibold">{platformName(p)}: {count(most(p), 'post')} por dia por enquanto.</b> A maioria dos últimos vídeos quase não foi mostrada, sinal de que a rede acha que é post demais. Quando um passar de mil views, o ritmo sobe sozinho.
+                </p>
+              ))}
             </Labelled>
             <Labelled label="Redes">
               <div className="flex flex-wrap gap-2">

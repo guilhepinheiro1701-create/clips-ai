@@ -1,6 +1,6 @@
 /** The weekday by time of day map: Brasília time, each network against itself. */
 import { expect, it } from 'vitest';
-import { heat, type AnalysedVideo } from '@/lib/analytics';
+import { heat, stoppedAt, type AnalysedVideo } from '@/lib/analytics';
 
 const video = (publishedAt: string, platform: string, views: number): AnalysedVideo => ({ publishedAt, platform, metrics: { views }, durationSec: null, hashtags: [], project: null, momentKind: null, hook: null, score: null });
 
@@ -16,3 +16,12 @@ it('puts each video in its Brasília cell, measured against its own network', ()
 });
 
 it('has nothing to say without videos', () => expect(heat([], 'views')).toMatchObject({ best: [], videos: 0 }));
+
+it('says where a video stopped, and only once it is old enough', () => {
+  const now = Date.parse('2026-12-27T12:00:00Z');
+  const old = '2026-12-20T12:00:00Z';
+  expect([0, 59, 60, 580, 1000, 9999, 10_000].map((v) => stoppedAt(v, old, now))).toEqual(['not_shown', 'not_shown', 'opening', 'opening', 'middle', 'middle', 'spread']);
+  expect(stoppedAt(5, '2026-12-26T12:00:00Z', now)).toBeNull();
+  expect(stoppedAt(40_000, '2026-12-27T11:00:00Z', now)).toBe('spread');
+  expect(stoppedAt(null, old, now)).toBeNull();
+});

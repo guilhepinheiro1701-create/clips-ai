@@ -24,6 +24,7 @@ const METRIC: Record<string, [string, Unit]> = {
   engagement_pct: ['Engajamento', 'pct'], avg_watch_pct: ['Assistido', 'pct'], skip_rate_pct: ['Pularam', 'pct'], avg_watch_sec: ['Tempo médio', 'sec'], watch_time_sec: ['Tempo assistido', 'sec'], views_last_24h: ['Views em 24 h', 'whole'], views_last_7d: ['Views em 7 dias', 'whole'],
 };
 const said = (n: number, unit: Unit) => (unit === 'pct' ? `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%` : unit === 'sec' ? `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s` : compact(n));
+const STOPPED = { not_shown: 'a rede quase não mostrou', opening: 'parou nos primeiros 5 segundos', middle: 'começo bom, cansou no meio', spread: 'espalhou' };
 const TRAIT: Record<string, string> = { platform: 'rede', hour: 'hora do post', weekday: 'dia da semana', duration: 'duração', hashtag: 'hashtag', project: 'vídeo de origem', moment_kind: 'tipo de momento', score: 'nota da IA', hook_length: 'tamanho do gancho' };
 const POST_STATUS: Record<string, string> = { published: 'publicado', scheduled: 'agendado', failed: 'falhou', processing: 'enviando', queued: 'na fila', cancelled: 'cancelado' };
 
@@ -185,7 +186,7 @@ const SHORTER: Record<string, (r: Json) => Json> = {
     total: r.total,
     // The same clip on four networks is one idea that worked, not four.
     different_clips: new Set(list(r.videos).map((v) => v.clip?.clip_id ?? v.title)).size,
-    videos: list(r.videos).map((v) => ({ post_id: v.post_id, title: v.title, platform: v.platform, posted: when(v.published_at), duration_sec: v.duration_sec, against_usual: v.against_usual, ...v.metrics, hook: v.clip?.hook, clip_id: v.clip?.clip_id })),
+    videos: list(r.videos).map((v) => ({ post_id: v.post_id, title: v.title, platform: v.platform, posted: when(v.published_at), duration_sec: v.duration_sec, against_usual: v.against_usual, ...(v.stopped_at ? { onde_parou: STOPPED[v.stopped_at as keyof typeof STOPPED] } : {}), ...v.metrics, hook: v.clip?.hook, clip_id: v.clip?.clip_id })),
     missing: r.missing,
   }),
   list_posts: (r) => list(r).map((p) => ({ post_id: p.post_id, clip_id: p.clip_id, title: p.title, platform: p.platform, status: p.status, when: when(p.published_at ?? p.scheduled_at), views: p.views, error: p.error })),

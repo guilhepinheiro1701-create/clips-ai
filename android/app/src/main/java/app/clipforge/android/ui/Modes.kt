@@ -66,6 +66,10 @@ fun ModesScreen() = Lit(Accent(20f)) {
                         }
                     }
                     Text("${count(d.times.size, "post")} por dia em cada rede, no horário de Brasília. YouTube aceita até 6 e TikTok até 5; o resto fica para o dia seguinte.", style = Type.Footnote, color = Ink.Tertiary)
+                    d.platforms.forEach { p ->
+                        val pace = now.pace[p]
+                        if (pace != null && pace.held && pace.most < d.times.size) Text("${platformName(p)}: ${count(pace.most, "post")} por dia por enquanto. A maioria dos últimos vídeos quase não foi mostrada, sinal de post demais. Quando um passar de mil views, o ritmo sobe sozinho.", style = Type.Footnote, color = Ink.Warn)
+                    }
                 }
                 Panel("Redes") {
                     PLATFORMS.forEach { p ->

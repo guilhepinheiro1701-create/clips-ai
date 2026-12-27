@@ -13,7 +13,9 @@ import kotlinx.serialization.json.*
         put("includeOld", includeOld); put("autoRender", autoRender); put("minScore", minScore)
     }
 }
-@Serializable data class ModeState(val settings: ModeSettings = ModeSettings(), val connected: List<String> = emptyList(), val waiting: Int = 0, val next: List<ModePost> = emptyList(), val skipped: List<ModeSkip> = emptyList())
+@Serializable data class ModeState(val settings: ModeSettings = ModeSettings(), val connected: List<String> = emptyList(), val waiting: Int = 0, val next: List<ModePost> = emptyList(), val skipped: List<ModeSkip> = emptyList(), val pace: Map<String, ModePace> = emptyMap())
+/** Posts a day a network takes now; held: its last videos were hardly shown, so fewer go out. */
+@Serializable data class ModePace(val most: Int = 0, val held: Boolean = false)
 @Serializable data class ModePost(val clipId: String? = null, val title: String = "", val platform: String = "", val at: String = "")
 @Serializable data class ModeSkip(val clipId: String = "", val platform: String = "", val why: String = "")
 

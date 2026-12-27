@@ -34,6 +34,9 @@ WHAT EACH NUMBER SAYS
 - retention (YouTube, Facebook): share still watching at each second. watching_at_3s_pct grades the hook, biggest_drops shows the second people leave (read the transcript there: a slow part, a tangent, the end announced too early), replayed_parts is what they went back for. against_similar_videos is 0-1 (YouTube): above 0.5 beats other videos of that length.
 - shares and saves weigh more than likes: they bring new viewers. engagement_pct = (likes + comments + shares + saves) per 100 views, over the ones the platform gives, so compare it only within a platform.
 - follows: followers or subscribers won by this video.
+- stopped_at: where the video stopped, a rule of thumb from its views alone. not_shown (under 60 after two days): the network held it back; if most of the latest ones are like this the account posts more than it accepts, so post less (get_posting_mode, pace), do not blame the clips. opening (under 1,000): the first few hundred people left in the first 5 seconds; change the first line, not the middle. middle (1,000 to 10,000): the opening worked and people left later; cut repetition, silence and whatever comes after the payoff. spread: it went beyond the first test; make more on that subject.
+- An account that once took off and now gets a few hundred on everything: look at the SUBJECT of its best videos (sort by views). A new video goes first to the people those brought; if the new ones are about something else they swipe, and it dies there whatever its quality. Post that subject, or use another account for the other one.
+- Watched to the end, a target by length (his own figures, not a network's): about 50% at 30 s, 40% at 60 s, 20 to 25% at 2 min, 15% at 5 min. At 3 seconds, about 70% still watching is what his viral ones share; the flops had 49 to 66%.
 - views_last_24h, views_last_7d: from ClipForge's daily history. A video still gaining is worth a follow-up on the same subject.
 - traffic_sources (YouTube): SHORTS = the Shorts feed picked it; YT_SEARCH = people looked for it (see search_terms, and use those words in titles); EXT_URL = links outside; SUBSCRIBER = feed of subscribers; YT_CHANNEL = the channel page; RELATED_VIDEO = suggested next to another.
 - subscribers_or_not / views_by_followers_or_not: mostly non-followers = the feed is pushing it to new people.
@@ -74,7 +77,7 @@ export const ANALYTICS_TOOLS: Tool[] = [
   {
     name: 'list_video_analytics',
     description:
-      "Every published video with all its totals in the same words on every platform: views, reach, likes, comments, shares, saves, follows, watch time, average time and % watched, skip rate, engagement, views won in the last 24 h and 7 days, how it did against the platform's usual (against_usual), plus its hook, kind, AI score, length, hashtags and time of posting. Filter, sort and page. The place to start.",
+      "Every published video with all its totals in the same words on every platform: views, reach, likes, comments, shares, saves, follows, watch time, average time and % watched, skip rate, engagement, views won in the last 24 h and 7 days, how it did against the platform's usual (against_usual), where it stopped (stopped_at: not_shown, opening, middle, spread), plus its hook, kind, AI score, length, hashtags and time of posting. Filter, sort and page. The place to start.",
     inputSchema: obj({
       days: num('Posted in the last N days; 0 = any time. Default 30.'),
       platform: { ...PLATFORM, description: 'One platform only. Default all.' },

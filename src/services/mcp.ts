@@ -110,6 +110,8 @@ Then the first 5 seconds, because most people leave between second 4 and 6 (in o
 C. Is it understood what the clip is about? If not, move start_sec to the line that names the subject, or put the missing piece in the title.
 D. Do those words make one want the next sentence? If not, open on the surprise, the accusation, the number or the question, and let the explanation follow.
 create_clip and update_clip answer with first_5_seconds, the words heard until then: read them as a stranger and cut again until C and D are a yes. Only then arrange the rest: each sentence adds something, and the end closes what the opening promised.
+Best openings, in this order: the speaker sums up what is coming before the details; a short question and its answer; an insult, an accusation or an order before its reason. If the clip's best line comes late, open on it and tell the story after.
+Then name the feeling (anger, envy, fear, pride, desire, tenderness, second-hand shame, a belly laugh). None: leave the clip.
 The title is written for that same stranger: the subject, and "the priest", "the electrician", "the detective" instead of a name the whole country does not know. "O eletricista cobrou 150 só pra olhar" (10x its channel's usual) needs nobody to know who tells it.
 
 A clip is worth making only if all of this holds:
@@ -118,6 +120,8 @@ A clip is worth making only if all of this holds:
 3. It ends on the conclusion: the last sentence closes the thought (the punchline, the answer, the lesson). Never end mid-idea, and never run on past it.
 4. 12 to 45 seconds. Try 30 or less first. Past 45 only when every sentence adds something new (money, a mystery, an explanation), up to 2 min 30.
 5. Not an ad, a sponsor read, an intro, an outro or backstage talk.
+
+One subject per account: a post is shown first to the people earlier videos brought, so a clip about something else dies there however good it is. Look at the account's best videos (list_video_analytics, sort views) and prefer their subject. Never post a moment that is already all over the network: duplicates are cut.
 
 How many: 5 to 8 from a long video (2 to 4 under 20 minutes), each on a different subject. Score each 0-10 (hook strength + makes sense alone + would someone share it) and make the best first. Fewer good clips beat more weak ones: skip what fails a rule above.
 
@@ -565,7 +569,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'get_posting_mode',
     description:
-      'Who decides what gets posted. "manual": only the owner. "approved" (Regrado): ClipForge itself gives every clip approved in Revisão the next free time. "free" (Sem leis): every ready clip goes out, approved or not. Also the times of day, networks, what is queued by the mode (next) and how many clips wait. With "approved" or "free" on, do not schedule those clips yourself.',
+      'Who decides what gets posted. "manual": only the owner. "approved" (Regrado): ClipForge itself gives every clip approved in Revisão the next free time. "free" (Sem leis): every ready clip goes out, approved or not. Also the times of day, networks, what is queued by the mode (next), how many clips wait, and pace: how many posts a day each network takes now. held means that most of its last videos were hardly shown at all (under 60 views), the sign of an account posting more than the network accepts: schedule no more than pace.most a day there, even by hand, until a video passes 1,000. With "approved" or "free" on, do not schedule those clips yourself.',
     inputSchema: obj({}),
     run: () => call('GET', '/api/social/autopost'),
   },

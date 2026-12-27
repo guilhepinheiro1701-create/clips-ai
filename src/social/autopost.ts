@@ -13,7 +13,7 @@ import { campaignByName } from '@/features/plan/plan-posts';
 import { winningPost } from '@/lib/post-style';
 import { prisma } from '@/lib/db';
 import { errors } from '@/lib/errors';
-import { LONGEST, assign, cleanAutopost, type AutopostSettings, type Candidate, type Network, type Slot } from '@/lib/autopost';
+import { LONGEST, NETWORKS, assign, cleanAutopost, paceOf, type AutopostSettings, type Candidate, type Network, type Slot } from '@/lib/autopost';
 import { renderingService } from '@/services/rendering';
 import type { ReviewTexts } from './review';
 import { ACTIVE, createPosts } from './service';
@@ -87,11 +87,25 @@ async function taken(userId: string, withAuto: boolean) {
   return rows.map((r) => ({ platform: r.platform, at: r.scheduledAt.getTime(), group: r.clip?.projectId }));
 }
 
+/** How many posts a day each network takes from these accounts now, by what its last videos got. */
+export async function paces(userId: string): Promise<Record<Network, ReturnType<typeof paceOf>>> {
+  const now = Date.now();
+  const rows = await prisma.socialPost.findMany({
+    where: { userId, status: 'published', publishedAt: { gte: new Date(now - 30 * 86_400_000) }, views: { not: null } },
+    orderBy: { publishedAt: 'desc' },
+    select: { platform: true, publishedAt: true, views: true },
+    take: 400,
+  });
+  const posts = rows.map((r) => ({ platform: r.platform, at: r.publishedAt!.getTime(), views: r.views }));
+  return Object.fromEntries(NETWORKS.map((p) => [p, paceOf(p, posts, now)])) as Record<Network, ReturnType<typeof paceOf>>;
+}
+const mostOf = (pace: Awaited<ReturnType<typeof paces>>) => Object.fromEntries(NETWORKS.map((p) => [p, pace[p].most])) as Record<Network, number>;
+
 async function fill(userId: string): Promise<void> {
   const s = await autopostSettings(userId);
   if (s.mode === 'manual') return;
   const { accountOf, on, list, skips } = await ready(userId, s);
-  const slots = assign(list, await taken(userId, true), { times: s.times, platforms: on }, Date.now());
+  const slots = assign(list, await taken(userId, true), { times: s.times, platforms: on }, Date.now(), mostOf(await paces(userId)));
   const byClip = new Map(list.map((c) => [c.clipId, c]));
   // The same clip at the same time goes as one, so the phone tells of it once.
   const groups = new Map<string, Slot[]>();
@@ -157,7 +171,8 @@ export async function autopostState(userId: string, trial?: Partial<AutopostSett
   const saved = await autopostSettings(userId);
   const s = trial ? cleanAutopost({ ...saved, ...trial, since: trial.mode && trial.mode !== saved.mode ? new Date().toISOString() : saved.since }) : saved;
   const { on, list, skips, accountOf } = await ready(userId, s);
-  const plan = trial ? assign(list, await taken(userId, false), { times: s.times, platforms: on }, Date.now()) : [];
+  const pace = await paces(userId);
+  const plan = trial ? assign(list, await taken(userId, false), { times: s.times, platforms: on }, Date.now(), mostOf(pace)) : [];
   const [queued, approved, pending] = await Promise.all([
     prisma.socialPost.findMany({ where: { userId, status: 'scheduled', options: AUTO }, orderBy: { scheduledAt: 'asc' }, select: { id: true, platform: true, scheduledAt: true, clipId: true, title: true, clip: { select: { title: true } } } }),
     prisma.reviewItem.count({ where: { userId, status: 'approved' } }),
@@ -167,6 +182,8 @@ export async function autopostState(userId: string, trial?: Partial<AutopostSett
   return {
     settings: s,
     connected: [...accountOf.keys()],
+    /** Posts a day each network takes now; held: its last videos hardly got shown, so fewer go out until one takes off. */
+    pace,
     /** Clips let through that still wait for a free time. */
     waiting: list.length,
     review: { approved, pending },

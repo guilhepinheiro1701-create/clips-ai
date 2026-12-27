@@ -22,6 +22,20 @@ export const median = (values: number[]): number | null => {
   return s.length % 2 ? s[mid]! : (s[mid - 1]! + s[mid]!) / 2;
 };
 
+/**
+ * Where a video stopped, read from its views alone: the network shows it to a
+ * first few hundred people, then to more only while they stay. A rule of thumb
+ * from the man who runs the Viewx championships, not something a network says.
+ */
+export type StoppedAt = 'not_shown' | 'opening' | 'middle' | 'spread';
+export function stoppedAt(views: number | null, publishedAt: string | null, now = Date.now()): StoppedAt | null {
+  if (views === null) return null;
+  if (views >= 10_000) return 'spread';
+  // Younger than two days it may still be on its way.
+  if (!publishedAt || now - Date.parse(publishedAt) < 48 * 3_600_000) return null;
+  return views < 60 ? 'not_shown' : views < 1000 ? 'opening' : 'middle';
+}
+
 export const PATTERNS = ['platform', 'hour', 'weekday', 'duration', 'hashtag', 'project', 'moment_kind', 'score', 'hook_length'] as const;
 export type Pattern = (typeof PATTERNS)[number];
 

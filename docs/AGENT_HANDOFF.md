@@ -1247,6 +1247,33 @@ measurements; this is what an agent needs on top of it.
     ridelink #4, badasugi #83 and tafra #367 found the same). Not yet seen on
     the owner's phone. `ic_note` is the app's face with the eyes as holes.
 
+57. **Lessons of the clipping course the owner sent (1.34.0, app 1.24.0).** Six
+    recorded lessons, about 11 hours, by the person who runs the Viewx
+    championships. They were transcribed and read whole, and watched as one
+    picture every two seconds, looking closely at those where the screen
+    changed. The course is not ours: only ideas in our own words are here, no
+    transcript. What went into the product:
+    - Posting pace. `paceOf` in `src/lib/autopost.ts`: when most of the last 12
+      judged videos of a network (a day old or more, at least 6 of them) have
+      under 60 views, the mode gives that network 2 posts a day; 3 once one of
+      them passed 1,000, 4 with two. Networks that report no views are left
+      alone. `spread` then uses times across the whole day. Shown in the mode
+      panel, in the app and in `get_posting_mode` (`pace`). Why: his rule is
+      "zero views is an account posting more than the network accepts", and our
+      YouTube channel fits it. Its first three days (8 to 10 December) had 5, 9
+      and 11 videos, ten of them above 1,000 views; from the sixth day on
+      nearly every video stopped under 40, at 5 to 7 a day. It fits, it does
+      not prove: the clips changed too. Posts scheduled by hand (`post_clip`)
+      are not limited; the guide tells whoever schedules to respect it.
+    - `stopped_at` on every video of the analytics (`src/lib/analytics.ts`):
+      not_shown, opening, middle, spread. His reading of a view count; the
+      analytics guide says it is a rule of thumb.
+    - Editing guide, prompts and Lumi: question then answer; name the feeling;
+      strongest line first even if it was said last; nothing after the payoff;
+      one subject and one look per account; retention targets by length.
+    - His numbers are his own, from accounts he saw. Where ours can be read,
+      trust ours.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.

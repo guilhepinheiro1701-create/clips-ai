@@ -40,7 +40,7 @@ Investigue nesta ordem: 1) só um vídeo ou todos? 2) uma rede ou todas? 3) mudo
 ## Canal parado, como voltar | parado voltar retomar sumiu pausa recomecar | pratica
 Volte com o formato que já deu certo, não com ideia nova. Uma semana com 1 post por dia no mesmo horário, só dos melhores assuntos. Compare com o normal antigo só depois de 10 posts.
 ## Quantos vídeos por dia | quantos posts por dia quantidade frequencia volume rotina | pratica
-O número certo é o maior que você mantém sem baixar o nível. Para cortes, 1 a 3 por dia em cada rede é ritmo comum. Se a mediana de views cair quando a quantidade sobe, você está postando clipes fracos: corte pela nota mais baixa.
+O número certo é o maior que você mantém sem baixar o nível. Para cortes, 1 a 3 por dia em cada rede é ritmo comum, e no YouTube mais de 3 costuma parar a entrega. Se a mediana de views cair quando a quantidade sobe, você está postando clipes fracos: corte pela nota mais baixa.
 ## Apagar ou arquivar vídeo ruim | apagar deletar arquivar privado flop ruim excluir | pratica
 Não apague por poucas views: o vídeo pode subir depois, e apagar não melhora os próximos. Apague só por erro grave, problema de direitos ou algo que prejudique alguém. Vídeo ruim serve de comparação para aprender.
 ## Postar de novo um clipe bom | repostar antigo reaproveitar clipe velho segunda vez | pratica

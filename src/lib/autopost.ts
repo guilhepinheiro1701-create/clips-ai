@@ -37,6 +37,41 @@ export const AUTOPOST_DEFAULTS: AutopostSettings = {
 
 /** What each network takes in a day from an app like this one: YouTube by its quota, TikTok by how many drafts may wait. */
 export const DAILY_MOST: Record<Network, number> = { youtube: 6, tiktok: 5, instagram: 8, facebook: 8 };
+
+/** A post old enough to be judged, and the views it had. */
+export interface Judged { platform: string; at: number; views: number | null }
+
+/** Under this a video was not shown at all: nobody's taste, the network held it back. */
+const HELD = 60;
+/** From here on the network took the video beyond the first test. */
+const TAKEN = 1000;
+const JUDGED_AFTER = 24 * 3_600_000;
+const JUDGED_POSTS = 12;
+
+/**
+ * How many posts a day a network takes from this account now. Videos that sit
+ * near zero are the network saying "too many, looks like a bot": the way back,
+ * from the man who runs the championships, is 1 or 2 a day, a third once one
+ * takes off, a fourth when more do. On our own YouTube channel 9 and 11 videos
+ * went out on its second and third day and from the sixth on nearly every one
+ * stopped under 20 views (docs/AGENT_HANDOFF.md, entry 57).
+ *
+ * Without enough numbers (a network that does not report views) nothing changes.
+ */
+export function paceOf(platform: Network, posts: Judged[], now: number): { most: number; held: boolean } {
+  const all = DAILY_MOST[platform];
+  const recent = posts
+    .filter((p) => p.platform === platform && p.views !== null && now - p.at >= JUDGED_AFTER)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, JUDGED_POSTS)
+    .map((p) => p.views!);
+  if (recent.length < 6) return { most: all, held: false };
+  const stuck = recent.filter((v) => v < HELD).length;
+  if (stuck * 2 <= recent.length) return { most: all, held: false };
+  const taken = recent.filter((v) => v >= TAKEN).length;
+  return { most: Math.min(all, taken === 0 ? 2 : taken === 1 ? 3 : 4), held: true };
+}
+
 /** Longest video, in seconds. */
 export const LONGEST: Record<Network, number> = { youtube: 180, tiktok: 600, instagram: 900, facebook: 90 };
 
@@ -68,22 +103,29 @@ export interface Candidate { clipId: string; group: string; platforms: Network[]
 export interface Taken { platform: string; at: number; group?: string | null }
 export interface Slot { clipId: string; platform: Network; at: number }
 
+/** Fewer posts than times: use times across the whole day, the last one always, not the first hours only. */
+export function spread(times: string[], posts: number): string[] {
+  if (posts >= times.length) return times;
+  return Array.from({ length: posts }, (_, i) => times[Math.round(((i + 1) * times.length) / posts) - 1]!);
+}
+
 /**
  * Give every candidate its next free time on each network, in the order they
  * come. A time is free when nothing else goes out there within 45 minutes and
  * the day still has room; two posts of the same source in a row are avoided
  * while another clip could go instead.
  */
-export function assign(queue: Candidate[], taken: Taken[], s: Pick<AutopostSettings, 'times' | 'platforms'>, now: number): Slot[] {
+export function assign(queue: Candidate[], taken: Taken[], s: Pick<AutopostSettings, 'times' | 'platforms'>, now: number, most: Partial<Record<Network, number>> = {}): Slot[] {
   const out: Slot[] = [];
   const days = Array.from({ length: HORIZON_DAYS + 1 }, (_, i) => brDay(now + i * DAY));
   for (const platform of s.platforms) {
     const posts = taken.filter((t) => t.platform === platform).sort((a, b) => a.at - b.at);
     const waiting = queue.filter((c) => c.platforms.includes(platform));
-    const limit = Math.min(s.times.length, DAILY_MOST[platform]);
+    const limit = Math.min(s.times.length, most[platform] ?? DAILY_MOST[platform]);
+    const times = spread(s.times, limit);
     for (const day of days) {
       let used = posts.filter((p) => brDay(p.at) === day).length;
-      for (const time of s.times) {
+      for (const time of times) {
         if (!waiting.length || used >= limit) break;
         const at = Date.parse(`${day}T${time}:00-03:00`);
         if (at < now + NOTICE_MIN * 60_000 || posts.some((p) => Math.abs(p.at - at) < NEAR_MS)) continue;

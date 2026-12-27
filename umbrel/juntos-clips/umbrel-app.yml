@@ -4,7 +4,7 @@ storage:
   dataRoot: data
 category: ai
 name: ClipForge
-version: "1.33.0"
+version: "1.34.0"
 tagline: Turn long videos into short clips, on your own Umbrel
 icon: https://raw.githubusercontent.com/guilhepinheiro1701-create/juntos-umbrel-store/main/juntos-clips/icon.svg
 description: >-
@@ -40,11 +40,16 @@ path: ""
 defaultUsername: ""
 defaultPassword: ""
 releaseNotes: >-
-  Novo na 1.33.0: antes de escolher um clipe, a IA faz duas perguntas. "Minha
-  mãe assistiria?" e "quem não conhece a pessoa veria pelo menos até a metade?".
-  Dois nãos derrubam o clipe. Os títulos agora falam do assunto, não de um nome
-  que só os fãs conhecem. A IA também confere os primeiros 5 segundos: se não dá
-  para entender o assunto ali, o clipe começa em outra frase.
+  Novo na 1.34.0: o modo de postagem percebe quando uma rede parou de mostrar
+  seus vídeos e baixa o ritmo sozinho para 2 por dia, subindo quando um deles
+  passa de mil views. As métricas dizem onde cada vídeo parou: a rede segurou,
+  o começo falhou, o meio cansou ou espalhou. A IA e o Lumi aprenderam as lições
+  de quem organiza os campeonatos da Viewx.
+
+
+  Da 1.33.0: antes de escolher um clipe, a IA pergunta "minha mãe assistiria?"
+  e "quem não conhece a pessoa veria pelo menos até a metade?", e confere os
+  primeiros 5 segundos.
 
 
 submitter: juntos

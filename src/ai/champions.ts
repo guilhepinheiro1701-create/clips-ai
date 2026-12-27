@@ -22,6 +22,8 @@ export const CHAMPION_MOMENTS = `WHAT WINS NOW — from the most viewed clips of
 - It opens inside the scene: the first words are already the answer, the provocation or the reaction. No greeting, no question read out slowly, no explaining who is who (the title on screen does that).
 - A name everybody knows is in it, or a subject everybody lives, and something happens: someone loses their temper, answers back, is compared with another, does what nobody expected, admits something.
 - The viewer picks a side or thinks of a friend: a comparison of two idols, a dare, an absurd answer in a game, a thing every group of friends does, money that touches everyone.
+- Question and answer is the easiest opening to understand: the host's short question, then the answer. Keep the question when it is one short sentence that names the subject; otherwise start on the answer.
+- It makes one FEEL something at once: anger, envy, fear, pride, desire, tenderness, second-hand shame, a belly laugh. Curiosity holds a story, feeling makes it travel. If you cannot name the feeling, leave it.
 - It stops at the peak: the strongest line or the laughter right after it, at most a second later. Nothing after that.`;
 
 /** For the prompts that write the title on screen. The models are real shapes, never facts to copy. */
@@ -51,6 +53,11 @@ In common, whatever the subject:
 - The context is written, not spoken: a headline on screen from the first to the last frame says who and what, and holds the best words back.
 - The picture shows what is being talked about. About two in three use two panels: the person above, the subject below (the plays, the video they react to, the proof), title on the seam in white capitals on a red tag.
 - Little decoration: hard cuts, real voices and real laughter, no transitions, almost no effects, and often no music (the clip with 10.9 million views in Podcast 3 Irmãos has none): a bed is felt, never heard over the voice. The one effect that earned its place sat on the punchline (black and white plus a sax).
+- Order is yours to change: when the strongest line comes late, put it first (up to 5 s, understood on its own), then tell the story and close on the reveal. The value or the result opens; the reason comes after.
+- The seconds after the payoff cost the most: 4 s of leftover on a 17 s clip is a fifth of its watch time. Take out silence before an action, a stuttered first sentence, a repeated phrase, a donation being read out, any freeze.
+- One thing to look at: captions near the mouth, one headline, no big logo (it reads as an ad), no split screen where both halves ask for attention. Text always has an outline or a shadow. Same title style, font and colours in every clip of an account, so people recognise it.
+- The headline carries the feeling, not only the name: "a maior vergonha alheia que ele já passou" held people who had never heard of him, and the same clip without it died. One sentence, big, two lines at most, one colour scheme, on screen long enough to be read twice. Do not start on footage only fans of a game or a sport can read; start on what is said or done to someone.
+- Do not land on exactly 60 seconds: it is the length everybody posts for the TikTok programme. 20 to 45 s, or a story that deserves 1:10 and more.
 - It ends dry on the peak: the last strong line or the laughter, no goodbye. It loops well.
 Post text, per network (campaign tag and @ are always kept):
 - YouTube: title of 3 to 12 words in a friend's voice, then 1 to 3 hashtags IN the title, the campaign's first ("Paquetá mandou a real! #campanha #neymar #paqueta"). Description empty or one line.

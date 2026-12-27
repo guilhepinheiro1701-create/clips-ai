@@ -1,6 +1,6 @@
 /** Posting modes: which times clips get. */
 import { describe, expect, it } from 'vitest';
-import { AUTOPOST_DEFAULTS, assign, brDay, cleanAutopost, type Candidate } from '@/lib/autopost';
+import { AUTOPOST_DEFAULTS, assign, brDay, cleanAutopost, paceOf, spread, type Candidate } from '@/lib/autopost';
 
 const now = Date.parse('2026-12-23T10:00:00-03:00');
 const at = (s: string) => Date.parse(`${s}:00-03:00`);
@@ -25,6 +25,29 @@ describe('posting times', () => {
     expect(Math.max(...days.values())).toBe(6);
     expect(days.size).toBe(8);
     expect(new Set(r.map((x) => x.clipId)).size).toBe(r.length);
+  });
+});
+
+describe('pace', () => {
+  const day = 86_400_000;
+  const posts = (views: Array<number | null>, platform = 'youtube') => views.map((v, i) => ({ platform, at: now - (i + 2) * day, views: v }));
+  it('goes down to two a day when the last videos were not shown', () => expect(paceOf('youtube', posts([0, 3, 12, 40, 0, 7, 585, 2]), now)).toEqual({ most: 2, held: true }));
+  it('goes up a step for each video that takes off', () => {
+    expect(paceOf('youtube', posts([1500, 3, 12, 40, 0, 7]), now)).toEqual({ most: 3, held: true });
+    expect(paceOf('youtube', posts([1500, 3, 12, 40, 0, 7, 9000]), now)).toEqual({ most: 4, held: true });
+  });
+  it('leaves a healthy account alone', () => expect(paceOf('youtube', posts([300, 3, 1200, 400, 0, 700]), now)).toEqual({ most: 6, held: false }));
+  it('says nothing without numbers', () => {
+    expect(paceOf('instagram', posts([null, null, null, null, null, null, null], 'instagram'), now)).toEqual({ most: 8, held: false });
+    expect(paceOf('youtube', posts([0, 0, 0]), now).held).toBe(false);
+  });
+  it('waits a day before judging a video', () => expect(paceOf('youtube', Array.from({ length: 9 }, () => ({ platform: 'youtube', at: now - 3600_000, views: 0 })), now).held).toBe(false));
+  it('uses the whole day when there are fewer posts than times', () => {
+    const times = ['06:00', '09:00', '12:00', '15:00', '18:00', '20:00', '22:00'];
+    expect(spread(times, 2)).toEqual(['15:00', '22:00']);
+    expect(spread(times, 6)).toEqual(['06:00', '09:00', '15:00', '18:00', '20:00', '22:00']);
+    const r = assign([clip('a', 'x', ['youtube']), clip('b', 'y', ['youtube']), clip('c', 'z', ['youtube'])], [], { times, platforms: ['youtube'] }, now, { youtube: 2 });
+    expect(say(r)).toEqual(['a 12-23T15:00', 'b 12-23T22:00', 'c 12-24T15:00']);
   });
 });
 

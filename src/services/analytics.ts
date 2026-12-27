@@ -10,7 +10,7 @@ import 'server-only';
 import { Prisma, type SocialAccount } from '@prisma/client';
 import { prisma } from '@/lib/db';
 import { errors } from '@/lib/errors';
-import { engagement, median, heat, patterns, type AnalysedVideo, type Pattern } from '@/lib/analytics';
+import { engagement, median, heat, patterns, stoppedAt, type AnalysedVideo, type Pattern } from '@/lib/analytics';
 import { linkKey } from '@/lib/metrics';
 import { request } from '@/social/http';
 import { metricGuide } from '@/social/metric-guides';
@@ -192,6 +192,7 @@ function rowOf(p: PostRow, durationSec: number | null) {
     duration_sec: length,
     metrics: { ...m, engagement_pct: engagement(m), views_last_24h: gained(p.statsDays, m.views, 1), views_last_7d: gained(p.statsDays, m.views, 7) } as Record<string, number | null>,
     against_usual: null as number | null,
+    stopped_at: stoppedAt(m.views, s.publishedAt ?? p.publishedAt?.toISOString() ?? null),
     hashtags: p.hashtags,
     clip: p.clip && { clip_id: p.clip.id, hook: p.clip.hook || null, kind: p.clip.momentKind, ai_score: p.clip.score ? Math.round(p.clip.score.total) : null, project: p.clip.project.name },
     read_at: p.viewsAt?.toISOString() ?? null,
@@ -237,7 +238,7 @@ function outsideRow(a: SocialAccount, v: VideoStats): AnalyticsRow {
   const m = { views: v.views, reach: v.reach, likes: v.likes, comments: v.comments, shares: v.shares, saves: v.saves, reposts: v.reposts, follows: v.follows, watch_time_sec: v.watchTimeSec, avg_watch_sec: v.avgWatchSec, avg_watch_pct: v.avgWatchPct, skip_rate_pct: v.skipRatePct };
   return {
     post_id: null, video_id: v.videoId, platform: a.platform, account: a.handle ?? a.name, title: v.title || (v.caption ?? '').split('\n')[0]!.slice(0, 120), url: v.url, published_at: v.publishedAt, duration_sec: v.durationSec,
-    metrics: { ...m, engagement_pct: engagement(m), views_last_24h: null, views_last_7d: null }, against_usual: null, hashtags: (v.caption ?? '').match(/#[\p{L}\p{N}_]+/gu) ?? [], clip: null, read_at: new Date().toISOString(),
+    metrics: { ...m, engagement_pct: engagement(m), views_last_24h: null, views_last_7d: null }, against_usual: null, stopped_at: stoppedAt(v.views, v.publishedAt), hashtags: (v.caption ?? '').match(/#[\p{L}\p{N}_]+/gu) ?? [], clip: null, read_at: new Date().toISOString(),
   };
 }
 
