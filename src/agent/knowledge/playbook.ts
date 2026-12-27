@@ -30,7 +30,7 @@ Escreva por ângulos diferentes, não por sinônimos: 1) o número; 2) o conflit
 ## Chamada para ação | cta chamada acao seguir comentar pedir curtir final | pratica
 Uma só, ligada ao assunto, e nunca como despedida falada que derruba o final. Melhor em texto na tela ou no primeiro comentário: "qual foi pior?" ou "a parte 2 está no perfil". Pedir curtida, comentário e seguidor de uma vez não funciona.
 ## Pergunta que gera comentário | comentario comentarios pergunta engajamento debate | pratica
-Escolha entre dois lados, algo que todos têm opinião: "certo ou errado?", "você faria?", "quem ganha?". Pergunta aberta demais ("o que acharam?") rende pouco. Fixe o comentário mais discutido e responda nele nas primeiras horas.
+Escolha entre dois lados, algo que todos têm opinião: "certo ou errado?", "você faria?", "quem ganha?". Pergunta aberta demais ("o que acharam?") rende pouco. Fixe o comentário mais discutido e responda nele nas primeiras horas, sempre com outra pergunta sobre o assunto: quem comentou volta ao vídeo para responder e assiste de novo.
 ## Série e parte dois | serie parte 2 continuacao episodio sequencia | pratica
 Só faça parte 2 quando a primeira passar do normal da rede. Cada parte precisa funcionar sozinha: repita o contexto em uma frase na tela. Terminar sem resolver nada irrita; termine resolvendo uma coisa e abrindo outra.
 ## O vídeo estourou, e agora | viralizou estourou bombou viral aproveitar proximo | pratica

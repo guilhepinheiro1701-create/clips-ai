@@ -1248,7 +1248,7 @@ measurements; this is what an agent needs on top of it.
     the owner's phone. `ic_note` is the app's face with the eyes as holes.
 
 57. **Lessons of the clipping course the owner sent (1.34.0, app 1.24.0).** Six
-    recorded lessons, about 11 hours, by the person who runs the Viewx
+    recorded lessons, about 12 hours, by the person who runs the Viewx
     championships. They were transcribed and read whole, and watched as one
     picture every two seconds, looking closely at those where the screen
     changed. The course is not ours: only ideas in our own words are here, no
@@ -1270,7 +1270,10 @@ measurements; this is what an agent needs on top of it.
       analytics guide says it is a rule of thumb.
     - Editing guide, prompts and Lumi: question then answer; name the feeling;
       strongest line first even if it was said last; nothing after the payoff;
-      one subject and one look per account; retention targets by length.
+      one subject and one look per account; retention targets by length; mark
+      the possible openings before choosing clips; clean the middle, never cut
+      from A to B untouched; a clip someone would send to a friend beats one
+      that gets likes.
     - His numbers are his own, from accounts he saw. Where ours can be read,
       trust ours.
 
