@@ -21,7 +21,7 @@
 import type { EnergyEnvelope } from '@/video/audio-energy';
 import { energyAt } from '@/video/audio-energy';
 import { round } from '@/lib/utils';
-import { isLeadIn, isShowTalk, startsAbruptly, stripLeadIn } from './linguistics';
+import { continuesSentence, isLeadIn, isShowTalk, startsAbruptly, stripLeadIn } from './linguistics';
 import type { TranscriptSegmentData, TranscriptWord } from '@/types';
 
 /** Longest silence kept in front of the first word / after the last. */
@@ -136,14 +136,17 @@ export function trimShowTalk(
 ): { start: number; end: number } {
   const lines = segments.filter((s) => s.text.trim() && s.end > window.start + 0.3 && s.start < window.end - 0.3).sort((a, b) => a.start - b.start);
   if (lines.length < 3) return window;
+  // What was said just before the clip: a line that finishes that sentence is no opening.
+  const previous = segments.filter((s) => s.text.trim() && s.end <= lines[0].start + 0.05 && lines[0].start - s.end < 1).sort((a, b) => b.end - a.end)[0];
+  const hangs = (k: number) => startsAbruptly(stripLeadIn(lines[k].text)) || continuesSentence((lines[k - 1] ?? previous)?.text, lines[k].text);
   const most = Math.min(8, (window.end - window.start) / 3);
   let [i, j] = [0, lines.length - 1];
   const room = (from: number, to: number) =>
     to > from && lines[from].start - window.start + (window.end - lines[to].end) <= most && lines[to].end - lines[from].start >= minSec;
 
   while (isShowTalk(lines[i].text) && room(i + 1, j)) i++;
-  if (startsAbruptly(stripLeadIn(lines[i].text))) {
-    const next = lines.findIndex((l, k) => k > i && !startsAbruptly(stripLeadIn(l.text)) && !isShowTalk(l.text));
+  if (hangs(i)) {
+    const next = lines.findIndex((l, k) => k > i && !hangs(k) && !isShowTalk(l.text));
     if (next > i && next <= i + 2 && room(next, j)) i = next;
   }
   while (isShowTalk(lines[j].text) && room(i, j - 1)) j--;

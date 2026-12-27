@@ -43,7 +43,8 @@ releaseNotes: >-
   Novo na 1.33.0: antes de escolher um clipe, a IA faz duas perguntas. "Minha
   mãe assistiria?" e "quem não conhece a pessoa veria pelo menos até a metade?".
   Dois nãos derrubam o clipe. Os títulos agora falam do assunto, não de um nome
-  que só os fãs conhecem.
+  que só os fãs conhecem. A IA também confere os primeiros 5 segundos: se não dá
+  para entender o assunto ali, o clipe começa em outra frase.
 
 
 submitter: juntos

@@ -107,9 +107,9 @@ describe('whisper.cpp VAD', () => {
 });
 
 describe('judging without writing titles', () => {
-  it('asks only for the two questions, kind, factors and a reason', () => {
+  it('asks only for the answers of a stranger, kind, factors and a reason', () => {
     const props = ANALYZE_SCHEMA(true).properties.segments.items.properties as Record<string, unknown>;
-    expect(Object.keys(props).sort()).toEqual(['anyone', 'factors', 'halfway', 'id', 'kind', 'reason']);
+    expect(Object.keys(props).sort()).toEqual(['anyone', 'clear', 'factors', 'halfway', 'id', 'kind', 'reason']);
     expect(Object.keys(ANALYZE_SCHEMA().properties.segments.items.properties)).toContain('title');
     const prompt = ANALYZE_SYSTEM_PROMPT(LLM_JUDGED_FACTORS, true);
     expect(prompt).toContain('Do not write titles');

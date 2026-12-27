@@ -1470,3 +1470,17 @@ measurements; this is what an agent needs on top of it.
       phone; those clips use 0.36 to 0.42 with duck 0.65.
     - `post_clip` takes no poll: post first, then `update_post` with `poll` on
       the Instagram post. It refuses a clip whose render has not finished.
+    - The first five seconds, advice from a second clipper the same day: is the
+      video understood in them, and do they make one want the rest?
+      `OPENING_TEST` in the same file. The first pair of questions decides
+      whether there is a clip; this one decides where it starts, so a no lowers
+      the hook (0.35 at most) and the score, and never drops the clip.
+      `create_clip` and `update_clip` (when the start changes) answer with
+      `first_5_seconds`, the words heard until then. Two retention curves were
+      read, the best and the worst of the 20: in both, the biggest falls sit
+      around seconds 4 to 6 (104% to 64% on "Lumo ... de cueca", 142% to 126%
+      on the debit card one).
+    - Nine of those 20 opened on the tail of an earlier sentence ("bacanas.",
+      "de juros."). `trimShowTalk` (1.26.0) already dropped most of these; it
+      now also checks whether the line before was finished, knows accented
+      letters, and runs on Shorts cut from lives.

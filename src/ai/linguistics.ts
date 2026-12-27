@@ -272,7 +272,16 @@ export function startsAbruptly(text: string): boolean {
   if (DANGLING_OPENERS.includes(first)) return true;
   // A lowercase pronoun-less continuation like "...and that is why" also reads badly.
   const raw = text.trim();
-  return /^[a-z]/.test(raw) && !/^(eu|você|ele|ela|a|o|não|quando|quem|qual|i|i'm|i've|you|we|they|he|she|it|this|that|there|here|so)\b/i.test(raw);
+  return /^\p{Ll}/u.test(raw) && !/^(eu|você|ele|ela|a|o|não|quando|quem|qual|i|i'm|i've|you|we|they|he|she|it|this|that|there|here|so)(?![\p{L}'])/iu.test(raw);
+}
+
+/**
+ * Is this line the rest of the sentence before it? Transcripts break long
+ * sentences in two, and the second half ("bacanas.", "de juros.") says
+ * nothing to someone who has not heard the first.
+ */
+export function continuesSentence(before: string | undefined, line: string): boolean {
+  return Boolean(before?.trim()) && !/[.!?…]["'”’)\]]*$/.test(before!.trim()) && /^\p{Ll}/u.test(line.trim());
 }
 
 const GREETING =

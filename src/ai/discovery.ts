@@ -22,7 +22,7 @@ import type { CandidateWindow } from './segmentation';
 import type { ContentFocus, ScoreFactor, TranscriptSegmentData } from '@/types';
 import { clamp, round } from '@/lib/utils';
 import { CHAMPION_MOMENTS } from './champions';
-import { STRANGER_PROPS, STRANGER_TEST, readStranger, strangerFails, type StrangerMarks } from './stranger';
+import { OPENING_TEST, STRANGER_PROPS, STRANGER_TEST, openingHook, readStranger, strangerFails, type StrangerMarks } from './stranger';
 import { MOMENT_KINDS, isMomentKind, playbookPrompt, type MomentKind } from './moment-kinds';
 
 export interface TranscriptLine {
@@ -116,6 +116,8 @@ export function discoverySystemPrompt(opts: { minSec: number; maxSec: number; pe
 
 ${STRANGER_TEST}
 
+${OPENING_TEST}
+
 A good clip:
 - opens on a hook: a bold claim, a question, a surprise, a strong emotion — not on filler like "so", "yeah", "anyway";
 - makes sense with nothing before it: no "as I said", no pronouns pointing at things the viewer never saw;
@@ -124,14 +126,14 @@ A good clip:
 
 Each line is "L<id> [m:ss–m:ss] text". Refer to lines only by their id.
 Pick up to ${opts.perChunk} moments, best first. The clip will open exactly on hookLine, so choose it with care. Pick fewer, or none, if the excerpt has nothing strong — never pad.
-For each: startLine and endLine (inclusive), hookLine (the line the clip should open on if it is better than startLine, else the same as startLine), the kind of ideal moment it is (see below) — frame it the way that kind needs — a short title in the transcript's language, a one-sentence reason saying what makes it land, the two answers (anyone, halfway), and scores 0-10 for hook, payoff, standalone and emotion.
+For each: startLine and endLine (inclusive), hookLine (the line the clip should open on if it is better than startLine, else the same as startLine), the kind of ideal moment it is (see below) — frame it the way that kind needs — a short title in the transcript's language, a one-sentence reason saying what makes it land, the answers (anyone, halfway, clear), and scores 0-10 for hook, payoff, standalone and emotion.
 ${FOCUS_HINT[opts.focus] ?? ''}
 
 ${CHAMPION_MOMENTS}
 
 ${playbookPrompt()}
 
-Reply with JSON only: {"clips":[{"startLine":0,"endLine":0,"hookLine":0,"kind":"<one of: ${MOMENT_KINDS.join(', ')}>","title":"","reason":"","anyone":0,"halfway":0,"hook":0,"payoff":0,"standalone":0,"emotion":0}]}`;
+Reply with JSON only: {"clips":[{"startLine":0,"endLine":0,"hookLine":0,"kind":"<one of: ${MOMENT_KINDS.join(', ')}>","title":"","reason":"","anyone":0,"halfway":0,"clear":0,"hook":0,"payoff":0,"standalone":0,"emotion":0}]}`;
 }
 
 export function discoveryUserPrompt(chunk: TranscriptLine[], context: { language: string; totalSec: number }): string {
@@ -165,7 +167,7 @@ export const DISCOVERY_SCHEMA = {
           standalone: { type: 'number' },
           emotion: { type: 'number' },
         },
-        required: ['startLine', 'endLine', 'title', 'anyone', 'halfway', 'hook', 'payoff', 'standalone', 'emotion'],
+        required: ['startLine', 'endLine', 'title', 'anyone', 'halfway', 'clear', 'hook', 'payoff', 'standalone', 'emotion'],
       },
     },
   },
@@ -275,7 +277,7 @@ function toHints(s: ClipProposal['scores'], stranger?: StrangerMarks): Partial<R
   // It cannot hold to the end more people than stay for half of it.
   const half = (stranger?.halfway ?? 10) / 10;
   return {
-    hook: s.hook / 10,
+    hook: openingHook(s.hook / 10, stranger),
     payoff: s.payoff / 10,
     selfContained: s.standalone / 10,
     context: s.standalone / 10,

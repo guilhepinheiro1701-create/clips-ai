@@ -64,7 +64,7 @@ export function ANALYZE_SCHEMA(judgeOnly = false) {
                   keywords: { type: 'array', items: { type: 'string' } },
                 }),
           },
-          required: ['id', 'anyone', 'halfway'],
+          required: ['id', 'anyone', 'halfway', 'clear'],
         },
       },
     },

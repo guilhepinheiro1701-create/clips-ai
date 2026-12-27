@@ -23,6 +23,7 @@ import { buildLines, type TranscriptLine } from '@/ai/discovery';
 import { judgeMoments, type MomentBrief, type MomentVerdict } from '@/ai/stream-judge';
 import { RANK_LIMIT, applyRanking, rankWithAI } from '@/ai/rank';
 import { applyTaste, nudgeWindow, preferencePrompt, type EdgeHabit, type TasteModel, type ClipExamples } from '@/ai/taste';
+import { trimShowTalk } from '@/ai/edges';
 import { briefText, buildBrief, type ContentBrief } from '@/ai/brief';
 import { PLAYBOOK, explainKind, guessStreamKind, isMomentKind, type KindGuess } from '@/ai/moment-kinds';
 import { factorLabel } from '@/types';
@@ -168,13 +169,16 @@ export async function analyzeStream(input: StreamAnalyzeInput): Promise<StreamAn
         : { start: p.start, end: p.end };
     // The user's habit with edges, inside the section and — for a Short —
     // never cutting the moment chat reacted to.
-    const window = nudgeWindow(fitted, input.learned?.edges ?? null, lines, {
+    const nudged = nudgeWindow(fitted, input.learned?.edges ?? null, lines, {
       lo: p.section.start,
       hi: p.section.end,
       minSec,
       maxSec,
       keep: mode === 'shorts' ? { start: p.peak - 1, end: p.peak + 1 } : undefined,
     });
+    // A Short does not open on a greeting or on the rest of an earlier sentence, as long as the moment stays in.
+    const clean = mode === 'shorts' ? trimShowTalk(nudged, lines, minSec) : nudged;
+    const window = clean.start <= p.peak - 1 && clean.end >= p.peak + 1 ? clean : nudged;
     return { moment: p.moment, ...buildCandidate(p, window, verdict, {
       lines,
       segments,

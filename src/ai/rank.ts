@@ -52,7 +52,7 @@ export function rankSystemPrompt(mode: RankMode): string {
 
 Judge the content, not the writing of the title: does it open strong, does it make sense without the rest of the video, is there a payoff (a punchline, a reveal, a play, a strong opinion)? A clip that is clearly one of the ideal kinds below, framed the way that kind needs, beats one where "something happened". Prefer variety over two clips of the same thing.
 
-${mode === 'long' ? '' : `${STRANGER_TEST}\nHere, do not write the marks: a clip that passes both comes before any that fails one.\n\n${CHAMPION_MOMENTS}\n\n`}${playbookPrompt()}
+${mode === 'long' ? '' : `${STRANGER_TEST}\nHere, do not write the marks: a clip that passes both comes before any that fails one. Between two that pass, the one whose first 5 seconds (12 to 15 words) say what it is about and make one want the next sentence comes first.\n\n${CHAMPION_MOMENTS}\n\n`}${playbookPrompt()}
 
 Reply with JSON only: {"order":["<id>", ...]} listing every id exactly once.`;
 }

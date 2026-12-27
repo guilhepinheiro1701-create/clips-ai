@@ -16,7 +16,7 @@ import type { AIProvider, RequestImage } from './providers/types';
 import { ProviderError } from './providers/types';
 import { extractJson } from './providers/prompts';
 import { CHAMPION_MOMENTS, CHAMPION_POSTS, CHAMPION_TITLES } from './champions';
-import { STRANGER_PROPS, STRANGER_TEST, readStranger, strangerCap } from './stranger';
+import { OPENING_TEST, STRANGER_PROPS, STRANGER_TEST, readStranger, strangerCap } from './stranger';
 import { MOMENT_KINDS, isMomentKind, playbookPrompt, type MomentKind } from './moment-kinds';
 import type { TranscriptLine } from './discovery';
 
@@ -84,11 +84,14 @@ Decide whether there is a clip here: something funny, an impressive play, a fail
 ${STRANGER_TEST}
 A laugh, a fright or a fall that needs no explaining passes both, whoever it happens to.
 
+${OPENING_TEST}
+(Here "hook" is the text on screen, so answer only clear; the picture counts too: something already happening is clear.)
+
 Reply with JSON only:
-{"anyone":0-10,"halfway":0-10,"keep":true,"score":0-100,"kind":"<one of: ${MOMENT_KINDS.join(', ')}>","startLine":<id>,"endLine":<id>,"title":"...","hook":"...","reason":"...","description":"...","hashtags":["#..."]}
+{"anyone":0-10,"halfway":0-10,"clear":0-10,"keep":true,"score":0-100,"kind":"<one of: ${MOMENT_KINDS.join(', ')}>","startLine":<id>,"endLine":<id>,"title":"...","hook":"...","reason":"...","description":"...","hashtags":["#..."]}
 
 - kind: which ideal moment this is, from the list below. Frame the clip the way that kind needs.
-- startLine: the first line a viewer needs — the setup, not dead air, never mid-sentence.
+- startLine: the first line a viewer needs — the setup, not dead air, never mid-sentence. It is what the first 5 seconds are judged on.
 - endLine: after the payoff and the streamer's reaction; stop before it drifts off.
 - The clip must include the ► line and run ${opts.minSec}–${opts.maxSec} seconds.
 - title: in the stream's language, max 70 characters, scroll-stopping but true (see the titles that win).
@@ -152,7 +155,7 @@ export const JUDGE_SCHEMA = {
 export const SHORTS_JUDGE_SCHEMA = {
   ...JUDGE_SCHEMA,
   properties: { ...STRANGER_PROPS, ...JUDGE_SCHEMA.properties },
-  required: ['anyone', 'halfway', ...JUDGE_SCHEMA.required],
+  required: ['anyone', 'halfway', 'clear', ...JUDGE_SCHEMA.required],
 };
 
 const str = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');

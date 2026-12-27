@@ -106,6 +106,10 @@ Two questions come before every rule, and they throw out most weak clips. Ask th
 A. Would my mother watch this? She follows none of these people and does not care about the show. Money, family, food, work, faith, health, fear, a crime, a big laugh or a strange fact pass. A list of players, a price in a game, an inside joke or a channel talking about itself do not.
 B. Would someone who does not know who is speaking watch at least half? If the only reason to stay is liking the person, no.
 Two noes: do not make it, even to fill a quota. One no: find the version that passes (open on the subject instead of the person, choose another first line, put the missing fact in the title) or leave it. Say in one line why each clip you make passes both. A clip made for the campaign is not a reason: the campaign pays for views, and views come from strangers.
+Then the first 5 seconds, because most people leave between second 4 and 6 (in our own curves, 104% watching at second 4 and 64% at second 6 on a clip that opened on "next look, guys"). Read only what is heard until second 5, about 12 to 15 words, plus the title on screen:
+C. Is it understood what the clip is about? If not, move start_sec to the line that names the subject, or put the missing piece in the title.
+D. Do those words make one want the next sentence? If not, open on the surprise, the accusation, the number or the question, and let the explanation follow.
+create_clip and update_clip answer with first_5_seconds, the words heard until then: read them as a stranger and cut again until C and D are a yes. Only then arrange the rest: each sentence adds something, and the end closes what the opening promised.
 The title is written for that same stranger: the subject, and "the priest", "the electrician", "the detective" instead of a name the whole country does not know. "O eletricista cobrou 150 só pra olhar" (10x its channel's usual) needs nobody to know who tells it.
 
 A clip is worth making only if all of this holds:
@@ -140,6 +144,27 @@ const EMPHASIS_SCHEMA = {
   description: '4 to 10 words or short phrases, exactly as spoken, that the captions paint in the accent colour (numbers always are).',
 };
 /** The emphasis words given to a tool, trimmed and capped as the clip API takes them; null when none. */
+type SpokenCue = { start: number; text: string; words?: Array<{ w: string; s: number }> };
+
+/** The words heard in a clip's first five seconds: what a stranger decides on. */
+export function firstSeconds(cues: SpokenCue[], start: number, sec = 5): string {
+  return cues
+    .flatMap((c) => (c.words?.length ? c.words.filter((w) => w.s < start + sec).map((w) => w.w.trim()) : c.start < start + sec ? [c.text.trim()] : []))
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** For the tools that set a clip's start. The clip is already saved, so a failed read only leaves the words out. */
+async function opening(clip: { id: string; start: number }): Promise<{ first_5_seconds?: string }> {
+  try {
+    const { cues } = await call<{ cues: SpokenCue[] }>('GET', `/api/clips/${clip.id}/captions`);
+    const heard = firstSeconds(cues, clip.start);
+    return heard ? { first_5_seconds: heard } : {};
+  } catch {
+    return {};
+  }
+}
+
 function emphasisOf(a: Record<string, unknown>): string[] | null {
   if (!Array.isArray(a.emphasis_words)) return null;
   const words = a.emphasis_words.map((w) => String(w).trim().slice(0, 60)).filter(Boolean).slice(0, 30);
@@ -266,7 +291,7 @@ export const TOOLS: Tool[] = [
   {
     name: 'create_clip',
     description:
-      'Make a clip of a project from start_sec to end_sec, with a title and the words its captions emphasise. Use it after reading the transcript to pick your own cuts (get_editing_guide says how). Framing, zooms, captions and the title are made for it; then edit it with edit_clip and look at it with view_clip. Works on a project that was only uploaded too (without captions until it is processed).',
+      'Make a clip of a project from start_sec to end_sec, with a title and the words its captions emphasise. Use it after reading the transcript to pick your own cuts (get_editing_guide says how). Answers with first_5_seconds, what is heard before most people decide to leave: if it does not say what the clip is about, move the start with update_clip. Framing, zooms, captions and the title are made for it; then edit it with edit_clip and look at it with view_clip. Works on a project that was only uploaded too (without captions until it is processed).',
     inputSchema: obj(
       {
         project_id: str('Project id.'),
@@ -290,7 +315,7 @@ export const TOOLS: Tool[] = [
         ...(a.on_screen_title !== undefined ? { onScreenTitle: a.on_screen_title === null ? null : String(a.on_screen_title).slice(0, 300) } : {}),
         ...(emphasis ? { keywords: emphasis } : {}),
       });
-      return { clip_id: r.clip.id, start: r.clip.start, end: r.clip.end, title: r.clip.title };
+      return { clip_id: r.clip.id, start: r.clip.start, end: r.clip.end, title: r.clip.title, ...(await opening(r.clip)) };
     },
   },
   {
@@ -655,7 +680,7 @@ export const TOOLS: Tool[] = [
       const r = await call<{ clip: { id: string; start: number; end: number; title: string } }>('PATCH', `/api/clips/${a.clip_id}`, body);
       // New emphasis shows only in captions built from the transcript again.
       if (emphasis) await call('DELETE', `/api/clips/${a.clip_id}/captions`);
-      return { clip_id: r.clip.id, start: r.clip.start, end: r.clip.end, title: r.clip.title, ...(emphasis ? { emphasis_words: emphasis } : {}) };
+      return { clip_id: r.clip.id, start: r.clip.start, end: r.clip.end, title: r.clip.title, ...(emphasis ? { emphasis_words: emphasis } : {}), ...(body.start !== undefined ? await opening(r.clip) : {}) };
     },
   },
   {
