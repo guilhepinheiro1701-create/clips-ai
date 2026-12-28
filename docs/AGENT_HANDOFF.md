@@ -1308,6 +1308,21 @@ measurements; this is what an agent needs on top of it.
       re-rendered (four of them from other campaigns) and their posts moved to
       the new render; every scheduled post now credits one of the eight beds.
 
+59. **Three posts a day on every network (the owner's rule, 28 December
+    2026).** It replaces the 7 a day of entry 56 and the older pace notes.
+    Do not propose fewer on YouTube again.
+    - The mode's times are 12:00, 18:00 and 20:00. 133 posts moved to later
+      days, none cancelled: Instagram runs to 25 January, Facebook to the
+      27th, TikTok to the 24th. YouTube got 33 clips it never had and runs to
+      the 20th. Eighteen clips cancelled there on the 27th (the weakest of each
+      day) were not put back.
+    - `paceOf` can still hold the mode to 2 a day on a network with few views.
+      It does not touch posts scheduled by hand.
+    - TikTok uploads go to the owner's inbox (the app is not audited) and are
+      marked `published` with `url: null`. They are not public until the owner
+      publishes them in TikTok: never count them as posted.
+    - The likes from the owner's other accounts stay as the owner set them.
+
 ## Open items (in rough order of value)
 
 - **HUD / kill-feed reading for shooters.** Needs OCR and per-game regions.
@@ -1520,8 +1535,8 @@ measurements; this is what an agent needs on top of it.
       the biggest recent clips of the Raul Sena channel are about an
       electrician's bill and Brazil's wealth, not about Raul.
     - Podcast 3 Irmãos, same days: 36 new clips and 27 fixed ones scheduled,
-      7 a day on Instagram and Facebook until 8 January. `DAILY_MOST` holds
-      YouTube at 6 and TikTok at 5. The mode's times are now 06, 09, 12, 15,
+      7 a day on Instagram and Facebook until 8 January (3 a day since the
+      28th, entry 59). `DAILY_MOST` held YouTube at 6 then, TikTok at 5. The mode's times are now 06, 09, 12, 15,
       18, 20 and 22 h; it fills what is left with approved clips, many of them
       old football and Lumo clips that fail the two questions.
     - Three cuts were made and dropped because what is said is wrong or
