@@ -1304,6 +1304,9 @@ measurements; this is what an agent needs on top of it.
       "Echo Sax End": commercial recordings, no free licence found. Not for use.
     - A clip waiting in Revisão can already have scheduled posts, which keep
       the old render: after a fix, `use_latest_render`.
+    - 28 December: the owner had every scheduled post changed too. 79 clips
+      re-rendered (four of them from other campaigns) and their posts moved to
+      the new render; every scheduled post now credits one of the eight beds.
 
 ## Open items (in rough order of value)
 
