@@ -1322,6 +1322,16 @@ measurements; this is what an agent needs on top of it.
       marked `published` with `url: null`. They are not public until the owner
       publishes them in TikTok: never count them as posted.
     - The likes from the owner's other accounts stay as the owner set them.
+    - 31 December: the owner said to schedule everything waiting in Revisão
+      without reviewing it. Every one of those 20 clips now has a post, out or
+      scheduled, on all four networks; they still show as pending, because no
+      tool approves for the owner. The clips cancelled on YouTube on the 27th
+      went back too. YouTube runs to 29 January; Instagram, Facebook and
+      TikTok to the 27th. Five posts that failed on the 30th (the Umbrel lost
+      its connection at 12:00, and one Instagram upload) were put at the end.
+    - Approved 3 Irmãos clips left out on purpose, with no tension track yet:
+      the 666 on the air conditioner, the question to the sheik (ends without
+      the answer), Léo Santana, "ficou cega" and the presépio.
 
 ## Open items (in rough order of value)
 
